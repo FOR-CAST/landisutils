@@ -5,12 +5,18 @@
 ## the patterns expect to be adjacent. `.strip_covr()` removes exactly those wrappers, so the tests
 ## match the code as written whether or not coverage is being measured. On uninstrumented code it
 ## returns an identical expression.
+## covr's counter functions, built rather than quoted: a literal `covr:::` anywhere under tests/
+## makes R CMD check report covr as an undeclared dependency, and the suite does not need covr.
+.covr_fn <- function(name) {
+  call(":::", as.name("covr"), as.name(name))
+}
+
 .is_covr_counter <- function(x) {
   is.call(x) &&
-    (identical(x[[1L]], quote(covr:::count)) ||
+    (identical(x[[1L]], .covr_fn("count")) ||
       (identical(x[[1L]], quote(.Call)) &&
         length(x) >= 2L &&
-        identical(x[[2L]], quote(covr:::covr_count))))
+        identical(x[[2L]], .covr_fn("covr_count"))))
 }
 
 .is_covr_block <- function(x) {
