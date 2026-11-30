@@ -74,8 +74,10 @@ sub-directory. Created if missing.}
 }
 \value{
 List with \code{best_params} (named numeric), \code{objective} (scalar),
-\code{deoptim} (full DEoptim return), \code{trace_path} (per-iter best-value CSV
-path), \code{trial_trace_path} (per-trial loss-decomposition CSV path, with
+\code{deoptim} (full DEoptim return; its \code{member$bestvalit} holds the best value
+after each generation, not DEoptim's own best entering each generation),
+\code{trace_path} (CSV of that history, columns \code{generation} and \code{best_value}),
+\code{trial_trace_path} (per-trial loss-decomposition CSV path, with
 one row per \code{objfn} evaluation; columns: \code{wall_clock_iso}, \code{pid},
 \verb{par_<name>...}, \code{total}, \verb{comp_<name>...}, \verb{w_<name>...},
 \verb{weighted_<name>...}. Useful for plotting how DEoptim trades off the

@@ -3730,6 +3730,48 @@ test_that("calibrate_dynamic_fire() writes no checkpoint files when checkpoint_e
   expect_length(res$deoptim$member$bestvalit, 2L)
 })
 
+test_that("the best after each DEoptim generation includes the last generation", {
+  skip_if_not_installed("DEoptim")
+  ## DEoptim's member$bestvalit holds the best of the population ENTERING each generation, so a
+  ## trace built from it sits one generation late and never shows the last one. A search in 2026-11
+  ## found its best (0.0455) in its final generation while its trace ended at 0.064.
+  evals <- numeric(0)
+  f <- function(x) {
+    v <- sum((x - 0.3)^2)
+    evals[[length(evals) + 1L]] <<- v
+    v
+  }
+  withr::local_seed(3L)
+  res <- DEoptim::DEoptim(
+    f,
+    lower = c(-1, -1),
+    upper = c(1, 1),
+    control = DEoptim::DEoptim.control(NP = 20L, itermax = 3L, trace = FALSE)
+  )
+  ## DEoptim evaluates the initial population, then NP trials in each generation
+  after_each <- cummin(vapply(split(evals, rep(0:3, each = 20L)), min, numeric(1)))[-1L]
+  expect_equal(landisutils:::.deoptim_best_by_generation(res), unname(after_each))
+  expect_equal(tail(landisutils:::.deoptim_best_by_generation(res), 1L), res$optim$bestval)
+  ## the fixture must tell the two apart: its last generation improved, so DEoptim's own history
+  ## ends above the search's best
+  expect_gt(tail(res$member$bestvalit, 1L), res$optim$bestval)
+})
+
+test_that("both search paths write the best after each generation, ending at the search's best", {
+  skip_if_not_installed("DEoptim")
+  fx <- .mk_ckpt_fixture()
+  for (cfg in list(.mk_ckpt_cfg(itermax = 2L), .mk_ckpt_cfg(checkpoint_every = 1L, itermax = 2L))) {
+    out_dir <- withr::local_tempdir()
+    suppressWarnings(res <- calibrate_dynamic_fire(fx$obs_path, fx$scen_txt, cfg, out_dir))
+    tr <- utils::read.csv(res$trace_path)
+    ## renamed from `iter`, so a reader can tell this trace from the lagged one earlier versions wrote
+    expect_named(tr, c("generation", "best_value"))
+    expect_equal(tr$generation, 1:2)
+    expect_equal(tr$best_value, res$deoptim$member$bestvalit)
+    expect_equal(tail(tr$best_value, 1L), res$objective)
+  }
+})
+
 test_that("the warm pool is capped against the GRANTED container limit, not the estimate", {
   ## Regression: the cap divided by cfg$mem_per_worker_gb while each container was granted 1.25x that
   ## as --memory, so the pool over-subscribed the host by 25%. Observed on a 1007 GiB node: 27

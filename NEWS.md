@@ -1,3 +1,7 @@
+# landisutils 0.0.187
+
+* `calibrate_dynamic_fire()` records the best objective value after each DEoptim generation, the last one included. DEoptim's `member$bestvalit` holds the best of the population entering each generation, so the trace was one generation late and a search that improved in its final generation wrote a trace ending above its own best (`objective`). The trace CSV's first column is renamed from `iter` to `generation`, so a reader can tell the corrected trace from one written by an earlier version. Early stopping now also sees the latest generation's result.
+
 # landisutils 0.0.186
 
 * `calibrate_dynamic_fire()` resumes from its checkpoint after the observed targets are rebuilt from the same data. The evaluation fingerprint hashed the `computed_at` time that `save_observed_fire_targets()` stamps on its payload, so any rebuild rejected the checkpoint and the cached trial losses, and the search restarted at generation 1. The fingerprint now leaves out `computed_at` and `notes`. A checkpoint written by an earlier version does not match the new fingerprint, so upgrade between searches, not during one.

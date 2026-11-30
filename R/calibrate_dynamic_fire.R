@@ -4830,8 +4830,10 @@ sim_mock <- function(
 #'   sub-directory. Created if missing.
 #'
 #' @returns List with `best_params` (named numeric), `objective` (scalar),
-#'   `deoptim` (full DEoptim return), `trace_path` (per-iter best-value CSV
-#'   path), `trial_trace_path` (per-trial loss-decomposition CSV path, with
+#'   `deoptim` (full DEoptim return; its `member$bestvalit` holds the best value
+#'   after each generation, not DEoptim's own best entering each generation),
+#'   `trace_path` (CSV of that history, columns `generation` and `best_value`),
+#'   `trial_trace_path` (per-trial loss-decomposition CSV path, with
 #'   one row per `objfn` evaluation; columns: `wall_clock_iso`, `pid`,
 #'   `par_<name>...`, `total`, `comp_<name>...`, `w_<name>...`,
 #'   `weighted_<name>...`. Useful for plotting how DEoptim trades off the
@@ -5210,6 +5212,7 @@ calibrate_dynamic_fire <- function(observed_targets_path, scenario_template, cfg
       upper = unname(cfg$upper),
       control = control
     )
+    res$member$bestvalit <- .deoptim_best_by_generation(res)
   }
 
   best_params <- stats::setNames(as.numeric(res$optim$bestmem), par_names)
@@ -5218,7 +5221,10 @@ calibrate_dynamic_fire <- function(observed_targets_path, scenario_template, cfg
     sprintf("deoptim_trace_%s.csv", format(Sys.time(), "%Y%m%d_%H%M%S"))
   )
   utils::write.csv(
-    data.frame(iter = seq_along(res$member$bestvalit), best_value = res$member$bestvalit),
+    ## `generation`, not DEoptim's `iter`: the values are the best AFTER each generation (see
+    ## .deoptim_best_by_generation()), and the new name tells a reader this trace from the
+    ## one-generation-late traces written before 0.0.187
+    data.frame(generation = seq_along(res$member$bestvalit), best_value = res$member$bestvalit),
     trace_path,
     row.names = FALSE
   )
@@ -5672,7 +5678,7 @@ calibrate_dynamic_fire <- function(observed_targets_path, scenario_template, cfg
     )
     pop <- res$member$pop
     gens_done <- gens_done + k
-    best_hist <- c(best_hist, as.numeric(res$member$bestvalit))
+    best_hist <- c(best_hist, .deoptim_best_by_generation(res))
     if (as.numeric(res$optim$bestval) < best_val) {
       best_val <- as.numeric(res$optim$bestval)
       best_mem <- as.numeric(res$optim$bestmem)
@@ -5737,6 +5743,14 @@ calibrate_dynamic_fire <- function(observed_targets_path, scenario_template, cfg
   tryCatch(fs::file_delete(ckpt_path), error = function(e) invisible(NULL))
 
   res
+}
+
+## The best objective value AFTER each generation of one DEoptim call. DEoptim's own
+## `member$bestvalit[i]` is the best of the population ENTERING generation i, so it sits one
+## generation late and never shows the last generation's result, which only `optim$bestval` holds.
+## A search that improved in its final generation therefore wrote a trace ending above its own best.
+.deoptim_best_by_generation <- function(res) {
+  as.numeric(c(res$member$bestvalit[-1L], res$optim$bestval))
 }
 
 ## ---- post-calibration validation ----------------------------------------------------------------
