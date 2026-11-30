@@ -1,5 +1,17 @@
 # Changelog
 
+## landisutils 0.0.187
+
+- [`calibrate_dynamic_fire()`](https://for-cast.github.io/landisutils/reference/calibrate_dynamic_fire.md)
+  records the best objective value after each DEoptim generation, the
+  last one included. DEoptim’s `member$bestvalit` holds the best of the
+  population entering each generation, so the trace was one generation
+  late and a search that improved in its final generation wrote a trace
+  ending above its own best (`objective`). The trace CSV’s first column
+  is renamed from `iter` to `generation`, so a reader can tell the
+  corrected trace from one written by an earlier version. Early stopping
+  now also sees the latest generation’s result.
+
 ## landisutils 0.0.186
 
 - [`calibrate_dynamic_fire()`](https://for-cast.github.io/landisutils/reference/calibrate_dynamic_fire.md)

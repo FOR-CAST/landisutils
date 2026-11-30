@@ -7,7 +7,7 @@
 
     <a class="navbar-brand me-2" href="../index.html">landisutils</a>
 
-    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.0.186</small>
+    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.0.187</small>
 
 
     <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbar" aria-controls="navbar" aria-expanded="false" aria-label="Toggle navigation">
@@ -41,6 +41,11 @@
 
     </div>
 
+    <div class="section level2">
+<h2 class="pkg-version" data-toc-text="0.0.187" id="landisutils-00187">landisutils 0.0.187<a class="anchor" aria-label="anchor" href="#landisutils-00187"></a></h2>
+<ul><li>
+<code><a href="../reference/calibrate_dynamic_fire.html">calibrate_dynamic_fire()</a></code> records the best objective value after each DEoptim generation, the last one included. DEoptim’s <code>member$bestvalit</code> holds the best of the population entering each generation, so the trace was one generation late and a search that improved in its final generation wrote a trace ending above its own best (<code>objective</code>). The trace CSV’s first column is renamed from <code>iter</code> to <code>generation</code>, so a reader can tell the corrected trace from one written by an earlier version. Early stopping now also sees the latest generation’s result.</li>
+</ul></div>
     <div class="section level2">
 <h2 class="pkg-version" data-toc-text="0.0.186" id="landisutils-00186">landisutils 0.0.186<a class="anchor" aria-label="anchor" href="#landisutils-00186"></a></h2>
 <ul><li>
