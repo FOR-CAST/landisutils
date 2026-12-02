@@ -213,6 +213,30 @@ testthat::test_that("tar_landis(work_root=) runs under scratch but tracks the fi
   testthat::expect_match(cmd_chr, "landis_archive_rep")
   ## the explicit work_root literal is baked into the staged run dir
   testthat::expect_match(cmd_chr, "/scratch/work", fixed = TRUE)
+  ## each attempt is staged afresh, so the run reads an earlier attempt's peak from the final dir
+  testthat::expect_match(cmd_chr, "prior_rep_dir = .final_rep_dir", fixed = TRUE)
+})
+
+testthat::test_that("tar_landis() has no memory cap by default and bakes an explicit one in", {
+  testthat::skip_if_not_installed("targets")
+  dflt <- landisutils::tar_landis(
+    name = test_mem_default,
+    scenario_dir = "fake/scenario",
+    rep_index = 1L,
+    deps = list("fake/scenario/scenario.txt"),
+    method = "docker"
+  )
+  capped <- landisutils::tar_landis(
+    name = test_mem_32g,
+    scenario_dir = "fake/scenario",
+    rep_index = 1L,
+    deps = list("fake/scenario/scenario.txt"),
+    method = "docker",
+    mem_limit = "32g"
+  )
+  cmd <- function(tgt) paste(deparse(tgt$command$expr, width.cutoff = 500L), collapse = "\n")
+  testthat::expect_match(cmd(dflt), "mem_limit = NULL", fixed = TRUE)
+  testthat::expect_match(cmd(capped), 'mem_limit = "32g"', fixed = TRUE)
 })
 
 testthat::test_that(".docker_mem_sample() parses a sample, and gives NA without a warning when the container has gone", {

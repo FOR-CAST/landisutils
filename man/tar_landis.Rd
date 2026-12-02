@@ -18,7 +18,7 @@ tar_landis(
   pull = FALSE,
   force = FALSE,
   cpu_limit = 2,
-  mem_limit = "8g",
+  mem_limit = NULL,
   mem_margin = 1.5,
   post_completion_timeout_sec = 300,
   work_root = NULL,
@@ -102,8 +102,11 @@ LANDIS-II is invoked unconditionally.}
 
 \item{cpu_limit, mem_limit, mem_margin}{Passed to \code{\link[=landis_run_docker]{landis_run_docker()}} when
 \code{method = "docker"}. See that function's documentation for semantics;
-defaults are \code{2}, \code{"8g"}, and \code{1.5} respectively. No effect for
-\code{method = "local"}.}
+defaults are \code{2}, \code{NULL} (no memory cap), and \code{1.5} respectively. Each
+attempt is staged afresh, so the command also passes the final replicate
+directory as \code{prior_rep_dir}: an attempt killed at the cap is archived
+there with its peak, and the next attempt's cap is raised from it. No
+effect for \code{method = "local"}.}
 
 \item{post_completion_timeout_sec}{Numeric. Passed to \code{\link[=landis_run_docker]{landis_run_docker()}}
 when \code{method = "docker"}: grace period (seconds) after the LANDIS-II

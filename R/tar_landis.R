@@ -262,23 +262,25 @@ read_landis_resource_logs <- function(run_dir) {
 }
 
 ## Resolve memory cap for a LANDIS run.
-## - `mem_limit` is the user-supplied baseline (any form accepted by .parse_mem_limit).
-## - If a prior resource log for this rep records peak_mem_bytes, scale by
-##   `mem_margin` and raise the cap to that value (so we never kill a run
-##   that previously fit). If NO prior log exists, drop the cap to Inf so
-##   the first run can discover its own requirements.
+## - `mem_limit` is the user-supplied baseline (any form accepted by .parse_mem_limit); NULL or
+##   Inf means no cap.
+## - The baseline applies to every run, the first included.
+## - If a prior resource log records peak_mem_bytes, scale by `mem_margin` and raise the cap to
+##   that value (so we never kill a run that previously fit). The log is looked for under
+##   `rep_dir` and under `prior_rep_dir`: a staged rerun starts from a fresh scratch copy, so its
+##   earlier attempt's log is only in the archived replicate. The most recent log wins.
 ## Returns Inf (no limit) or a numeric byte count.
-.resolve_mem_limit <- function(rep_dir, mem_limit, mem_margin) {
+.resolve_mem_limit <- function(rep_dir, mem_limit, mem_margin, prior_rep_dir = NULL) {
   baseline <- .parse_mem_limit(mem_limit)
-  log_dir <- file.path(rep_dir, "log")
-  prior_logs <- if (dir.exists(log_dir)) {
-    list.files(log_dir, pattern = "^(docker|local)_resources\\.log$", full.names = TRUE)
-  } else {
-    character(0)
-  }
-  if (length(prior_logs) == 0L) {
-    ## No history: relax the constraint so the first run can discover its peak.
+  if (is.infinite(baseline)) {
     return(Inf)
+  }
+  log_dirs <- unique(file.path(c(rep_dir, prior_rep_dir), "log"))
+  prior_logs <- unlist(lapply(log_dirs[dir.exists(log_dirs)], function(d) {
+    list.files(d, pattern = "^(docker|local)_resources\\.log$", full.names = TRUE)
+  }))
+  if (length(prior_logs) == 0L) {
+    return(baseline)
   }
   prior_peak <- tryCatch(
     {
@@ -627,16 +629,19 @@ landis_run_local <- function(scenario_dir, scenario_file = "scenario.txt", conso
 #'   contend with the simulator thread for cycles. Pass `NULL` for no
 #'   CPU limit.
 #' @param mem_limit Numeric byte count, character (e.g. `"8g"`, `"512m"`),
-#'   `NULL`, or `Inf`. Baseline RAM cap (`docker run --memory`). Default
-#'   `"8g"`. When a prior `<rep_dir>/log/*_resources.log` exists with a
-#'   recorded `peak_mem_bytes`, the cap is raised to
-#'   `peak_mem_bytes * mem_margin` if that exceeds the baseline -- a rep
-#'   that fit last time will never be killed by this cap on a rerun. When
-#'   **no** prior log exists for the rep (first run, or rep dir freshly
-#'   deleted), the cap is dropped entirely so the first run can discover
-#'   what it needs.
+#'   `NULL`, or `Inf`. RAM cap (`docker run --memory`), applied to every run,
+#'   the first included. Default `NULL`: no cap. When a prior
+#'   `log/*_resources.log` (under `scenario_dir` or `prior_rep_dir`) records
+#'   `peak_mem_bytes`, the cap is raised to `peak_mem_bytes * mem_margin` if
+#'   that exceeds `mem_limit`, so a rep killed at the cap gets more on its
+#'   next attempt, and a rep that fit last time is never killed by it.
 #' @param mem_margin Numeric. Headroom factor applied to a previously
 #'   observed peak when auto-raising `mem_limit`. Default `1.5`.
+#' @param prior_rep_dir Character or `NULL`. A second replicate directory whose
+#'   `log/` is searched for an earlier attempt's resource log, for a run staged
+#'   from a fresh copy (as [tar_landis()] stages each attempt): the earlier
+#'   attempt's log is then only in the archived replicate. The most recent log
+#'   found under either directory is used.
 #' @param post_completion_timeout_sec Numeric. Grace period (seconds) after
 #'   the string `"Model run is complete."` first appears in the container's
 #'   stdout before the watchdog SIGTERMs the container. Some long ForCS +
@@ -691,8 +696,9 @@ landis_run_docker <- function(
   console = NULL,
   pull = FALSE,
   cpu_limit = 2,
-  mem_limit = "8g",
+  mem_limit = NULL,
   mem_margin = 1.5,
+  prior_rep_dir = NULL,
   post_completion_timeout_sec = 300,
   startup_jitter = NULL,
   stream_to = NULL,
@@ -788,9 +794,8 @@ landis_run_docker <- function(
     substr(digest::digest(as.character(scenario_dir)), 1L, 16L)
   )
 
-  ## Resolve resource caps (auto-raises memory based on prior peak; drops
-  ## memory cap entirely on first runs so they can discover what they need).
-  effective_mem_bytes <- .resolve_mem_limit(scenario_dir, mem_limit, mem_margin)
+  ## Resolve resource caps (mem_limit on every run, raised from a prior attempt's peak).
+  effective_mem_bytes <- .resolve_mem_limit(scenario_dir, mem_limit, mem_margin, prior_rep_dir)
   cpu_args <- if (is.null(cpu_limit) || is.infinite(cpu_limit)) {
     character(0)
   } else {
@@ -808,7 +813,7 @@ landis_run_docker <- function(
   message(glue::glue("  image:         {image}"))
   message(glue::glue(
     "  resources:     cpus={if (length(cpu_args)) cpu_args[2] else 'unlimited'}, ",
-    "memory={if (length(mem_args)) .fmt_bytes(effective_mem_bytes) else 'unlimited (no prior log)'}"
+    "memory={if (length(mem_args)) .fmt_bytes(effective_mem_bytes) else 'unlimited'}"
   ))
 
   docker_args <- c(
@@ -1299,8 +1304,11 @@ landis_archive_rep <- function(run_dir, final_dir, max_tries = 5L, backoff_sec =
 #'   LANDIS-II is invoked unconditionally.
 #' @param cpu_limit,mem_limit,mem_margin Passed to [landis_run_docker()] when
 #'   `method = "docker"`. See that function's documentation for semantics;
-#'   defaults are `2`, `"8g"`, and `1.5` respectively. No effect for
-#'   `method = "local"`.
+#'   defaults are `2`, `NULL` (no memory cap), and `1.5` respectively. Each
+#'   attempt is staged afresh, so the command also passes the final replicate
+#'   directory as `prior_rep_dir`: an attempt killed at the cap is archived
+#'   there with its peak, and the next attempt's cap is raised from it. No
+#'   effect for `method = "local"`.
 #' @param post_completion_timeout_sec Numeric. Passed to [landis_run_docker()]
 #'   when `method = "docker"`: grace period (seconds) after the LANDIS-II
 #'   console logs `"Model run is complete."` before the container is SIGTERMed
@@ -1351,7 +1359,7 @@ tar_landis <- function(
   pull = FALSE,
   force = FALSE,
   cpu_limit = 2,
-  mem_limit = "8g",
+  mem_limit = NULL,
   mem_margin = 1.5,
   post_completion_timeout_sec = 300,
   work_root = NULL,
@@ -1555,6 +1563,9 @@ tar_landis <- function(
     cpu_limit = .(cpu_limit_val),
     mem_limit = .(mem_limit_val),
     mem_margin = .(mem_margin_val),
+    ## A failed attempt is archived to .final_rep_dir with its resource log; the next attempt
+    ## is staged afresh, so its cap is raised from the log found there.
+    prior_rep_dir = .final_rep_dir,
     post_completion_timeout_sec = .(post_completion_timeout_sec_val),
     ## Stream completed output maps to durable storage DURING the run, so scratch holds only the
     ## working set instead of the whole replicate. Only meaningful when running on scratch

@@ -1,3 +1,8 @@
+# landisutils 0.0.188
+
+* `landis_run_docker()` and `tar_landis()` apply `mem_limit` to every run, the first included. Until now a replicate with no resource log from an earlier attempt ran with no cap, and `tar_landis()` stages every attempt from a fresh copy, so under `work_root` (or `LANDIS_SCRATCH`) the cap was never applied. The default `mem_limit` is now `NULL` (no cap), so a caller that set none keeps running uncapped, as its first runs always did; one that set a cap now gets it.
+* `landis_run_docker()` gains `prior_rep_dir`, a second directory searched for an earlier attempt's resource log; `tar_landis()` passes the final replicate directory. A replicate killed at its cap is archived there with its peak, and its next attempt gets `peak * mem_margin`, as a rerun in place always did.
+
 # landisutils 0.0.187
 
 * `calibrate_dynamic_fire()` records the best objective value after each DEoptim generation, the last one included. DEoptim's `member$bestvalit` holds the best of the population entering each generation, so the trace was one generation late and a search that improved in its final generation wrote a trace ending above its own best (`objective`). The trace CSV's first column is renamed from `iter` to `generation`, so a reader can tell the corrected trace from one written by an earlier version. Early stopping now also sees the latest generation's result.
