@@ -4531,9 +4531,11 @@ test_that("both calibration drivers take the parse limit from cfg, and can switc
     ## .body_src() drops covr's instrumentation (helper-source.R), which splits the `if` below.
     src <- paste(.body_src(fn), collapse = " ")
     ## deparse() wraps long lines, so every gap between tokens may be any run of whitespace.
+    ## covr >= 4.1.0 also braces the first branch of an `if` with an `else` (r-lib/covr#776), and
+    ## the brace it adds cannot be told from one in the source, so it stays: allow an optional `{`.
     expect_match(
       src,
-      'parse_timeout_sec\\s*=\\s*if\\s*\\(\\s*"parse_timeout_sec"\\s*%in%\\s*names\\(cfg\\)\\s*\\)\\s*cfg\\$parse_timeout_sec'
+      'parse_timeout_sec\\s*=\\s*if\\s*\\(\\s*"parse_timeout_sec"\\s*%in%\\s*names\\(cfg\\)\\s*\\)\\s*\\{?\\s*cfg\\$parse_timeout_sec'
     )
   }
 })
