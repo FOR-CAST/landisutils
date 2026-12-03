@@ -1,10 +1,7 @@
 ## Tests for the Dynamic Fire calibration pure-data helpers (Phase 8a).
-## Fixtures under inst/testdata/ are sampled from real LANDIS-II rep01 outputs.
-
-## calibration_par_names() is a CATALOGUE: `NumFires` and `NumFiresMultiplier` are alternative ways
-## to express the same ignition rate, so no one calibration may carry both. Fixtures that want
-## "every searchable parameter" take the multiplier out; the multiplier has its own tests above.
-.searchable_par_names <- function() setdiff(calibration_par_names(), "NumFiresMultiplier")
+## Fixtures under inst/testdata/ are sampled from real LANDIS-II rep01 outputs; the shared ones
+## built in R (.searchable_par_names(), .make_min_template_dir(), ...) are in
+## helper-calibration-fixtures.R.
 
 test_that("calibration_par_names() is the canonical 12-entry vector", {
   nm <- calibration_par_names()
@@ -226,6 +223,36 @@ test_that("parse_dynamic_fire_logs() populates area_by_fuel_ha from severity x F
   ## Cell-timestep accounting (not unique cells): each cell-burn counts once
   expect_equal(sum(abf$cells), 9L)
   expect_equal(sum(abf$area_ha), 9L * 0.01)
+})
+
+test_that("the burned area by fuel reads the fuel codes from a `label` column too", {
+  rep_dir <- withr::local_tempdir()
+  fs::dir_create(fs::path(rep_dir, "fire"))
+  fs::file_copy(
+    system.file("testdata", "dynamic-fire-sample.txt", package = "landisutils"),
+    fs::path(rep_dir, "dynamic-fire.txt")
+  )
+  ext <- terra::ext(0, 20, 0, 20)
+  ## two Conifer cells (map value 2) burn, one Open cell (17) is active but unburned
+  fuel <- terra::rast(matrix(c(2L, 2L, 17L, 17L), 2L, byrow = TRUE), extent = ext)
+  sev <- terra::rast(matrix(c(3L, 4L, 1L, 0L), 2L, byrow = TRUE), extent = ext)
+  terra::writeRaster(sev, fs::path(rep_dir, "fire", "severity-1.tif"))
+  terra::writeRaster(fuel, fs::path(rep_dir, "fire", "FuelType-1.tif"))
+  ## as terra::freq() names the column for a raster it reads as categorical
+  real_freq <- terra::freq
+  local_mocked_bindings(
+    freq = function(x, ...) {
+      f <- real_freq(x, ...)
+      names(f)[names(f) == "value"] <- "label"
+      f
+    },
+    .package = "terra"
+  )
+  abf <- .read_burned_area_by_fuel(rep_dir, pixel_area_ha = 0.5)
+  expect_identical(abf$fuel_code, 2L)
+  expect_identical(abf$base, "Conifer")
+  expect_identical(abf$cells, 2L)
+  expect_equal(abf$area_ha, 1)
 })
 
 test_that("parse_dynamic_fire_logs() excludes severity == 1 cells (active-but-unburned)", {
@@ -1922,6 +1949,22 @@ test_that("each zone's sizes use the whole ignition record for the merge test", 
   expect_equal(p$zones$A$fire_sizes_ha, 100, tolerance = 1e-6)
 })
 
+test_that("each zone's sizes use the caller's `ignitions` when given", {
+  ## The zone-A fire is the region's only point. The fire in the feature's other part started
+  ## outside the region, so only `ignitions` holds it, and it still disputes the feature.
+  feat <- .fire_feature(c(.square(1.2e6, 1e6, 1000), .square(1.21e6, 1e6, 500)), 2018, 120)
+  pts <- .zone_points(1, 2018, size_ha = 90, x = 1.2e6 + 500, y = 1e6 + 500)
+  ign <- rbind(
+    .ignitions(1.2e6 + 500, 1e6 + 500, 2018, 90),
+    .ignitions(1.21e6 + 250, 1e6 + 250, 2018, 30)
+  )
+  p <- .zone_payload(pts, .zone_table(1L), polys = feat, fire_years = 2018L, ignitions = ign)
+  expect_equal(p$zones$A$fire_sizes_ha, 100, tolerance = 1e-6)
+  ## without them nothing disputes the feature, so the fire takes the whole of it
+  p <- .zone_payload(pts, .zone_table(1L), polys = feat, fire_years = 2018L)
+  expect_equal(p$zones$A$fire_sizes_ha, 120)
+})
+
 test_that("the primary block is unchanged by zones", {
   pts <- .zone_points(c(1, 1, 2, 3), c(2001, 2002, 2001, 2002))
   with_zones <- .zone_payload(pts, .zone_table())
@@ -2785,8 +2828,6 @@ test_that("the search passes cfg$parse_options to every trial", {
   writeLines(c("LandisData  \"Scenario\""), fs::path(scen_dir, "scenario.txt"))
 
   cfg <- list(
-    ## Two parameters and two iterations, not one of each: DEoptim indexes its own `storepop`
-    ## in a way that fails outright for a single-parameter search.
     lower = c(SeverityCalibrationFactor = 0.5, IgnProb_Deciduous = 0),
     upper = c(SeverityCalibrationFactor = 2.5, IgnProb_Deciduous = 1.5),
     NP = 6L,
@@ -2844,61 +2885,7 @@ test_that("L_severity contributes 0 when severity_dist is NULL", {
 })
 
 ## ---- 9c: pre-flight checks -------------------------------------------------
-
-## Helper: build a minimal valid template_dir for pre-flight tests.
-.make_min_template_dir <- function() {
-  dir <- withr::local_tempdir(.local_envir = parent.frame())
-  files <- c(
-    "scenario.txt",
-    "forc-succession.txt",
-    "dynamic-fire.txt",
-    "dynamic-fuels.txt",
-    "species.txt",
-    "ecoregions.txt",
-    "ecoregions.tif",
-    "initial-communities.csv",
-    "initial-communities.tif",
-    "ground_slope.tif",
-    "uphill_slope_azimuth.tif",
-    "fire-ecoregions.tif",
-    "initial_weather_database.csv",
-    "DynamicFire_Spp_Table.csv"
-  )
-  for (f in files) {
-    fs::file_create(fs::path(dir, f))
-  }
-  dir
-}
-
-.make_min_observed <- function() {
-  list(
-    primary = list(
-      lambda_obs = 8.23,
-      n_fires_by_year = tibble::tibble(year = 1:74, n = sample.int(20, 74, replace = TRUE)),
-      fire_sizes_ha = sort(stats::rlnorm(50, 3, 2))
-    ),
-    fru59 = NULL ## set below
-  )
-}
-
-.make_default_cfg <- function() {
-  list(
-    lower = stats::setNames(rep(0, length(.searchable_par_names())), .searchable_par_names()),
-    upper = stats::setNames(rep(1, length(.searchable_par_names())), .searchable_par_names()),
-    ## 10 * npar, so the NP advisory stays quiet in expect_silent()
-    NP = 10L * length(.searchable_par_names()),
-    itermax = 10L,
-    n_reps = 1L,
-    sim_years = 5L,
-    weights = c(count = 1, size = 1, area_fuel = 0, severity = 0),
-    simulator = "mock",
-    method = "local",
-    n_cores = 1L,
-    parallel = FALSE,
-    base_seed = 1L,
-    trace = FALSE
-  )
-}
+## (the remaining cases are table-driven in test-calibrate_dynamic_fire_errors.R)
 
 test_that("pre-flight: lower >= upper errors with the offending parameter names", {
   cfg <- .make_default_cfg()
@@ -3908,25 +3895,7 @@ test_that("the 5-class form is still reachable for comparison", {
 })
 
 ## A parameter SUBSET is allowed; absent names keep the template's value --------------------
-
-.mini_fire_txt <- function(dir) {
-  writeLines(
-    c(
-      "SeverityCalibrationFactor    1",
-      "",
-      ">>   Fire Sizes",
-      ">> EcoCode EcoName Mu Sigma Max SpFMCLo SpFMCHi SpHiProp SumFMCLo SumFMCHi SumHiProp FallFMCLo FallFMCHi FallHiProp OpenFuelIndex NumFires",
-      "1    FRU59    1.8    1.4    2370    120    120    0.5    88    114    0.5    120    120    0.5    2    0.87",
-      "",
-      "FuelTypeTable",
-      ">> Index Base Surface IgnProb a b c q BUI maxBE CBH",
-      "1    Conifer    C1    1.0    1    2    3    4    5    6    7",
-      "2    Open    O1a    1.0    1    2    3    4    5    6    7"
-    ),
-    file.path(dir, "dynamic-fire.txt")
-  )
-  dir
-}
+## (.mini_fire_txt() is in helper-calibration-fixtures.R)
 
 .hiprops <- function(dir) {
   ln <- readLines(file.path(dir, "dynamic-fire.txt"))

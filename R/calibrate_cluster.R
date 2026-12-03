@@ -163,11 +163,13 @@
 ## would add a dependency the single-node path never touches.
 .psock_cluster <- function(hosts, rscript, libs = .libPaths(), project = .renv_project()) {
   if (!requireNamespace("parallelly", quietly = TRUE)) {
+    # nocov start
     stop(
       "multi-node calibration (`cfg$nodes`) needs the 'parallelly' package; ",
       "install it or leave `cfg$nodes` unset to run single-node.",
       call. = FALSE
     )
+    # nocov end
   }
   ## Under renv, activate the project ON the worker instead of shipping the coordinator's
   ## .libPaths(). renv keys its library path by PLATFORM

@@ -1986,6 +1986,7 @@ loss_from_stats <- function(
     }
     sim_area_by_base <- tapply(sim_area_df$area_ha, sim_area_df$base, sum)
   } else {
+    ## Reached only when some replicate has events, so `sim_events` has rows.
     sim_events <- do.call(
       rbind,
       lapply(reps, function(r) {
@@ -1995,9 +1996,6 @@ loss_from_stats <- function(
         r$events[, c("init_fuel", "sites"), drop = FALSE]
       })
     )
-    if (is.null(sim_events) || nrow(sim_events) == 0L) {
-      return(1.0) ## penalty for no simulated fires
-    }
     ## The event log's InitFuel is a fuel-type index, with no offset. A replicate summary carries
     ## no FuelTypeTable, so the default table's indices are assumed.
     sim_events$base <- .fuel_index_base(sim_events$init_fuel, defaultFuelTypeTable())
@@ -3905,7 +3903,7 @@ run_calibration_spinup <- function(
   method <- method %||%
     getOption(
       "landisutils.run.method",
-      default = if (.Platform$OS.type == "windows") "local" else "docker"
+      default = if (.Platform$OS.type == "windows") "local" else "docker" # nocov: Windows only
     )
   stopifnot(method %in% c("local", "docker"))
 
@@ -4095,11 +4093,9 @@ sim_landis <- function(
   }
   ## Patch only the fire config
   patch_fire_config(trial_dir, par_vec)
-  ## Per-rep dir with seed
+  ## Per-rep dir with seed. `trial_dir` is new and holds only the template's files, so it has no
+  ## rep01 yet.
   rep_dir <- fs::path(trial_dir, "rep01")
-  if (fs::dir_exists(rep_dir)) {
-    fs::dir_delete(rep_dir)
-  }
   landis_replicate(
     scenario_dir = trial_dir,
     rep_index = 1L,
@@ -4143,7 +4139,7 @@ sim_landis <- function(
     method <- method %||%
       getOption(
         "landisutils.run.method",
-        default = if (.Platform$OS.type == "windows") "local" else "docker"
+        default = if (.Platform$OS.type == "windows") "local" else "docker" # nocov: Windows only
       )
     if (method == "docker") {
       landis_run_docker(scenario_dir = rep_dir, scenario_file = "scenario.txt")
@@ -4593,7 +4589,7 @@ sim_mock <- function(
   method <- cfg$method %||%
     getOption(
       "landisutils.run.method",
-      default = if (.Platform$OS.type == "windows") "local" else "docker"
+      default = if (.Platform$OS.type == "windows") "local" else "docker" # nocov: Windows only
     )
   if (simulator_name == "landis") {
     if (method == "docker") {
@@ -4652,14 +4648,29 @@ sim_mock <- function(
   NA_real_
 }
 
-## Internal: parse a docker `--memory` string ("8g", "512m", "16gib") to GiB. NULL/empty -> NA.
+## Internal: parse a docker `--memory` string ("8g", "512m", "16gib") to GiB, reading it as docker
+## does: a number, then b, k, m or g (case-insensitive, binary multiples, k/m/g optionally followed
+## by "b" or "ib"); a bare number is bytes. NULL/empty -> NA; Inf, the pool's "no limit", -> Inf.
+## Anything else is an error, rather than a number read in the wrong unit.
 .mem_limit_to_gb <- function(x) {
   if (is.null(x) || !nzchar(x)) {
     return(NA_real_)
   }
-  num <- as.numeric(sub("([0-9.]+).*", "\\1", x))
-  unit <- tolower(sub("[0-9.]+\\s*", "", x))
-  switch(unit, g = , gb = , gib = num, m = , mb = , mib = num / 1024, num)
+  if (identical(x, Inf)) {
+    return(Inf)
+  }
+  s <- tolower(trimws(as.character(x)))
+  m <- regmatches(s, regexec("^([0-9]+(\\.[0-9]+)?)\\s*(b|[kmg]|[kmg]i?b)?$", s))[[1L]]
+  if (length(m) == 0L) {
+    stop(
+      "Could not read mem_limit '",
+      x,
+      "' as a docker --memory size (a number followed by b, k, m or g, e.g. '8g')",
+      call. = FALSE
+    )
+  }
+  unit <- if (nzchar(m[4L])) substr(m[4L], 1L, 1L) else "b"
+  as.numeric(m[2L]) * c(b = 1024^-3, k = 1024^-2, m = 1024^-1, g = 1)[[unit]]
 }
 
 ## Internal: cap a requested warm-pool size `n` by the RAM budget. Each container holds a full LANDIS
@@ -4845,11 +4856,13 @@ sim_mock <- function(
 #' @export
 calibrate_dynamic_fire <- function(observed_targets_path, scenario_template, cfg, out_dir) {
   if (!requireNamespace("DEoptim", quietly = TRUE)) {
+    # nocov start
     stop(
       "Package `DEoptim` is required for calibrate_dynamic_fire() but is not installed. ",
       "Install via `renv::install('DEoptim')`.",
       call. = FALSE
     )
+    # nocov end
   }
   stopifnot(
     is.character(observed_targets_path),
@@ -4869,7 +4882,7 @@ calibrate_dynamic_fire <- function(observed_targets_path, scenario_template, cfg
   ## Docker daemon cannot see (e.g. user-space autofs / sshfs / NFS mounts).
   scratch_root <- fs::path_real(fs::dir_create(cfg$scratch_root %||% fs::path(out_dir, "scratch")))
   observed <- readRDS(observed_targets_path)
-  .check_observed_pixel_area(observed, scenario_template)
+  .check_observed_pixel_area(observed, template_dir)
   ## The SEARCHED parameters are whichever `cfg$lower` / `cfg$upper` name, in a stable order -- not
   ## necessarily all of `calibration_par_names()`. Requiring the full set (the former
   ## `setequal(...)`) forced every calibration to search dimensions that a project sets from data,
@@ -4922,18 +4935,13 @@ calibrate_dynamic_fire <- function(observed_targets_path, scenario_template, cfg
     cfg$resume <- match.arg(cfg$resume %||% "auto", c("auto", "never", "force"))
   }
 
+  ## .preflight_calibrate() has refused any other name
   simulator_name <- cfg$simulator %||% "landis"
-  simulator <- switch(
-    simulator_name,
-    landis = sim_landis,
-    r_reimpl = sim_r_reimpl,
-    mock = sim_mock,
-    stop("Unknown simulator: ", simulator_name, call. = FALSE)
-  )
+  simulator <- switch(simulator_name, landis = sim_landis, r_reimpl = sim_r_reimpl, mock = sim_mock)
   method <- cfg$method %||%
     getOption(
       "landisutils.run.method",
-      default = if (.Platform$OS.type == "windows") "local" else "docker"
+      default = if (.Platform$OS.type == "windows") "local" else "docker" # nocov: Windows only
     )
 
   ## Default core count: prefer `parallelly::availableCores(constraints =
@@ -4945,7 +4953,7 @@ calibrate_dynamic_fire <- function(observed_targets_path, scenario_template, cfg
   default_cores <- if (requireNamespace("parallelly", quietly = TRUE)) {
     as.integer(parallelly::availableCores(constraints = "connections", omit = 2L))
   } else {
-    max(1L, parallel::detectCores() - 2L)
+    max(1L, parallel::detectCores() - 2L) # nocov
   }
   n_cores <- as.integer(cfg$n_cores %||% default_cores)
 
@@ -5159,13 +5167,17 @@ calibrate_dynamic_fire <- function(observed_targets_path, scenario_template, cfg
     .loss$total
   }
 
+  itermax <- as.integer(cfg$itermax %||% 100L)
   control_args <- list(
     NP = as.integer(cfg$NP %||% 60L),
-    itermax = as.integer(cfg$itermax %||% 100L),
+    itermax = itermax,
     strategy = as.integer(cfg$strategy %||% 3L),
     trace = isTRUE(cfg$trace %||% TRUE),
-    storepopfrom = 1L,
-    storepopfreq = 5L,
+    ## Store no intermediate populations: nothing reads them, and DEoptim 2.2-8 sizes and reads
+    ## its store inconsistently. Storing every 5th generation from the 1st, it failed on `1:0`
+    ## at itermax 1 or 5, and above 5 wrote one population past the end of its buffer whenever
+    ## itermax was not a multiple of 5. `itermax + 1` is DEoptim's own default.
+    storepopfrom = itermax + 1L,
     ## Early-stopping (the OUTER block loop halts when bestvalit fails to improve by more than
     ## `reltol` over `steptol` generations; DEoptim's own in-block check is disabled). Disable it
     ## by setting cfg$steptol >= cfg$itermax. Note `cfg$steptol = NULL` does NOT fall through to
@@ -5275,7 +5287,7 @@ calibrate_dynamic_fire <- function(observed_targets_path, scenario_template, cfg
   ## memoization cache built from it. The host segment is sanitised because it lands in a filename.
   host <- tryCatch(as.character(Sys.info()[["nodename"]]), error = function(e) "")
   if (!length(host) || is.na(host) || !nzchar(host)) {
-    host <- "localhost"
+    host <- "localhost" # nocov: Sys.info() is not available on every platform
   }
   host <- gsub("[^A-Za-z0-9]+", "-", host)
   f <- fs::path(dir, sprintf("worker_%s_%d.csv", host, pid))
@@ -5663,9 +5675,8 @@ calibrate_dynamic_fire <- function(observed_targets_path, scenario_template, cfg
     ## The outer loop owns global early-stopping, so disable the in-block check
     ## (steptol >= itermax => a block always runs its full K generations).
     blk_args$steptol <- as.integer(k)
-    ## Disable DEoptim's intermediate population storage per block: it is unused
-    ## here (the checkpoint uses res$member$pop) and its indexing errors when a
-    ## block's itermax is smaller than storepopfreq (e.g. checkpoint_every = 1).
+    ## Store no intermediate populations in a block either (see `control_args`), counting from
+    ## the block's own itermax; the checkpoint uses res$member$pop.
     blk_args$storepopfrom <- as.integer(k) + 1L
     if (!is.null(pop)) {
       blk_args$initialpop <- pop
@@ -5905,6 +5916,11 @@ run_calibration_validation <- function(
   )
   fs::dir_create(scratch_root)
 
+  ## Refuse targets from another grid before the replicates run, not after.
+  template_dir <- fs::path_real(dirname(scenario_template))
+  observed <- readRDS(observed_targets_path)
+  .check_observed_pixel_area(observed, template_dir)
+
   ## Take the pool settings from `cfg`, exactly as the calibration pool does. Validation runs the
   ## SAME scenario at the SAME landscape size as the search that produced `best_params`, so a
   ## grant that differs from the calibration's is wrong by construction: a hardcoded "8g" here
@@ -5921,7 +5937,6 @@ run_calibration_validation <- function(
   )
   on.exit(landis_pool_stop(pool), add = TRUE)
 
-  template_dir <- fs::path_real(dirname(scenario_template))
   paths <- list(scenario_template = template_dir, scratch_root = pool$scratch_root)
 
   ## Run the replicates in PARALLEL across the warm pool. `landis_pool_start()`
@@ -5958,8 +5973,6 @@ run_calibration_validation <- function(
   }
   .stop_on_failed_reps(reps, n_reps_i)
 
-  observed <- readRDS(observed_targets_path)
-  .check_observed_pixel_area(observed, scenario_template)
   loss <- loss_from_stats(
     reps = reps,
     observed = observed,

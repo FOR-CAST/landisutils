@@ -443,3 +443,102 @@ test_that("plot_calibration_groups() works without a reference and checks its in
   expect_error(plot_calibration_groups(s), "\"observed\" or \"simulated\"")
   expect_error(plot_calibration_groups(data.frame(group = "A")), "`group`, `source` and `value`")
 })
+
+test_that("calibration_events() counts each burned cell as 1 ha when the summary has no cell area", {
+  stats <- make_calibration_stats()
+  stats$pixel_area_ha <- NULL
+  ev <- calibration_events(stats)
+  expect_equal(ev$area_ha, ev$sites)
+})
+
+test_that("by_zone refuses simulated fires in a region the payload does not name", {
+  skip_if_not_installed("ggplot2")
+  stats <- make_zone_stats()
+  stats$reps[[1]]$events$eco[1] <- "D"
+  expect_error(
+    plot_calibration_fire_sizes(stats, by_zone = TRUE),
+    "fire region\\(s\\) D that the observed payload does not name"
+  )
+})
+
+test_that("the exceedance scale marks the observed tail in each zone's panel", {
+  skip_if_not_installed("ggplot2")
+  p <- plot_calibration_fire_sizes(make_zone_stats(), scale = "exceedance", by_zone = TRUE)
+  marks <- p$layers[[2]]$data
+  expect_s3_class(marks$zone, "factor")
+  expect_identical(levels(marks$zone), levels(p$data$zone))
+  expect_setequal(as.character(marks$zone), c("A", "B", "C (not calibrated)"))
+})
+
+test_that("plot_calibration_convergence() refuses an empty trace", {
+  skip_if_not_installed("ggplot2")
+  expect_error(
+    plot_calibration_convergence(data.frame(generation = 1:3)),
+    "at least two columns and one row"
+  )
+  expect_error(
+    plot_calibration_convergence(data.frame(generation = integer(0), best = numeric(0))),
+    "at least two columns and one row"
+  )
+})
+
+test_that("plot_calibration_convergence() labels the re-checked loss without a replicate count", {
+  skip_if_not_installed("ggplot2")
+  stats <- make_calibration_stats()
+  stats$n_reps <- NULL
+  p <- plot_calibration_convergence(data.frame(generation = 1:2, best = c(2, 1)), stats)
+  labels <- unlist(lapply(ggplot2::ggplot_build(p)$data, function(d) d$label))
+  expect_identical(labels, "re-checked: 1.050")
+})
+
+test_that("plot_calibration_loss() refuses a loss with no components", {
+  skip_if_not_installed("ggplot2")
+  expect_error(plot_calibration_loss(list(loss = list(total = 1))), "has no `components` element")
+})
+
+test_that("plot_calibration_area_by_fuel() refuses replicates without area by fuel", {
+  skip_if_not_installed("ggplot2")
+  stats <- make_calibration_stats()
+  for (i in seq_along(stats$reps)) {
+    stats$reps[[i]]$area_by_fuel_ha <- NULL
+  }
+  expect_error(plot_calibration_area_by_fuel(stats), "no per-replicate `area_by_fuel_ha`")
+})
+
+test_that("plot_calibration_severity_by_size() refuses replicates with no fires", {
+  skip_if_not_installed("ggplot2")
+  stats <- make_calibration_stats()
+  for (i in seq_along(stats$reps)) {
+    stats$reps[[i]]$events <- stats$reps[[i]]$events[0, ]
+  }
+  expect_error(plot_calibration_severity_by_size(stats), "no simulated fire events to plot")
+})
+
+test_that("plot_calibration_groups() refuses a reference without groups", {
+  skip_if_not_installed("ggplot2")
+  expect_error(
+    plot_calibration_groups(.group_spread(), reference = list(group = "A")),
+    "`reference` must be a data frame with a `group` column"
+  )
+  expect_error(
+    plot_calibration_groups(.group_spread(), reference = data.frame(note = "x")),
+    "`reference` must be a data frame with a `group` column"
+  )
+})
+
+test_that("plot_calibration_groups() refuses a spread with nothing finite to draw", {
+  skip_if_not_installed("ggplot2")
+  s <- data.frame(group = "A", source = c("observed", "simulated"), value = NA_real_)
+  ## max() and min() of nothing warn before the refusal
+  expect_error(suppressWarnings(plot_calibration_groups(s)), "nothing to draw")
+})
+
+test_that("plot_calibration_groups() places notes above a group whose values are all equal", {
+  skip_if_not_installed("ggplot2")
+  s <- data.frame(group = "A", source = rep(c("observed", "simulated"), each = 5), value = 0.3)
+  built <- ggplot2::ggplot_build(plot_calibration_groups(s, data.frame(group = "A", note = "flat")))
+  notes <- Filter(function(d) "label" %in% names(d), built$data)[[1]]
+  expect_identical(notes$label, "flat")
+  ## with no spread to scale by, the offset is 0.16 x (|0.3| + 1)
+  expect_equal(notes$y, 0.3 + 0.16 * 1.3)
+})

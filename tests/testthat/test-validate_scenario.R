@@ -411,3 +411,138 @@ test_that("row-less map codes on ACTIVE cells are still reported", {
   problems <- validate_landis_scenario(dir, error = FALSE)
   expect_match(problems, "Unknown map code", all = FALSE, fixed = TRUE)
 })
+
+## --- what the checks skip, and why --------------------------------------------
+
+test_that("a scenario naming no input files validates, saying which checks it skipped", {
+  dir <- withr::local_tempdir()
+  writeLines(c("LandisData  \"Scenario\"", "Duration  10"), fs::path(dir, "scenario.txt"))
+  expect_message(
+    problems <- validate_landis_scenario(dir, error = FALSE),
+    "no readable ecoregions map .* geometry and orientation checks skipped"
+  )
+  expect_identical(problems, character(0))
+})
+
+test_that("a missing ecoregions map is reported and the checks that need it are skipped", {
+  skip_if_not_installed("terra")
+  dir <- local_landis_scenario()
+  fs::file_delete(fs::path(dir, "ecoregions.tif"))
+  expect_message(
+    problems <- validate_landis_scenario(dir, error = FALSE),
+    "geometry and orientation checks skipped"
+  )
+  expect_match(problems, "\\[EcoregionsMap\\]: file not found: .*ecoregions\\.tif", all = FALSE)
+})
+
+test_that("a file listed in output_manifest.txt is not a missing input", {
+  skip_if_not_installed("terra")
+  dir <- local_landis_scenario()
+  bs <- fs::path(dir, "biomass-succession.txt")
+  writeLines(c(readLines(bs), "SomeInput  produced-later.csv"), bs)
+  expect_match(
+    validate_landis_scenario(dir, error = FALSE),
+    "file not found: produced-later.csv",
+    all = FALSE,
+    fixed = TRUE
+  )
+  writeLines("produced-later.csv", fs::path(dir, "output_manifest.txt"))
+  expect_equal(validate_landis_scenario(dir, error = FALSE), character(0))
+})
+
+test_that("a map that cannot be read is reported by the geometry check", {
+  skip_if_not_installed("terra")
+  dir <- local_landis_scenario()
+  writeLines("not a raster", fs::path(dir, "ground_slope.tif"))
+  expect_match(
+    validate_landis_scenario(dir, error = FALSE),
+    "[GroundSlopeFile]: cannot read map: ground_slope.tif",
+    all = FALSE,
+    fixed = TRUE
+  )
+})
+
+test_that("the initial-communities check stops at a missing or unreadable input", {
+  skip_if_not_installed("terra")
+  dir <- local_landis_scenario()
+  fs::file_delete(fs::path(dir, "initial-communities.csv"))
+  problems <- validate_landis_scenario(dir, error = FALSE)
+  expect_match(problems, "file not found: initial-communities.csv", all = FALSE, fixed = TRUE)
+  expect_false(any(grepl("map code", problems, ignore.case = TRUE)))
+
+  dir <- local_landis_scenario()
+  writeLines("not a raster", fs::path(dir, "initial-communities.tif"))
+  problems <- validate_landis_scenario(dir, error = FALSE)
+  expect_match(problems, "cannot open map: initial-communities.tif", all = FALSE, fixed = TRUE)
+  expect_false(any(grepl("map code", problems, ignore.case = TRUE)))
+})
+
+test_that("an initial-communities CSV without a MapCode column is caught", {
+  skip_if_not_installed("terra")
+  dir <- local_landis_scenario()
+  data.table::fwrite(
+    data.frame(Code = 1:3, SpeciesName = "abiebals"),
+    fs::path(dir, "initial-communities.csv")
+  )
+  expect_match(
+    validate_landis_scenario(dir, error = FALSE),
+    "initial-communities CSV has no MapCode column: initial-communities.csv",
+    all = FALSE,
+    fixed = TRUE
+  )
+})
+
+test_that("an extension file with no LandisData line is passed over", {
+  skip_if_not_installed("terra")
+  dir <- local_landis_scenario()
+  scen <- fs::path(dir, "scenario.txt")
+  writeLines(c(readLines(scen), "   \"Other Extension\"    other.txt"), scen)
+  writeLines("Timestep    1", fs::path(dir, "other.txt"))
+  expect_equal(validate_landis_scenario(dir, error = FALSE), character(0))
+})
+
+test_that("a season proportion that is not a number is caught", {
+  skip_if_not_installed("terra")
+  dir <- local_landis_scenario()
+  fire <- fs::path(dir, "dynamic-fire.txt")
+  writeLines(sub("0.50", "half", readLines(fire), fixed = TRUE), fire)
+  expect_match(
+    validate_landis_scenario(dir, error = FALSE),
+    "dynamic-fire.txt [SeasonTable]: ProportionFire is not numeric",
+    all = FALSE,
+    fixed = TRUE
+  )
+})
+
+test_that("a fuel-type row without an age range covers no species", {
+  skip_if_not_installed("terra")
+  dir <- local_landis_scenario()
+  fuels <- fs::path(dir, "dynamic-fuels.txt")
+  writeLines(sub("0 to 900", "0-900", readLines(fuels), fixed = TRUE), fuels)
+  problems <- validate_landis_scenario(dir, error = FALSE)
+  expect_match(
+    problems,
+    "1 modelled species have no fuel type (pinubank)",
+    all = FALSE,
+    fixed = TRUE
+  )
+})
+
+test_that("the fuel-type check needs the scenario's species file", {
+  skip_if_not_installed("terra")
+  dir <- local_landis_scenario()
+  fuels <- fs::path(dir, "dynamic-fuels.txt")
+  writeLines(grep("pinubank", readLines(fuels), invert = TRUE, value = TRUE), fuels)
+  expect_match(.landis_check_dynamic_fuels(dir, "dynamic-fuels.txt"), "pinubank")
+  scen <- fs::path(dir, "scenario.txt")
+  writeLines(grep("^\\s*Species\\b", readLines(scen), invert = TRUE, value = TRUE), scen)
+  expect_identical(.landis_check_dynamic_fuels(dir, "dynamic-fuels.txt"), character(0))
+})
+
+test_that(".landis_config_block() is empty without the file, the header, or a row after it", {
+  f <- withr::local_tempfile(fileext = ".txt")
+  expect_identical(.landis_config_block(f, "SeasonTable"), list())
+  writeLines(c("LandisData  \"Dynamic Fire System\"", "SeasonTable"), f)
+  expect_identical(.landis_config_block(f, "SeasonTable"), list())
+  expect_identical(.landis_config_block(f, "FuelTypes"), list())
+})
