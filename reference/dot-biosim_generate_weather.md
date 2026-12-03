@@ -19,12 +19,17 @@ This wrapper adds (all tunable via
   default `15`) between tries, so repeated failures back off
   progressively (gentler on an overwhelmed server);
 
-- an optional **per-attempt timeout** – `landisutils.biosim.timeout`
-  seconds (default `Inf` = off) via
-  [`base::setTimeLimit()`](https://rdrr.io/r/base/setTimeLimit.html); on
-  timeout the J4R client is reset
-  ([`BioSIM::shutdownClient()`](https://rdrr.io/pkg/BioSIM/man/shutdownClient.html))
-  before the next try so a stalled socket can't poison it.
+- an optional **per-attempt time limit** – `landisutils.biosim.timeout`
+  seconds (default `Inf` = off). With a finite limit each attempt runs
+  in a child R process
+  ([`callr::r()`](https://callr.r-lib.org/reference/r.html)), which
+  starts its own J4R client and JVM; at the limit the child and every
+  process it started are killed and the attempt counts as failed. An
+  in-process limit could not end a request the server never answers,
+  because J4R waits for the reply in
+  [`utils::read.socket()`](https://rdrr.io/r/utils/read.socket.html),
+  which R cannot interrupt. The child costs a JVM start per attempt, so
+  with no limit the call runs in this process.
 
 ## Usage
 

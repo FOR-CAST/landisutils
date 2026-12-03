@@ -1,6 +1,8 @@
 # Specify Original Fire `FuelCurveTable`
 
-Specify Original Fire `FuelCurveTable`
+The table is required: Original Fire sets the severity of a fire from
+the time since the last fire in each fire region. Unlike
+`WindCurveTable`, it cannot be left empty.
 
 ## Usage
 
@@ -12,7 +14,8 @@ insertFuelCurveTable(df)
 
 - df:
 
-  data.frame
+  data.frame, e.g. from
+  [`defaultFuelCurveTable()`](https://for-cast.github.io/landisutils/reference/defaultFuelCurveTable.md).
 
 ## Value
 

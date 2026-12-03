@@ -10,9 +10,13 @@ exponential backoff with jitter on failure – landisutils.biosim.max_attempts (
 5L) total tries, waiting landisutils.biosim.backoff_base * 2^(attempt - 1) seconds (base
 default 15) between tries, so repeated failures back off progressively (gentler on an
 overwhelmed server);
-an optional per-attempt timeout – landisutils.biosim.timeout seconds (default Inf =
-off) via base::setTimeLimit(); on timeout the J4R client is reset
-(BioSIM::shutdownClient()) before the next try so a stalled socket can't poison it.
+an optional per-attempt time limit – landisutils.biosim.timeout seconds (default
+Inf = off). With a finite limit each attempt runs in a child R process
+(callr::r()), which starts its own J4R client and JVM; at the limit the child and every
+process it started are killed and the attempt counts as failed. An in-process limit
+could not end a request the server never answers, because J4R waits for the reply in
+utils::read.socket(), which R cannot interrupt. The child costs a JVM start per
+attempt, so with no limit the call runs in this process.
 
 "><meta property="og:description" content="The BioSIM web API can be slow or transiently unavailable when many requests arrive at once, and the
 BioSIM R client exposes no timeout/retry/delay knobs (biosimclient.config() only tunes
@@ -25,9 +29,13 @@ exponential backoff with jitter on failure – landisutils.biosim.max_attempts (
 5L) total tries, waiting landisutils.biosim.backoff_base * 2^(attempt - 1) seconds (base
 default 15) between tries, so repeated failures back off progressively (gentler on an
 overwhelmed server);
-an optional per-attempt timeout – landisutils.biosim.timeout seconds (default Inf =
-off) via base::setTimeLimit(); on timeout the J4R client is reset
-(BioSIM::shutdownClient()) before the next try so a stalled socket can't poison it.
+an optional per-attempt time limit – landisutils.biosim.timeout seconds (default
+Inf = off). With a finite limit each attempt runs in a child R process
+(callr::r()), which starts its own J4R client and JVM; at the limit the child and every
+process it started are killed and the attempt counts as failed. An in-process limit
+could not end a request the server never answers, because J4R waits for the reply in
+utils::read.socket(), which R cannot interrupt. The child costs a JVM start per
+attempt, so with no limit the call runs in this process.
 
 "><meta property="og:image" content="https://for-cast.github.io/landisutils/logo.png"></head><body>
     <a href="#main" class="visually-hidden-focusable">Skip to contents</a>
@@ -37,7 +45,7 @@ off) via base::setTimeLimit(); on timeout the J4R client is reset
 
     <a class="navbar-brand me-2" href="../index.html">landisutils</a>
 
-    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.0.188</small>
+    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.0.189</small>
 
 
     <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbar" aria-controls="navbar" aria-expanded="false" aria-label="Toggle navigation">
@@ -83,9 +91,13 @@ lockstep – <code>landisutils.biosim.request_delay</code> = <code>c(min, max)</
 <code>5L</code>) total tries, waiting <code>landisutils.biosim.backoff_base * 2^(attempt - 1)</code> seconds (base
 default <code>15</code>) between tries, so repeated failures back off progressively (gentler on an
 overwhelmed server);</p></li>
-<li><p>an optional <strong>per-attempt timeout</strong> – <code>landisutils.biosim.timeout</code> seconds (default <code>Inf</code> =
-off) via <code><a href="https://rdrr.io/r/base/setTimeLimit.html" class="external-link">base::setTimeLimit()</a></code>; on timeout the J4R client is reset
-(<code><a href="https://rdrr.io/pkg/BioSIM/man/shutdownClient.html" class="external-link">BioSIM::shutdownClient()</a></code>) before the next try so a stalled socket can't poison it.</p></li>
+<li><p>an optional <strong>per-attempt time limit</strong> – <code>landisutils.biosim.timeout</code> seconds (default
+<code>Inf</code> = off). With a finite limit each attempt runs in a child R process
+(<code><a href="https://callr.r-lib.org/reference/r.html" class="external-link">callr::r()</a></code>), which starts its own J4R client and JVM; at the limit the child and every
+process it started are killed and the attempt counts as failed. An in-process limit
+could not end a request the server never answers, because J4R waits for the reply in
+<code><a href="https://rdrr.io/r/utils/read.socket.html" class="external-link">utils::read.socket()</a></code>, which R cannot interrupt. The child costs a JVM start per
+attempt, so with no limit the call runs in this process.</p></li>
 </ul></div>
 
     <div class="section level2">

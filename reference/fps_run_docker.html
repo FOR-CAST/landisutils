@@ -13,7 +13,7 @@ run needs its own directory."><meta property="og:image" content="https://for-cas
 
     <a class="navbar-brand me-2" href="../index.html">landisutils</a>
 
-    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.0.188</small>
+    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.0.189</small>
 
 
     <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbar" aria-controls="navbar" aria-expanded="false" aria-label="Toggle navigation">
@@ -62,7 +62,7 @@ run needs its own directory.</p>
 <span>  config_file <span class="op">=</span> <span class="st">"fps.txt"</span>,</span>
 <span>  image <span class="op">=</span> <span class="cn">NULL</span>,</span>
 <span>  assembly <span class="op">=</span> <span class="st">"/opt/fps/Landis.Extension.FPS-v1.dll"</span>,</span>
-<span>  console <span class="op">=</span> <span class="cn">NULL</span>,</span>
+<span>  console <span class="op">=</span> <span class="st">"docker"</span>,</span>
 <span>  pull <span class="op">=</span> <span class="cn">FALSE</span>,</span>
 <span>  cpu_limit <span class="op">=</span> <span class="fl">1</span>,</span>
 <span>  mem_limit <span class="op">=</span> <span class="st">"1g"</span>,</span>
@@ -97,8 +97,8 @@ assembly.</p></dd>
 
 
 <dt id="arg-console">console<a class="anchor" aria-label="anchor" href="#arg-console"></a></dt>
-<dd><p>Character. Path to the <code>docker</code> executable; defaults to
-<code><a href="landis_find_docker.html">landis_find_docker()</a></code>.</p></dd>
+<dd><p>Character. The <code>docker</code> executable: a name found on <code>PATH</code>,
+or a full path. Defaults to <code>"docker"</code>; <code>NULL</code> also means <code>"docker"</code>.</p></dd>
 
 
 <dt id="arg-pull">pull<a class="anchor" aria-label="anchor" href="#arg-pull"></a></dt>
@@ -144,7 +144,7 @@ other message fails the run, including one this package does not recognise.</p><
 </ul></div>
     <div class="section level2">
     <h2 id="see-also">See also<a class="anchor" aria-label="anchor" href="#see-also"></a></h2>
-    <div class="dont-index"><p><code><a href="landis_run_docker.html">landis_run_docker()</a></code>, <code><a href="landis_find_docker.html">landis_find_docker()</a></code></p>
+    <div class="dont-index"><p><code><a href="landis_run_docker.html">landis_run_docker()</a></code></p>
 <p>Other FPSM helpers:
 <code><a href="fps_output_files.html">fps_output_files()</a></code>,
 <code><a href="fps_pools.html">fps_pools()</a></code>,

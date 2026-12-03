@@ -148,7 +148,9 @@ Inherited methods
 
 - `FuelCurveTable`:
 
-  `data.frame`.
+  `data.frame`. Required before
+  [`write()`](https://rdrr.io/r/base/write.html); see
+  [`defaultFuelCurveTable()`](https://for-cast.github.io/landisutils/reference/defaultFuelCurveTable.md).
 
 - `WindCurveTable`:
 

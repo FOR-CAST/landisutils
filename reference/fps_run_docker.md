@@ -14,7 +14,7 @@ fps_run_docker(
   config_file = "fps.txt",
   image = NULL,
   assembly = "/opt/fps/Landis.Extension.FPS-v1.dll",
-  console = NULL,
+  console = "docker",
   pull = FALSE,
   cpu_limit = 1,
   mem_limit = "1g",
@@ -48,8 +48,8 @@ fps_run_docker(
 
 - console:
 
-  Character. Path to the `docker` executable; defaults to
-  [`landis_find_docker()`](https://for-cast.github.io/landisutils/reference/landis_find_docker.md).
+  Character. The `docker` executable: a name found on `PATH`, or a full
+  path. Defaults to `"docker"`; `NULL` also means `"docker"`.
 
 - pull:
 
@@ -101,8 +101,7 @@ failure mode that is otherwise silent or obscure:
 
 ## See also
 
-[`landis_run_docker()`](https://for-cast.github.io/landisutils/reference/landis_run_docker.md),
-[`landis_find_docker()`](https://for-cast.github.io/landisutils/reference/landis_find_docker.md)
+[`landis_run_docker()`](https://for-cast.github.io/landisutils/reference/landis_run_docker.md)
 
 Other FPSM helpers:
 [`fps_output_files()`](https://for-cast.github.io/landisutils/reference/fps_output_files.md),

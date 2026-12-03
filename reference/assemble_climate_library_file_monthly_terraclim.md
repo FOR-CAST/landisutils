@@ -24,7 +24,7 @@ assemble_climate_library_file_monthly_terraclim(
 - dataset_path:
 
   character. Path to the `TerraClim_Monthly` Arrow dataset directory
-  (containing `Variable=...`/`YEAR=...`/`part-0.csv` partitions).
+  (containing `Variable=...`/`Year=...`/`part-0.csv` partitions).
 
 - vars:
 

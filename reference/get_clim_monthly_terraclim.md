@@ -5,7 +5,7 @@ Wraps
 for one (variable, year), summarises by ecoregion via
 [`zonal::execute_zonal()`](https://rdrr.io/pkg/zonal/man/execute_zonal.html),
 and writes the long-format result as an Arrow CSV partition under
-`path/TerraClim_Monthly/`, partitioned by `Variable`/`YEAR`. Existing
+`path/TerraClim_Monthly/`, partitioned by `Variable`/`Year`. Existing
 partitions are skipped via
 [`file.exists()`](https://rdrr.io/r/base/files.html), so re-runs are
 cheap. Unit conversions (e.g. mm -\> cm for precipitation) and

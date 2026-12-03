@@ -12,11 +12,14 @@ prepFireSizesTable(df)
 
 - df:
 
-  data.frame corresponding to `FireSizes` table
+  data.frame corresponding to `FireSizes` table. Omit it to get the
+  empty table.
 
 ## Value
 
-data.frame
+data.frame with the `FireSizes` columns in the order the extension reads
+them; other columns of `df` are dropped. Errors if `df` lacks any of
+them.
 
 ## See also
 

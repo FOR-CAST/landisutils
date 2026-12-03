@@ -7,7 +7,7 @@
 
     <a class="navbar-brand me-2" href="../index.html">landisutils</a>
 
-    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.0.188</small>
+    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.0.189</small>
 
 
     <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbar" aria-controls="navbar" aria-expanded="false" aria-label="Toggle navigation">
@@ -60,7 +60,9 @@
 
 
 <dt id="arg-filename">filename<a class="anchor" aria-label="anchor" href="#arg-filename"></a></dt>
-<dd><p>Character vector of filenames corresponding to each of <code>year</code>.</p></dd>
+<dd><p>Character vector of file paths, one for each of <code>year</code>: absolute, or relative
+to the working directory, and under the scenario directory. <code>DynamicFire</code> stores them
+relative to its <code>path</code> and stages each one.</p></dd>
 
 </dl></div>
     <div class="section level2">

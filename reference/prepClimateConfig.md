@@ -18,17 +18,18 @@ prepClimateConfig(path, ...)
 
   additional climate config arguments:
 
-  - `ClimateTimeSeries`;
+  - `ClimateTimeSeries` (required);
 
-  - `ClimateFile`;
+  - `ClimateFile` (required);
 
-  - `SpinUpClimateTimeSeries`;
+  - `SpinUpClimateTimeSeries` (required);
 
-  - `SpinUpClimateFile`;
+  - `SpinUpClimateFile` (required);
 
   - `GenerateClimateOutputFiles`;
 
-  - `UsingFireClimate`;
+  - `UsingFireClimate`; when yes, the next five are written as settings,
+    otherwise as comments;
 
   - `FineFuelMoistureCode`;
 

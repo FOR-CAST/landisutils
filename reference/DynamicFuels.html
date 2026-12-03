@@ -7,7 +7,7 @@
 
     <a class="navbar-brand me-2" href="../index.html">landisutils</a>
 
-    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.0.188</small>
+    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.0.189</small>
 
 
     <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbar" aria-controls="navbar" aria-expanded="false" aria-label="Toggle navigation">
@@ -148,7 +148,7 @@ must contain the literal <code>{timestep}</code> placeholder.</p></dd>
 <dd><p>Integer.</p></dd>
 
       <dt><code>SpeciesFuelCoefficients</code></dt>
-<dd><p><code>data.frame</code>.</p></dd>
+<dd><p><code>data.frame</code>. <code>NULL</code> (the default) writes no coefficients.</p></dd>
 
       <dt><code>HardwoodMaximum</code></dt>
 <dd><p>Integer.</p></dd>
@@ -157,13 +157,15 @@ must contain the literal <code>{timestep}</code> placeholder.</p></dd>
 <dd><p>Integer. The duration of influence for the BDA extension's dead conifer index.</p></dd>
 
       <dt><code>FuelTypes</code></dt>
-<dd><p><code>data.frame</code>. See <code><a href="prepFuelTypesTable.html">prepFuelTypesTable()</a></code>.</p></dd>
+<dd><p><code>data.frame</code>. See <code><a href="prepFuelTypesTable.html">prepFuelTypesTable()</a></code>. <code>NULL</code> (the default) writes an
+empty table.</p></dd>
 
       <dt><code>EcoregionTable</code></dt>
 <dd><p><code>data.frame</code>.</p></dd>
 
       <dt><code>DisturbanceConversionTable</code></dt>
-<dd><p><code>data.frame</code>.</p></dd>
+<dd><p><code>data.frame</code>. See <code><a href="prepDisturbanceConversionTable.html">prepDisturbanceConversionTable()</a></code>.
+<code>NULL</code> (the default) writes an empty table.</p></dd>
 
       <dt><code>MapFileNames</code></dt>
 <dd><p>Character. File pattern for writing outputs to disk.</p></dd>

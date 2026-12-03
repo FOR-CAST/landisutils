@@ -70,7 +70,10 @@ Other Dynamic Fire helpers:
 
 - `DynamicEcoregionTable`:
 
-  `data.frame`.
+  `data.frame` with columns `Year` and `FileName`, or `NULL`. `FileName`
+  is stored relative to `path` and must be under it;
+  [`write()`](https://rdrr.io/r/base/write.html) adds each file to
+  `files`.
 
 - `GroundSlopeFile`:
 
@@ -90,7 +93,10 @@ Other Dynamic Fire helpers:
 
 - `DynamicWeatherTable`:
 
-  `data.frame`.
+  `data.frame` with columns `Year` and `FileName`, or `NULL`. `FileName`
+  is stored relative to `path` and must be under it;
+  [`write()`](https://rdrr.io/r/base/write.html) adds each file to
+  `files`.
 
 - `FuelTypeTable`:
 
@@ -213,7 +219,9 @@ Inherited methods
 
 - `DynamicEcoregionTable`:
 
-  `data.frame`.
+  `data.frame` with columns `Year` and `FileName` (see
+  [`prepDynamicEcoregionTable()`](https://for-cast.github.io/landisutils/reference/prepDynamicEcoregionTable.md)),
+  or `NULL`. Each file must be under `path`.
 
 - `GroundSlopeFile`:
 
@@ -233,7 +241,9 @@ Inherited methods
 
 - `DynamicWeatherTable`:
 
-  `data.frame`.
+  `data.frame` with columns `Year` and `FileName` (see
+  [`prepDynamicWeatherTable()`](https://for-cast.github.io/landisutils/reference/prepDynamicWeatherTable.md)),
+  or `NULL`. Each file must be under `path`.
 
 - `FuelTypeTable`:
 

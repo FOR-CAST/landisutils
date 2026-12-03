@@ -7,7 +7,7 @@
 
     <a class="navbar-brand me-2" href="../index.html">landisutils</a>
 
-    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.0.188</small>
+    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.0.189</small>
 
 
     <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbar" aria-controls="navbar" aria-expanded="false" aria-label="Toggle navigation">
@@ -112,7 +112,9 @@ linkage between fire size/duration distribution and weather distribution.</p></d
 
 
     <dt><code>DynamicEcoregionTable</code></dt>
-<dd><p><code>data.frame</code>.</p></dd>
+<dd><p><code>data.frame</code> with columns <code>Year</code> and <code>FileName</code>, or <code>NULL</code>.
+<code>FileName</code> is stored relative to <code>path</code> and must be under it; <code><a href="https://rdrr.io/r/base/write.html" class="external-link">write()</a></code> adds each file
+to <code>files</code>.</p></dd>
 
 
     <dt><code>GroundSlopeFile</code></dt>
@@ -132,7 +134,9 @@ linkage between fire size/duration distribution and weather distribution.</p></d
 
 
     <dt><code>DynamicWeatherTable</code></dt>
-<dd><p><code>data.frame</code>.</p></dd>
+<dd><p><code>data.frame</code> with columns <code>Year</code> and <code>FileName</code>, or <code>NULL</code>.
+<code>FileName</code> is stored relative to <code>path</code> and must be under it; <code><a href="https://rdrr.io/r/base/write.html" class="external-link">write()</a></code> adds each file
+to <code>files</code>.</p></dd>
 
 
     <dt><code>FuelTypeTable</code></dt>
@@ -237,7 +241,8 @@ the emitted config).</p></dd>
 <dd><p>Character. Relative file path.</p></dd>
 
       <dt><code>DynamicEcoregionTable</code></dt>
-<dd><p><code>data.frame</code>.</p></dd>
+<dd><p><code>data.frame</code> with columns <code>Year</code> and <code>FileName</code>
+(see <code><a href="prepDynamicEcoregionTable.html">prepDynamicEcoregionTable()</a></code>), or <code>NULL</code>. Each file must be under <code>path</code>.</p></dd>
 
       <dt><code>GroundSlopeFile</code></dt>
 <dd><p>Character. Relative file path.</p></dd>
@@ -252,7 +257,8 @@ the emitted config).</p></dd>
 <dd><p>Character. Relative file path.</p></dd>
 
       <dt><code>DynamicWeatherTable</code></dt>
-<dd><p><code>data.frame</code>.</p></dd>
+<dd><p><code>data.frame</code> with columns <code>Year</code> and <code>FileName</code>
+(see <code><a href="prepDynamicWeatherTable.html">prepDynamicWeatherTable()</a></code>), or <code>NULL</code>. Each file must be under <code>path</code>.</p></dd>
 
       <dt><code>FuelTypeTable</code></dt>
 <dd><p><code>data.frame</code>.</p></dd>

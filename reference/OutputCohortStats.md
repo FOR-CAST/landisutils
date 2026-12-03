@@ -86,7 +86,10 @@ Inherited methods
 - `SpeciesAgeStats`:
 
   Named list specifying the `species` and `stats` (e.g.,
-  `list(species = c("querrub", "pinustro"), stats = c("MAX", "MIN"))`)
+  `list(species = c("querrubr", "pinustro"), stats = c("MAX", "MIN"))`)
+  Without `species` (the default) the block is left out of the written
+  file, because the extension requires at least one species for each
+  statistic.
 
 - `SiteAgeMapNames`:
 
@@ -137,11 +140,11 @@ The objects of this class are cloneable with this method.
 # cohort_statistics <- OutputCohortStats$new(
 #   path = tempdir(),
 #   Timestep = 10,
-#   SpeciesAgeStats = list(species = c("querrub", "pinustro"), stats = c("MAX")),
+#   SpeciesAgeStats = list(species = c("querrubr", "pinustro"), stats = c("MAX")),
 #   SiteAgeStats = list(stats = c("MAX", "MED", "SD", "RICH", "EVEN")),
 #   SiteSpeciesStats = list(stats = c("RICH"))
 # )
 #
-# cohort_satistics$write()
+# cohort_statistics$write()
 #
 ```

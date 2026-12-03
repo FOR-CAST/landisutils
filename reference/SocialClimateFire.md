@@ -50,7 +50,10 @@ Other Social Climate Fire helpers:
 
 - `DynamicAccidentalIgnitionMaps`:
 
-  (Optional) `data.frame` with columns `Year` and `FileName`.
+  (Optional) `data.frame` with columns `Year` and `FileName`. `FileName`
+  is stored relative to `path`;
+  [`write()`](https://rdrr.io/r/base/write.html) adds each file to
+  `files`.
 
 - `LightningIgnitionsMap`:
 
@@ -58,7 +61,10 @@ Other Social Climate Fire helpers:
 
 - `DynamicLightningIgnitionMaps`:
 
-  (Optional) `data.frame` with columns `Year` and `FileName`.
+  (Optional) `data.frame` with columns `Year` and `FileName`. `FileName`
+  is stored relative to `path`;
+  [`write()`](https://rdrr.io/r/base/write.html) adds each file to
+  `files`.
 
 - `RxIgnitionsMap`:
 
@@ -66,7 +72,10 @@ Other Social Climate Fire helpers:
 
 - `DynamicRxIgnitionMaps`:
 
-  (Optional) `data.frame` with columns `Year` and `FileName`.
+  (Optional) `data.frame` with columns `Year` and `FileName`. `FileName`
+  is stored relative to `path`;
+  [`write()`](https://rdrr.io/r/base/write.html) adds each file to
+  `files`.
 
 - `AccidentalSuppressionMap`:
 
@@ -82,7 +91,10 @@ Other Social Climate Fire helpers:
 
 - `DynamicAccidentalSuppressionMaps`:
 
-  (Optional) `data.frame` with columns `Year` and `FileName`.
+  (Optional) `data.frame` with columns `Year` and `FileName`. `FileName`
+  is stored relative to `path`;
+  [`write()`](https://rdrr.io/r/base/write.html) adds each file to
+  `files`.
 
 - `GroundSlopeMap`:
 

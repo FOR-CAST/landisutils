@@ -16,7 +16,9 @@ prepDynamicEcoregionTable(year = NULL, filename = NULL)
 
 - filename:
 
-  Character vector of filenames corresponding to each of `year`.
+  Character vector of file paths, one for each of `year`: absolute, or
+  relative to the working directory, and under the scenario directory.
+  `DynamicFire` stores them relative to its `path` and stages each one.
 
 ## Value
 

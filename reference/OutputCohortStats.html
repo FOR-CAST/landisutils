@@ -7,7 +7,7 @@
 
     <a class="navbar-brand me-2" href="../index.html">landisutils</a>
 
-    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.0.188</small>
+    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.0.189</small>
 
 
     <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbar" aria-controls="navbar" aria-expanded="false" aria-label="Toggle navigation">
@@ -120,7 +120,9 @@
 
       <dt><code>SpeciesAgeStats</code></dt>
 <dd><p>Named list specifying the <code>species</code> and <code>stats</code>
-(e.g., <code>list(species = c("querrub", "pinustro"), stats = c("MAX", "MIN"))</code>)</p></dd>
+(e.g., <code>list(species = c("querrubr", "pinustro"), stats = c("MAX", "MIN"))</code>)
+Without <code>species</code> (the default) the block is left out of the written file,
+because the extension requires at least one species for each statistic.</p></dd>
 
       <dt><code>SiteAgeMapNames</code></dt>
 <dd><p>Character. File pattern for writing outputs to disk.</p></dd>
@@ -175,12 +177,12 @@
     <div class="sourceCode"><pre class="sourceCode r"><code><span class="r-in"><span><span class="co"># cohort_statistics &lt;- OutputCohortStats$new(</span></span></span>
 <span class="r-in"><span><span class="co">#   path = tempdir(),</span></span></span>
 <span class="r-in"><span><span class="co">#   Timestep = 10,</span></span></span>
-<span class="r-in"><span><span class="co">#   SpeciesAgeStats = list(species = c("querrub", "pinustro"), stats = c("MAX")),</span></span></span>
+<span class="r-in"><span><span class="co">#   SpeciesAgeStats = list(species = c("querrubr", "pinustro"), stats = c("MAX")),</span></span></span>
 <span class="r-in"><span><span class="co">#   SiteAgeStats = list(stats = c("MAX", "MED", "SD", "RICH", "EVEN")),</span></span></span>
 <span class="r-in"><span><span class="co">#   SiteSpeciesStats = list(stats = c("RICH"))</span></span></span>
 <span class="r-in"><span><span class="co"># )</span></span></span>
 <span class="r-in"><span><span class="co">#</span></span></span>
-<span class="r-in"><span><span class="co"># cohort_satistics$write()</span></span></span>
+<span class="r-in"><span><span class="co"># cohort_statistics$write()</span></span></span>
 <span class="r-in"><span><span class="co">#</span></span></span>
 </code></pre></div>
     </div>

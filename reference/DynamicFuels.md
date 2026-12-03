@@ -116,7 +116,7 @@ Inherited methods
 
 - `SpeciesFuelCoefficients`:
 
-  `data.frame`.
+  `data.frame`. `NULL` (the default) writes no coefficients.
 
 - `HardwoodMaximum`:
 
@@ -131,6 +131,7 @@ Inherited methods
 
   `data.frame`. See
   [`prepFuelTypesTable()`](https://for-cast.github.io/landisutils/reference/prepFuelTypesTable.md).
+  `NULL` (the default) writes an empty table.
 
 - `EcoregionTable`:
 
@@ -138,7 +139,9 @@ Inherited methods
 
 - `DisturbanceConversionTable`:
 
-  `data.frame`.
+  `data.frame`. See
+  [`prepDisturbanceConversionTable()`](https://for-cast.github.io/landisutils/reference/prepDisturbanceConversionTable.md).
+  `NULL` (the default) writes an empty table.
 
 - `MapFileNames`:
 
