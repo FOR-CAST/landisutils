@@ -169,8 +169,16 @@ test_that("get_clim_daily writes one partition per year and batch, then reuses i
   out <- fetch()
 
   expect_identical(
-    out,
-    file.path(tmp, "ClimaticEx_Daily", "sa1", "RCP45_GCM4", "YEAR=2001", "BatchID=2", "part-0.csv")
+    tidy_path(out),
+    tidy_path(file.path(
+      tmp,
+      "ClimaticEx_Daily",
+      "sa1",
+      "RCP45_GCM4",
+      "YEAR=2001",
+      "BatchID=2",
+      "part-0.csv"
+    ))
   )
   expect_true(file.exists(out))
 
@@ -310,7 +318,10 @@ test_that("get_fwi_daily repairs, re-derives and caches one partition per year a
   params <- list(FFMC = 85)
   out <- get_fwi_daily(list(loc), year = 2001, studyArea_hash = "sa1", params = params, path = tmp)
 
-  expect_identical(out, file.path(tmp, "FWI_Daily", "sa1", "YEAR=2001", "BatchID=0", "part-0.csv"))
+  expect_identical(
+    tidy_path(out),
+    tidy_path(file.path(tmp, "FWI_Daily", "sa1", "YEAR=2001", "BatchID=0", "part-0.csv"))
+  )
   args <- log$args[[1]]
   expect_identical(args$modelNames, "FWI_Daily")
   expect_identical(args$id, loc$ID)

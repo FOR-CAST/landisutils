@@ -419,8 +419,11 @@ test_that("the review bundle gives each species the panel its fit supports", {
   )
 
   expect_equal(
-    out,
-    file.path(dir, c(paste0("review-", fx$species, ".png"), "review-summary.csv", "README.txt"))
+    tidy_path(out),
+    tidy_path(file.path(
+      dir,
+      c(paste0("review-", fx$species, ".png"), "review-summary.csv", "README.txt")
+    ))
   )
   expect_true(all(file.exists(out)))
   expect_equal(nrow(utils::read.csv(file.path(dir, "review-summary.csv"))), 3L)

@@ -102,8 +102,8 @@ test_that("get_clim_monthly writes one partition per year and batch, then reuses
   out <- fetch()
 
   expect_identical(
-    out,
-    file.path(
+    tidy_path(out),
+    tidy_path(file.path(
       tmp,
       "Climatic_Monthly",
       "sa1",
@@ -111,7 +111,7 @@ test_that("get_clim_monthly writes one partition per year and batch, then reuses
       "YEAR=2001",
       "BatchID=1",
       "part-0.csv"
-    )
+    ))
   )
   expect_true(file.exists(out))
   expect_identical(log$args[[1]]$rcp, "CONSTANT_CLIMATE")

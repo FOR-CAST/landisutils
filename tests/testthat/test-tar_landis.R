@@ -610,7 +610,8 @@ testthat::test_that("landis_archive_rep() retries a transfer error up to max_tri
   testthat::expect_match(msg, "failed after 3 attempt(s) (exit 23)", fixed = TRUE)
   testthat::expect_identical(
     fake_calls(bin, "rsync"),
-    rep(paste0("-a --partial ", a$src, "/ ", a$dest, ".partial/"), 3L)
+    ## the source is resolved (on macOS the temporary directory is under /private)
+    rep(paste0("-a --partial ", normalizePath(a$src), "/ ", a$dest, ".partial/"), 3L)
   )
   testthat::expect_true(fs::dir_exists(a$src))
 })

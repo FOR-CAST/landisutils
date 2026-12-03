@@ -40,8 +40,8 @@ test_that("get_clim_monthly_terraclim summarises one variable-year by ecoregion"
   )
 
   expect_identical(
-    out,
-    file.path(tmp, "TerraClim_Monthly", "sa1", "Variable=ppt", "Year=2001", "part-0.csv")
+    tidy_path(out),
+    tidy_path(file.path(tmp, "TerraClim_Monthly", "sa1", "Variable=ppt", "Year=2001", "part-0.csv"))
   )
   args <- log$args[[1]]
   expect_identical(args$varname, "ppt")

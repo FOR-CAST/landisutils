@@ -84,7 +84,10 @@ test_that("get_clim_monthly_climr writes each variable and year once, without th
   }
   out <- fetch(c("prcp", "tmax"))
 
-  expect_identical(as.character(out), file.path(tmp, "Climr_Monthly", "sa1", "obs_climatena"))
+  expect_identical(
+    tidy_path(out),
+    tidy_path(file.path(tmp, "Climr_Monthly", "sa1", "obs_climatena"))
+  )
   args <- log$args[[1]]
   expect_identical(args$obs_years, 2001)
   expect_identical(args$obs_ts_dataset, "climatena")
@@ -127,7 +130,10 @@ test_that("get_clim_monthly_climr keeps GCM and SSP in projection mode", {
     max_run = 0L
   )
 
-  expect_identical(as.character(out), file.path(tmp, "Climr_Monthly", "sa1", "gcm_ssp245_run0"))
+  expect_identical(
+    tidy_path(out),
+    tidy_path(file.path(tmp, "Climr_Monthly", "sa1", "gcm_ssp245_run0"))
+  )
   args <- log$args[[1]]
   expect_identical(args$gcms, c("G1", "G2"))
   expect_identical(args$ssps, "ssp245")
