@@ -11,7 +11,7 @@ replicate's output files."><meta property="og:image" content="https://for-cast.g
 
     <a class="navbar-brand me-2" href="../index.html">landisutils</a>
 
-    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.0.187</small>
+    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.0.188</small>
 
 
     <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbar" aria-controls="navbar" aria-expanded="false" aria-label="Toggle navigation">
@@ -68,7 +68,7 @@ replicate's output files.</p>
 <span>  pull <span class="op">=</span> <span class="cn">FALSE</span>,</span>
 <span>  force <span class="op">=</span> <span class="cn">FALSE</span>,</span>
 <span>  cpu_limit <span class="op">=</span> <span class="fl">2</span>,</span>
-<span>  mem_limit <span class="op">=</span> <span class="st">"8g"</span>,</span>
+<span>  mem_limit <span class="op">=</span> <span class="cn">NULL</span>,</span>
 <span>  mem_margin <span class="op">=</span> <span class="fl">1.5</span>,</span>
 <span>  post_completion_timeout_sec <span class="op">=</span> <span class="fl">300</span>,</span>
 <span>  work_root <span class="op">=</span> <span class="cn">NULL</span>,</span>
@@ -181,8 +181,11 @@ LANDIS-II is invoked unconditionally.</p></dd>
 <dt id="arg-cpu-limit-mem-limit-mem-margin">cpu_limit, mem_limit, mem_margin<a class="anchor" aria-label="anchor" href="#arg-cpu-limit-mem-limit-mem-margin"></a></dt>
 <dd><p>Passed to <code><a href="landis_run_docker.html">landis_run_docker()</a></code> when
 <code>method = "docker"</code>. See that function's documentation for semantics;
-defaults are <code>2</code>, <code>"8g"</code>, and <code>1.5</code> respectively. No effect for
-<code>method = "local"</code>.</p></dd>
+defaults are <code>2</code>, <code>NULL</code> (no memory cap), and <code>1.5</code> respectively. Each
+attempt is staged afresh, so the command also passes the final replicate
+directory as <code>prior_rep_dir</code>: an attempt killed at the cap is archived
+there with its peak, and the next attempt's cap is raised from it. No
+effect for <code>method = "local"</code>.</p></dd>
 
 
 <dt id="arg-post-completion-timeout-sec">post_completion_timeout_sec<a class="anchor" aria-label="anchor" href="#arg-post-completion-timeout-sec"></a></dt>

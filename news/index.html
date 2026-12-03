@@ -7,7 +7,7 @@
 
     <a class="navbar-brand me-2" href="../index.html">landisutils</a>
 
-    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.0.187</small>
+    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.0.188</small>
 
 
     <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbar" aria-controls="navbar" aria-expanded="false" aria-label="Toggle navigation">
@@ -41,6 +41,13 @@
 
     </div>
 
+    <div class="section level2">
+<h2 class="pkg-version" data-toc-text="0.0.188" id="landisutils-00188">landisutils 0.0.188<a class="anchor" aria-label="anchor" href="#landisutils-00188"></a></h2>
+<ul><li>
+<code><a href="../reference/landis_run_docker.html">landis_run_docker()</a></code> and <code><a href="../reference/tar_landis.html">tar_landis()</a></code> apply <code>mem_limit</code> to every run, the first included. Until now a replicate with no resource log from an earlier attempt ran with no cap, and <code><a href="../reference/tar_landis.html">tar_landis()</a></code> stages every attempt from a fresh copy, so under <code>work_root</code> (or <code>LANDIS_SCRATCH</code>) the cap was never applied. The default <code>mem_limit</code> is now <code>NULL</code> (no cap), so a caller that set none keeps running uncapped, as its first runs always did; one that set a cap now gets it.</li>
+<li>
+<code><a href="../reference/landis_run_docker.html">landis_run_docker()</a></code> gains <code>prior_rep_dir</code>, a second directory searched for an earlier attempt’s resource log; <code><a href="../reference/tar_landis.html">tar_landis()</a></code> passes the final replicate directory. A replicate killed at its cap is archived there with its peak, and its next attempt gets <code>peak * mem_margin</code>, as a rerun in place always did.</li>
+</ul></div>
     <div class="section level2">
 <h2 class="pkg-version" data-toc-text="0.0.187" id="landisutils-00187">landisutils 0.0.187<a class="anchor" aria-label="anchor" href="#landisutils-00187"></a></h2>
 <ul><li>

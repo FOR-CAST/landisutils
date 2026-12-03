@@ -25,7 +25,7 @@ pin runs to a specific image regardless of subsequent tag movement."><meta prope
 
     <a class="navbar-brand me-2" href="../index.html">landisutils</a>
 
-    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.0.187</small>
+    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.0.188</small>
 
 
     <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbar" aria-controls="navbar" aria-expanded="false" aria-label="Toggle navigation">
@@ -82,8 +82,9 @@ pin runs to a specific image regardless of subsequent tag movement.</p>
 <span>  console <span class="op">=</span> <span class="cn">NULL</span>,</span>
 <span>  pull <span class="op">=</span> <span class="cn">FALSE</span>,</span>
 <span>  cpu_limit <span class="op">=</span> <span class="fl">2</span>,</span>
-<span>  mem_limit <span class="op">=</span> <span class="st">"8g"</span>,</span>
+<span>  mem_limit <span class="op">=</span> <span class="cn">NULL</span>,</span>
 <span>  mem_margin <span class="op">=</span> <span class="fl">1.5</span>,</span>
+<span>  prior_rep_dir <span class="op">=</span> <span class="cn">NULL</span>,</span>
 <span>  post_completion_timeout_sec <span class="op">=</span> <span class="fl">300</span>,</span>
 <span>  startup_jitter <span class="op">=</span> <span class="cn">NULL</span>,</span>
 <span>  stream_to <span class="op">=</span> <span class="cn">NULL</span>,</span>
@@ -142,19 +143,25 @@ CPU limit.</p></dd>
 
 <dt id="arg-mem-limit">mem_limit<a class="anchor" aria-label="anchor" href="#arg-mem-limit"></a></dt>
 <dd><p>Numeric byte count, character (e.g. <code>"8g"</code>, <code>"512m"</code>),
-<code>NULL</code>, or <code>Inf</code>. Baseline RAM cap (<code>docker run --memory</code>). Default
-<code>"8g"</code>. When a prior <code>&lt;rep_dir&gt;/log/*_resources.log</code> exists with a
-recorded <code>peak_mem_bytes</code>, the cap is raised to
-<code>peak_mem_bytes * mem_margin</code> if that exceeds the baseline – a rep
-that fit last time will never be killed by this cap on a rerun. When
-<strong>no</strong> prior log exists for the rep (first run, or rep dir freshly
-deleted), the cap is dropped entirely so the first run can discover
-what it needs.</p></dd>
+<code>NULL</code>, or <code>Inf</code>. RAM cap (<code>docker run --memory</code>), applied to every run,
+the first included. Default <code>NULL</code>: no cap. When a prior
+<code>log/*_resources.log</code> (under <code>scenario_dir</code> or <code>prior_rep_dir</code>) records
+<code>peak_mem_bytes</code>, the cap is raised to <code>peak_mem_bytes * mem_margin</code> if
+that exceeds <code>mem_limit</code>, so a rep killed at the cap gets more on its
+next attempt, and a rep that fit last time is never killed by it.</p></dd>
 
 
 <dt id="arg-mem-margin">mem_margin<a class="anchor" aria-label="anchor" href="#arg-mem-margin"></a></dt>
 <dd><p>Numeric. Headroom factor applied to a previously
 observed peak when auto-raising <code>mem_limit</code>. Default <code>1.5</code>.</p></dd>
+
+
+<dt id="arg-prior-rep-dir">prior_rep_dir<a class="anchor" aria-label="anchor" href="#arg-prior-rep-dir"></a></dt>
+<dd><p>Character or <code>NULL</code>. A second replicate directory whose
+<code>log/</code> is searched for an earlier attempt's resource log, for a run staged
+from a fresh copy (as <code><a href="tar_landis.html">tar_landis()</a></code> stages each attempt): the earlier
+attempt's log is then only in the archived replicate. The most recent log
+found under either directory is used.</p></dd>
 
 
 <dt id="arg-post-completion-timeout-sec">post_completion_timeout_sec<a class="anchor" aria-label="anchor" href="#arg-post-completion-timeout-sec"></a></dt>

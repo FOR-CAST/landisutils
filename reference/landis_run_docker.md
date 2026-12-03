@@ -21,8 +21,9 @@ landis_run_docker(
   console = NULL,
   pull = FALSE,
   cpu_limit = 2,
-  mem_limit = "8g",
+  mem_limit = NULL,
   mem_margin = 1.5,
+  prior_rep_dir = NULL,
   post_completion_timeout_sec = 300,
   startup_jitter = NULL,
   stream_to = NULL,
@@ -80,18 +81,28 @@ landis_run_docker(
 - mem_limit:
 
   Numeric byte count, character (e.g. `"8g"`, `"512m"`), `NULL`, or
-  `Inf`. Baseline RAM cap (`docker run --memory`). Default `"8g"`. When
-  a prior `<rep_dir>/log/*_resources.log` exists with a recorded
-  `peak_mem_bytes`, the cap is raised to `peak_mem_bytes * mem_margin`
-  if that exceeds the baseline – a rep that fit last time will never be
-  killed by this cap on a rerun. When **no** prior log exists for the
-  rep (first run, or rep dir freshly deleted), the cap is dropped
-  entirely so the first run can discover what it needs.
+  `Inf`. RAM cap (`docker run --memory`), applied to every run, the
+  first included. Default `NULL`: no cap. When a prior
+  `log/*_resources.log` (under `scenario_dir` or `prior_rep_dir`)
+  records `peak_mem_bytes`, the cap is raised to
+  `peak_mem_bytes * mem_margin` if that exceeds `mem_limit`, so a rep
+  killed at the cap gets more on its next attempt, and a rep that fit
+  last time is never killed by it.
 
 - mem_margin:
 
   Numeric. Headroom factor applied to a previously observed peak when
   auto-raising `mem_limit`. Default `1.5`.
+
+- prior_rep_dir:
+
+  Character or `NULL`. A second replicate directory whose `log/` is
+  searched for an earlier attempt's resource log, for a run staged from
+  a fresh copy (as
+  [`tar_landis()`](https://for-cast.github.io/landisutils/reference/tar_landis.md)
+  stages each attempt): the earlier attempt's log is then only in the
+  archived replicate. The most recent log found under either directory
+  is used.
 
 - post_completion_timeout_sec:
 

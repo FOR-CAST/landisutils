@@ -21,7 +21,7 @@ tar_landis(
   pull = FALSE,
   force = FALSE,
   cpu_limit = 2,
-  mem_limit = "8g",
+  mem_limit = NULL,
   mem_margin = 1.5,
   post_completion_timeout_sec = 300,
   work_root = NULL,
@@ -141,8 +141,11 @@ tar_landis(
   Passed to
   [`landis_run_docker()`](https://for-cast.github.io/landisutils/reference/landis_run_docker.md)
   when `method = "docker"`. See that function's documentation for
-  semantics; defaults are `2`, `"8g"`, and `1.5` respectively. No effect
-  for `method = "local"`.
+  semantics; defaults are `2`, `NULL` (no memory cap), and `1.5`
+  respectively. Each attempt is staged afresh, so the command also
+  passes the final replicate directory as `prior_rep_dir`: an attempt
+  killed at the cap is archived there with its peak, and the next
+  attempt's cap is raised from it. No effect for `method = "local"`.
 
 - post_completion_timeout_sec:
 

@@ -1,5 +1,27 @@
 # Changelog
 
+## landisutils 0.0.188
+
+- [`landis_run_docker()`](https://for-cast.github.io/landisutils/reference/landis_run_docker.md)
+  and
+  [`tar_landis()`](https://for-cast.github.io/landisutils/reference/tar_landis.md)
+  apply `mem_limit` to every run, the first included. Until now a
+  replicate with no resource log from an earlier attempt ran with no
+  cap, and
+  [`tar_landis()`](https://for-cast.github.io/landisutils/reference/tar_landis.md)
+  stages every attempt from a fresh copy, so under `work_root` (or
+  `LANDIS_SCRATCH`) the cap was never applied. The default `mem_limit`
+  is now `NULL` (no cap), so a caller that set none keeps running
+  uncapped, as its first runs always did; one that set a cap now gets
+  it.
+- [`landis_run_docker()`](https://for-cast.github.io/landisutils/reference/landis_run_docker.md)
+  gains `prior_rep_dir`, a second directory searched for an earlier
+  attempt’s resource log;
+  [`tar_landis()`](https://for-cast.github.io/landisutils/reference/tar_landis.md)
+  passes the final replicate directory. A replicate killed at its cap is
+  archived there with its peak, and its next attempt gets
+  `peak * mem_margin`, as a rerun in place always did.
+
 ## landisutils 0.0.187
 
 - [`calibrate_dynamic_fire()`](https://for-cast.github.io/landisutils/reference/calibrate_dynamic_fire.md)
