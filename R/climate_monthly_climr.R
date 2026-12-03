@@ -1,7 +1,6 @@
 ## map lowercase climate-variable names (used by the public
 ## `prep_monthly_weather_climr()` API) to climr's ClimateNA-style monthly
-## variable bases. [.climr_monthly_codes()] expands each base into its 12
-## per-month codes (e.g. `prcp` -> `PPT_01`..`PPT_12`).
+## variable bases.
 .monthly_var_to_climr_base <- c(
   prcp = "PPT",
   tmax = "Tmax",
@@ -61,13 +60,6 @@ climr_ensemble_8 <- c(
   } else {
     paste0("gcm_", paste(ssps, collapse = "-"), "_run", max_run)
   }
-}
-
-#' @keywords internal
-.climr_monthly_codes <- function(vars) {
-  bases <- unname(.monthly_var_to_climr_base[vars])
-  months <- sprintf("%02d", 1:12)
-  as.vector(outer(bases, months, paste, sep = "_"))
 }
 
 #' @keywords internal

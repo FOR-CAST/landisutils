@@ -639,3 +639,262 @@ testthat::test_that("Climate inputs are properly created", {
 
   withr::deferred_run()
 })
+
+## Climate config writers (R/climate.R) -----------------------------------------------------------
+## These need no network: they only write files.
+
+## A scenario directory holding the two climate files a climate config points at.
+.climate_config_fixture <- function(path) {
+  dir.create(file.path(path, "climate"))
+  files <- file.path(path, "climate", c("climate-data.csv", "spinup-climate-data.csv"))
+  file.create(files)
+  files
+}
+
+testthat::test_that("prepClimateConfig() writes relative paths and defaults, and lists its files", {
+  tmp_pth <- withr::local_tempdir("test_climate_config_")
+  clim <- .climate_config_fixture(tmp_pth)
+
+  cc <- prepClimateConfig(
+    tmp_pth,
+    ClimateTimeSeries = "Daily_RandomYears",
+    ClimateFile = clim[1],
+    SpinUpClimateTimeSeries = "Monthly_AverageAllYears",
+    SpinUpClimateFile = clim[2]
+  )
+
+  testthat::expect_true(inherits(cc, "LandisClimateConfig"))
+  testthat::expect_identical(cc$path, tmp_pth)
+  testthat::expect_equal(
+    as.character(cc$files),
+    c("climate-config.txt", "climate/climate-data.csv", "climate/spinup-climate-data.csv")
+  )
+
+  contents <- readLines(file.path(tmp_pth, "climate-config.txt"))
+  expected <- c(
+    "^LandisData\\s+\"Climate Config\"$",
+    "^ClimateTimeSeries\\s+Daily_RandomYears$",
+    "^ClimateFile\\s+climate/climate-data\\.csv$",
+    "^SpinUpClimateTimeSeries\\s+Monthly_AverageAllYears$",
+    "^SpinUpClimateFile\\s+climate/spinup-climate-data\\.csv$",
+    "^GenerateClimateOutputFiles\\s+yes$",
+    "^UsingFireClimate\\s+no\\s",
+    "^>> FineFuelMoistureCode\\s+100$",
+    "^>> DuffMoistureCode\\s+100$",
+    "^>> DroughtCode\\s+100$",
+    "^>> FirstDayFire\\s+30$",
+    "^>> LastDayFire\\s+320$",
+    "^>> AtmosphericPressure\\s+100$"
+  )
+  for (p in expected) {
+    testthat::expect_true(any(grepl(p, contents)), info = p)
+  }
+})
+
+testthat::test_that("prepClimateConfig() passes supplied settings through", {
+  tmp_pth <- withr::local_tempdir("test_climate_config_args_")
+  clim <- .climate_config_fixture(tmp_pth)
+
+  cc <- prepClimateConfig(
+    tmp_pth,
+    ClimateTimeSeries = "Monthly_SequencedYears",
+    ClimateFile = clim[1],
+    SpinUpClimateTimeSeries = "Monthly_SequencedYears",
+    SpinUpClimateFile = clim[1], ## the same file for both
+    GenerateClimateOutputFiles = FALSE,
+    UsingFireClimate = TRUE,
+    FirstDayFire = 90,
+    DroughtCode = 15
+  )
+
+  ## the shared climate file is listed once
+  testthat::expect_equal(
+    as.character(cc$files),
+    c("climate-config.txt", "climate/climate-data.csv")
+  )
+
+  contents <- readLines(file.path(tmp_pth, "climate-config.txt"))
+  testthat::expect_true(any(grepl("^GenerateClimateOutputFiles\\s+no$", contents)))
+  testthat::expect_true(any(grepl("^UsingFireClimate\\s+yes\\s", contents)))
+  testthat::expect_true(any(grepl("^FirstDayFire\\s+90$", contents)))
+  testthat::expect_true(any(grepl("^DroughtCode\\s+15$", contents)))
+})
+
+## The Climate Library reads the five fire-weather start values right after UsingFireClimate, and
+## only when it is yes; then all five are required. It skips `>>` comment lines.
+.fire_climate_keys <- c(
+  "FineFuelMoistureCode",
+  "DuffMoistureCode",
+  "DroughtCode",
+  "FirstDayFire",
+  "LastDayFire"
+)
+
+testthat::test_that("prepClimateConfig() writes the fire-weather start values when UsingFireClimate is yes", {
+  tmp_pth <- withr::local_tempdir("test_climate_config_fire_")
+  clim <- .climate_config_fixture(tmp_pth)
+
+  prepClimateConfig(
+    tmp_pth,
+    ClimateTimeSeries = "Daily_RandomYears",
+    ClimateFile = clim[1],
+    SpinUpClimateTimeSeries = "Daily_RandomYears",
+    SpinUpClimateFile = clim[2],
+    UsingFireClimate = "yes",
+    FineFuelMoistureCode = 85,
+    DuffMoistureCode = 6,
+    DroughtCode = 15
+  )
+
+  ## the settings the parser reads, comments and blank lines dropped as it drops them
+  contents <- readLines(file.path(tmp_pth, "climate-config.txt"))
+  settings <- trimws(sub("<<.*$", "", contents[!grepl("^\\s*>>", contents)]))
+  settings <- settings[nzchar(settings)]
+  fields <- strsplit(settings, "\\s+")
+  at <- grep("^UsingFireClimate\\s", settings)
+  testthat::expect_identical(fields[[at]], c("UsingFireClimate", "yes"))
+  ## the next five settings, in the parser's order; the two days take their defaults
+  testthat::expect_identical(
+    fields[at + seq_along(.fire_climate_keys)],
+    unname(Map(c, .fire_climate_keys, c("85", "6", "15", "30", "320")))
+  )
+  testthat::expect_false(any(grepl(
+    paste0("^>> (", paste(.fire_climate_keys, collapse = "|"), ")\\s"),
+    contents
+  )))
+})
+
+testthat::test_that("prepClimateConfig() leaves the fire-weather start values as comments when UsingFireClimate is no", {
+  tmp_pth <- withr::local_tempdir("test_climate_config_nofire_")
+  clim <- .climate_config_fixture(tmp_pth)
+
+  prepClimateConfig(
+    tmp_pth,
+    ClimateTimeSeries = "Daily_RandomYears",
+    ClimateFile = clim[1],
+    SpinUpClimateTimeSeries = "Daily_RandomYears",
+    SpinUpClimateFile = clim[2],
+    UsingFireClimate = "no",
+    FineFuelMoistureCode = 85
+  )
+
+  contents <- readLines(file.path(tmp_pth, "climate-config.txt"))
+  testthat::expect_true(any(grepl("^UsingFireClimate\\s+no\\s", contents)))
+  testthat::expect_true(any(grepl("^>> FineFuelMoistureCode\\s+85$", contents)))
+  testthat::expect_false(any(grepl(
+    paste0("^(", paste(.fire_climate_keys, collapse = "|"), ")\\s"),
+    contents
+  )))
+})
+
+testthat::test_that("prepClimateConfig() rejects an unknown time series or a missing file", {
+  tmp_pth <- withr::local_tempdir("test_climate_config_bad_")
+  clim <- .climate_config_fixture(tmp_pth)
+
+  testthat::expect_error(
+    prepClimateConfig(
+      tmp_pth,
+      ClimateTimeSeries = "Daily",
+      ClimateFile = clim[1],
+      SpinUpClimateTimeSeries = "Daily_RandomYears",
+      SpinUpClimateFile = clim[2]
+    ),
+    "ClimateTimeSeries %in% allowedTimeSeries"
+  )
+  testthat::expect_error(
+    prepClimateConfig(
+      tmp_pth,
+      ClimateTimeSeries = "Daily_RandomYears",
+      ClimateFile = clim[1],
+      SpinUpClimateTimeSeries = "Daily_RandomYears"
+    ),
+    "SpinUpClimateFile"
+  )
+  testthat::expect_false(file.exists(file.path(tmp_pth, "climate-config.txt")))
+})
+
+## The Climate Library reads both time series as required parameters, so a config written without
+## one fails to parse when LANDIS-II starts.
+testthat::test_that("prepClimateConfig() requires both time series", {
+  tmp_pth <- withr::local_tempdir("test_climate_config_no_series_")
+  clim <- .climate_config_fixture(tmp_pth)
+
+  testthat::expect_error(
+    prepClimateConfig(
+      tmp_pth,
+      ClimateFile = clim[1],
+      SpinUpClimateTimeSeries = "Daily_RandomYears",
+      SpinUpClimateFile = clim[2]
+    ),
+    "!is.null(dots$ClimateTimeSeries)",
+    fixed = TRUE
+  )
+  testthat::expect_error(
+    prepClimateConfig(
+      tmp_pth,
+      ClimateTimeSeries = "Daily_RandomYears",
+      ClimateFile = clim[1],
+      SpinUpClimateFile = clim[2]
+    ),
+    "!is.null(dots$SpinUpClimateTimeSeries)",
+    fixed = TRUE
+  )
+  testthat::expect_false(file.exists(file.path(tmp_pth, "climate-config.txt")))
+})
+
+## The Climate Library's parser also lists Monthly_AverageWithVariation, but the library then splits
+## each name into a time step (Daily, Monthly) and a year order (RandomYears, AverageAllYears,
+## SequencedYears) and stops on any other, so a config naming it fails when LANDIS-II starts.
+testthat::test_that("prepClimateConfig() accepts the six time series the Climate Library runs", {
+  tmp_pth <- withr::local_tempdir("test_climate_config_series_")
+  clim <- .climate_config_fixture(tmp_pth)
+  config <- function(series) {
+    prepClimateConfig(
+      tmp_pth,
+      ClimateTimeSeries = series,
+      ClimateFile = clim[1],
+      SpinUpClimateTimeSeries = series,
+      SpinUpClimateFile = clim[2]
+    )
+    readLines(file.path(tmp_pth, "climate-config.txt"))
+  }
+
+  for (step in c("Daily", "Monthly")) {
+    for (order in c("RandomYears", "AverageAllYears", "SequencedYears")) {
+      series <- paste(step, order, sep = "_")
+      testthat::expect_true(
+        any(grepl(paste0("^ClimateTimeSeries\\s+", series, "$"), config(series))),
+        info = series
+      )
+    }
+  }
+  testthat::expect_error(
+    config("Monthly_AverageWithVariation"),
+    "ClimateTimeSeries %in% allowedTimeSeries"
+  )
+})
+
+testthat::test_that("insertClimateConfigFile() quotes the file and closes the group", {
+  testthat::expect_equal(
+    as.character(insertClimateConfigFile("climate-config.txt")),
+    c("ClimateConfigFile    \"climate-config.txt\"", "")
+  )
+})
+
+testthat::test_that("writeClimateData() writes an unquoted CSV without row names", {
+  tmp_pth <- withr::local_tempdir("test_climate_data_write_")
+  f <- file.path(tmp_pth, "climate-data.csv")
+  df <- data.frame(
+    Year = c(2001L, 2001L),
+    Month = c(1L, 1L),
+    Day = c(1L, 2L),
+    Variable = c("precip", "precip"),
+    eco1 = c(0.5, 1.25)
+  )
+
+  testthat::expect_identical(writeClimateData(df, f), f)
+  testthat::expect_identical(
+    readLines(f),
+    c("Year,Month,Day,Variable,eco1", "2001,1,1,precip,0.5", "2001,1,2,precip,1.25")
+  )
+})

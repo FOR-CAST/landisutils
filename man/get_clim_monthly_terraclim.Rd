@@ -38,7 +38,7 @@ Path (character) to the partition CSV for \verb{(var, year)}.
 Wraps \code{\link[climateR:getTerraClim]{climateR::getTerraClim()}} for one (variable, year), summarises by
 ecoregion via \code{\link[zonal:execute_zonal]{zonal::execute_zonal()}}, and writes the long-format result
 as an Arrow CSV partition under \verb{path/TerraClim_Monthly/}, partitioned by
-\code{Variable}/\code{YEAR}. Existing partitions are skipped via \code{file.exists()}, so
+\code{Variable}/\code{Year}. Existing partitions are skipped via \code{file.exists()}, so
 re-runs are cheap. Unit conversions (e.g. mm -> cm for precipitation) and
 translation to LANDIS-II Climate Library variable names are deferred to
 \code{\link[=assemble_climate_library_file_monthly_terraclim]{assemble_climate_library_file_monthly_terraclim()}}.

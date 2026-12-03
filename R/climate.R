@@ -3,12 +3,13 @@
 #' @template param_path
 #'
 #' @param ... additional climate config arguments:
-#' - `ClimateTimeSeries`;
-#' - `ClimateFile`;
-#' - `SpinUpClimateTimeSeries`;
-#' - `SpinUpClimateFile`;
+#' - `ClimateTimeSeries` (required);
+#' - `ClimateFile` (required);
+#' - `SpinUpClimateTimeSeries` (required);
+#' - `SpinUpClimateFile` (required);
 #' - `GenerateClimateOutputFiles`;
-#' - `UsingFireClimate`;
+#' - `UsingFireClimate`; when yes, the next five are written as settings,
+#'   otherwise as comments;
 #' - `FineFuelMoistureCode`;
 #' - `DuffMoistureCode`;
 #' - `DroughtCode`;
@@ -26,6 +27,9 @@
 prepClimateConfig <- function(path, ...) {
   dots <- list(...)
 
+  ## Daily or Monthly, then RandomYears, AverageAllYears or SequencedYears: the Climate Library
+  ## stops on any other name. Its parser also lists Monthly_AverageWithVariation, but the library
+  ## then fails to split it into those two parts, so LANDIS-II stops at start-up.
   allowedTimeSeries <- c(
     "Daily_AverageAllYears",
     "Daily_RandomYears",
@@ -35,9 +39,13 @@ prepClimateConfig <- function(path, ...) {
     "Monthly_SequencedYears"
   )
 
+  ## The Climate Library requires all four. `NULL %in% x` is logical(0), which stopifnot() passes,
+  ## so each time series needs its own NULL check.
   stopifnot(
     !is.null(dots$ClimateFile),
     !is.null(dots$SpinUpClimateFile),
+    !is.null(dots$ClimateTimeSeries),
+    !is.null(dots$SpinUpClimateTimeSeries),
     dots$ClimateTimeSeries %in% allowedTimeSeries,
     dots$SpinUpClimateTimeSeries %in% allowedTimeSeries
   )
@@ -55,6 +63,10 @@ prepClimateConfig <- function(path, ...) {
   ## ensure *relative* file paths inserted into config files
   dots$ClimateFile <- fs::path_rel(dots$ClimateFile, path)
   dots$SpinUpClimateFile <- fs::path_rel(dots$SpinUpClimateFile, path)
+
+  ## The Climate Library reads the five fire-weather start values only when UsingFireClimate is yes,
+  ## and then requires all five. Otherwise they are written as `>>` comments, which it skips.
+  fire <- if (identical(dots$UsingFireClimate, "yes")) "" else ">> "
 
   ## based on sample file:
   ## https://github.com/LANDIS-II-Foundation/Extension-Biomass-Succession/blob/master/
@@ -74,11 +86,11 @@ prepClimateConfig <- function(path, ...) {
         "UsingFireClimate            {dots$UsingFireClimate}  << Optional parameter; default is no."
       ),
       glue::glue(""),
-      glue::glue(">> FineFuelMoistureCode     {dots$FineFuelMoistureCode}"), ## TODO: uncomment
-      glue::glue(">> DuffMoistureCode         {dots$DuffMoistureCode}"), ## TODO: uncomment
-      glue::glue(">> DroughtCode              {dots$DroughtCode}"), ## TODO: uncomment
-      glue::glue(">> FirstDayFire             {dots$FirstDayFire}"), ## TODO: uncomment
-      glue::glue(">> LastDayFire              {dots$LastDayFire}"), ## TODO: uncomment
+      glue::glue("{fire}FineFuelMoistureCode        {dots$FineFuelMoistureCode}"),
+      glue::glue("{fire}DuffMoistureCode            {dots$DuffMoistureCode}"),
+      glue::glue("{fire}DroughtCode                 {dots$DroughtCode}"),
+      glue::glue("{fire}FirstDayFire                {dots$FirstDayFire}"),
+      glue::glue("{fire}LastDayFire                 {dots$LastDayFire}"),
       glue::glue(">> AtmosphericPressure      {dots$AtmosphericPressure}"), ## TODO: uncomment
       glue::glue("") ## add blank line after each item group
     ),

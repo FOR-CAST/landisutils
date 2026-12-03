@@ -12,7 +12,7 @@ assemble_climate_library_file_monthly_terraclim(
 }
 \arguments{
 \item{dataset_path}{character. Path to the \code{TerraClim_Monthly} Arrow dataset
-directory (containing \code{Variable=...}/\code{YEAR=...}/\verb{part-0.csv} partitions).}
+directory (containing \code{Variable=...}/\code{Year=...}/\verb{part-0.csv} partitions).}
 
 \item{vars}{character vector of TerraClim variable names to retain (lowercase,
 e.g. \code{c("ppt", "tmax", "tmin")}).}

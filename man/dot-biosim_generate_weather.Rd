@@ -25,9 +25,13 @@ lockstep -- \code{landisutils.biosim.request_delay} = \code{c(min, max)} seconds
 \code{5L}) total tries, waiting \code{landisutils.biosim.backoff_base * 2^(attempt - 1)} seconds (base
 default \code{15}) between tries, so repeated failures back off progressively (gentler on an
 overwhelmed server);
-\item an optional \strong{per-attempt timeout} -- \code{landisutils.biosim.timeout} seconds (default \code{Inf} =
-off) via \code{\link[base:setTimeLimit]{base::setTimeLimit()}}; on timeout the J4R client is reset
-(\code{\link[BioSIM:shutdownClient]{BioSIM::shutdownClient()}}) before the next try so a stalled socket can't poison it.
+\item an optional \strong{per-attempt time limit} -- \code{landisutils.biosim.timeout} seconds (default
+\code{Inf} = off). With a finite limit each attempt runs in a child R process
+(\code{\link[callr:r]{callr::r()}}), which starts its own J4R client and JVM; at the limit the child and every
+process it started are killed and the attempt counts as failed. An in-process limit
+could not end a request the server never answers, because J4R waits for the reply in
+\code{\link[utils:read.socket]{utils::read.socket()}}, which R cannot interrupt. The child costs a JVM start per
+attempt, so with no limit the call runs in this process.
 }
 }
 \details{

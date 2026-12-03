@@ -11,12 +11,13 @@ prepClimateConfig(path, ...)
 
 \item{...}{additional climate config arguments:
 \itemize{
-\item \code{ClimateTimeSeries};
-\item \code{ClimateFile};
-\item \code{SpinUpClimateTimeSeries};
-\item \code{SpinUpClimateFile};
+\item \code{ClimateTimeSeries} (required);
+\item \code{ClimateFile} (required);
+\item \code{SpinUpClimateTimeSeries} (required);
+\item \code{SpinUpClimateFile} (required);
 \item \code{GenerateClimateOutputFiles};
-\item \code{UsingFireClimate};
+\item \code{UsingFireClimate}; when yes, the next five are written as settings,
+otherwise as comments;
 \item \code{FineFuelMoistureCode};
 \item \code{DuffMoistureCode};
 \item \code{DroughtCode};

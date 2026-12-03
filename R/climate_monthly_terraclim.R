@@ -3,7 +3,7 @@
 #' Wraps [climateR::getTerraClim()] for one (variable, year), summarises by
 #' ecoregion via [zonal::execute_zonal()], and writes the long-format result
 #' as an Arrow CSV partition under `path/TerraClim_Monthly/`, partitioned by
-#' `Variable`/`YEAR`. Existing partitions are skipped via `file.exists()`, so
+#' `Variable`/`Year`. Existing partitions are skipped via `file.exists()`, so
 #' re-runs are cheap. Unit conversions (e.g. mm -> cm for precipitation) and
 #' translation to LANDIS-II Climate Library variable names are deferred to
 #' [assemble_climate_library_file_monthly_terraclim()].
@@ -50,7 +50,7 @@ get_clim_monthly_terraclim <- function(
   )
 
   dataset <- file.path(path, "TerraClim_Monthly", studyArea_hash) |> fs::dir_create()
-  out_file <- file.path(dataset, paste0("Variable=", var), paste0("YEAR=", year), "part-0.csv")
+  out_file <- file.path(dataset, paste0("Variable=", var), paste0("Year=", year), "part-0.csv")
 
   if (!file.exists(out_file)) {
     long <- climateR::getTerraClim(
@@ -99,7 +99,7 @@ get_clim_monthly_terraclim <- function(
 #' }
 #'
 #' @param dataset_path character. Path to the `TerraClim_Monthly` Arrow dataset
-#'   directory (containing `Variable=...`/`YEAR=...`/`part-0.csv` partitions).
+#'   directory (containing `Variable=...`/`Year=...`/`part-0.csv` partitions).
 #'
 #' @param vars character vector of TerraClim variable names to retain (lowercase,
 #'   e.g. `c("ppt", "tmax", "tmin")`).
@@ -144,8 +144,11 @@ assemble_climate_library_file_monthly_terraclim <- function(dataset_path, vars, 
     Variable = vapply(Variable, var_landis, character(1))
   )
 
+  ## arrow reads the partition columns (Variable, Year) last; the Climate Library needs a monthly
+  ## file to begin with Year, Month, Variable
   df |>
     tidyr::pivot_wider(names_from = dplyr::all_of(id_col), values_from = "Value") |>
+    dplyr::relocate("Year", "Month", "Variable") |>
     dplyr::arrange(Year, Month, Variable) |>
     tibble::as_tibble()
 }

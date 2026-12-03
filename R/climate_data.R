@@ -18,9 +18,13 @@
 #'         `5L`) total tries, waiting `landisutils.biosim.backoff_base * 2^(attempt - 1)` seconds (base
 #'         default `15`) between tries, so repeated failures back off progressively (gentler on an
 #'         overwhelmed server);
-#'   \item an optional **per-attempt timeout** -- `landisutils.biosim.timeout` seconds (default `Inf` =
-#'         off) via [base::setTimeLimit()]; on timeout the J4R client is reset
-#'         ([BioSIM::shutdownClient()]) before the next try so a stalled socket can't poison it.
+#'   \item an optional **per-attempt time limit** -- `landisutils.biosim.timeout` seconds (default
+#'         `Inf` = off). With a finite limit each attempt runs in a child R process
+#'         ([callr::r()]), which starts its own J4R client and JVM; at the limit the child and every
+#'         process it started are killed and the attempt counts as failed. An in-process limit
+#'         could not end a request the server never answers, because J4R waits for the reply in
+#'         [utils::read.socket()], which R cannot interrupt. The child costs a JVM start per
+#'         attempt, so with no limit the call runs in this process.
 #' }
 #'
 #' NOTE: these options are read at call time INSIDE the fetch (which often runs in a `furrr`/`crew`
@@ -42,22 +46,12 @@
   }
 
   for (attempt in seq_len(max_attempts)) {
-    if (is.finite(timeout)) {
-      setTimeLimit(elapsed = timeout, transient = FALSE)
-    }
-    res <- tryCatch(BioSIM::generateWeather(...), error = function(e) e)
-    if (is.finite(timeout)) {
-      setTimeLimit() ## clear the limit
-    }
+    res <- tryCatch(.biosim_attempt(list(...), timeout), error = function(e) e)
 
     if (!inherits(res, "error")) {
       return(res)
     }
 
-    ## a timeout likely left the J4R socket mid-response -- reset the client before retrying
-    if (is.finite(timeout)) {
-      try(BioSIM::shutdownClient(), silent = TRUE)
-    }
     if (attempt == max_attempts) {
       stop(
         glue::glue(
@@ -73,6 +67,31 @@
     ))
     Sys.sleep(wait)
   }
+}
+
+## One BioSIM::generateWeather() attempt: in this process with no time limit, otherwise in a child
+## process that is killed, with everything it started, at the limit.
+.biosim_attempt <- function(args, timeout) {
+  if (!is.finite(timeout)) {
+    return(do.call(BioSIM::generateWeather, args))
+  }
+  .run_with_deadline(
+    function(args) do.call(BioSIM::generateWeather, args),
+    list(args = args),
+    timeout
+  )
+}
+
+## Run `fun(args)` in a child R process and return its value. At `timeout` seconds the child and
+## its whole process tree (for BioSIM, the JVM J4R starts) are killed and a `callr_timeout_error`
+## is raised. An error in the child is raised with the child's own message, not callr's wrapper.
+.run_with_deadline <- function(fun, args, timeout) {
+  tryCatch(
+    callr::r(fun, args = args, timeout = timeout, cleanup_tree = TRUE),
+    callr_status_error = function(e) {
+      stop(conditionMessage(e$parent %||% e), call. = FALSE)
+    }
+  )
 }
 
 #' Stable short hash of a study-area object
