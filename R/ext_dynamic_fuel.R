@@ -19,12 +19,14 @@ DynamicFuels <- R6Class(
   public = list(
     #' @param path Character. Directory path.
     #' @param Timestep Integer.
-    #' @param SpeciesFuelCoefficients `data.frame`.
+    #' @param SpeciesFuelCoefficients `data.frame`. `NULL` (the default) writes no coefficients.
     #' @param HardwoodMaximum Integer.
     #' @param DeadFirMaxAge Integer. The duration of influence for the BDA extension's dead conifer index.
-    #' @param FuelTypes `data.frame`. See [prepFuelTypesTable()].
+    #' @param FuelTypes `data.frame`. See [prepFuelTypesTable()]. `NULL` (the default) writes an
+    #'   empty table.
     #' @param EcoregionTable `data.frame`.
-    #' @param DisturbanceConversionTable `data.frame`.
+    #' @param DisturbanceConversionTable `data.frame`. See [prepDisturbanceConversionTable()].
+    #'   `NULL` (the default) writes an empty table.
     #' @param MapFileNames Character. File pattern for writing outputs to disk.
     #' @param PctConiferFileName Character. File pattern for writing outputs to disk.
     #' @param PctDeadFirFileName Character. File pattern for writing outputs to disk.
@@ -56,12 +58,18 @@ DynamicFuels <- R6Class(
       self$files <- "dynamic-fuels.txt" ## file won't exist yet
 
       ## additional fields for this extension
-      self$SpeciesFuelCoefficients <- SpeciesFuelCoefficients
+      ## Unset tables default to empty ones, which the parser accepts: it reads zero or more
+      ## coefficient rows before HardwoodMaximum, and zero or more rows under the FuelTypes and
+      ## DisturbanceConversionTable keywords (InputParametersParser.cs,
+      ## Extension-Dynamic-Biomass-Fuels@92eb345).
+      self$SpeciesFuelCoefficients <- SpeciesFuelCoefficients %||%
+        data.frame(Species = character(0), FuelCoefficient = numeric(0))
       self$HardwoodMaximum <- HardwoodMaximum
       self$DeadFirMaxAge <- DeadFirMaxAge
-      self$FuelTypes <- FuelTypes
+      self$FuelTypes <- FuelTypes %||% prepFuelTypesTable()
       self$EcoregionTable <- EcoregionTable
-      self$DisturbanceConversionTable <- DisturbanceConversionTable
+      self$DisturbanceConversionTable <- DisturbanceConversionTable %||%
+        prepDisturbanceConversionTable()
       self$MapFileNames <- MapFileNames %||% MapNames("FuelType", "fire", self$path)
       self$PctConiferFileName <- PctConiferFileName %||% MapNames("PctConifer", "fire", self$path)
       self$PctDeadFirFileName <- PctDeadFirFileName %||% MapNames("PctDeadFir", "fire", self$path)
@@ -258,7 +266,6 @@ insertSpeciesFuelCoefficients <- function(df) {
 #'
 #' @export
 prepFuelTypesTable <- function() {
-  browser() ## TODO
   df <- data.frame(
     FuelType = integer(0),
     BaseFuel = character(0),
@@ -336,8 +343,8 @@ insertEcoregionTable <- function(df) {
 #'
 #' @export
 prepDisturbanceConversionTable <- function() {
-  browser() ## TODO
-  df <- data.frame(FuelType = integer(0), Duration = integer(0), Prescription = character(0))
+  ## `Fuel`, not `FuelType`: the column names DynamicFuels$DisturbanceConversionTable accepts
+  df <- data.frame(Fuel = integer(0), Duration = integer(0), Prescription = character(0))
 
   return(df)
 }

@@ -36,12 +36,14 @@ DynamicFire <- R6Class(
     #' @param WeatherRandomizer Integer `[0, 4]`.
     #' @param FireSizesTable `data.frame`.
     #' @param InitialFireEcoregionsMap Character. Relative file path.
-    #' @param DynamicEcoregionTable `data.frame`.
+    #' @param DynamicEcoregionTable `data.frame` with columns `Year` and `FileName`
+    #'   (see [prepDynamicEcoregionTable()]), or `NULL`. Each file must be under `path`.
     #' @param GroundSlopeFile Character. Relative file path.
     #' @param UphillSlopeAzimuthMap Character. Relative file path.
     #' @param SeasonTable `data.frame`.
     #' @param InitialWeatherDatabase Character. Relative file path.
-    #' @param DynamicWeatherTable `data.frame`.
+    #' @param DynamicWeatherTable `data.frame` with columns `Year` and `FileName`
+    #'   (see [prepDynamicWeatherTable()]), or `NULL`. Each file must be under `path`.
     #' @param FuelTypeTable `data.frame`.
     #' @param SeverityCalibrationFactor `data.frame`.
     #' @param FireDamageTable `data.frame`.
@@ -154,6 +156,13 @@ DynamicFire <- R6Class(
         self$add_file(self$UphillSlopeAzimuthMap)
       }
       self$add_file(self$InitialWeatherDatabase)
+      ## the extension reads each map and database in the year its table gives, so they are staged
+      if (NROW(self$DynamicEcoregionTable) > 0L) {
+        self$add_file(self$DynamicEcoregionTable$FileName)
+      }
+      if (NROW(self$DynamicWeatherTable) > 0L) {
+        self$add_file(self$DynamicWeatherTable$FileName)
+      }
 
       return(invisible(self))
     }
@@ -249,12 +258,18 @@ DynamicFire <- R6Class(
       }
     },
 
-    #' @field DynamicEcoregionTable `data.frame`.
+    #' @field DynamicEcoregionTable `data.frame` with columns `Year` and `FileName`, or `NULL`.
+    #'   `FileName` is stored relative to `path` and must be under it; `write()` adds each file
+    #'   to `files`.
     DynamicEcoregionTable = function(value) {
       if (missing(value)) {
         return(private$.DynamicEcoregionTable)
       } else {
-        private$.DynamicEcoregionTable <- value
+        private$.DynamicEcoregionTable <- .dynamicFileTable(
+          value,
+          self$path,
+          "DynamicEcoregionTable"
+        )
       }
     },
 
@@ -294,12 +309,14 @@ DynamicFire <- R6Class(
       }
     },
 
-    #' @field DynamicWeatherTable `data.frame`.
+    #' @field DynamicWeatherTable `data.frame` with columns `Year` and `FileName`, or `NULL`.
+    #'   `FileName` is stored relative to `path` and must be under it; `write()` adds each file
+    #'   to `files`.
     DynamicWeatherTable = function(value) {
       if (missing(value)) {
         return(private$.DynamicWeatherTable)
       } else {
-        private$.DynamicWeatherTable <- value
+        private$.DynamicWeatherTable <- .dynamicFileTable(value, self$path, "DynamicWeatherTable")
       }
     },
 
@@ -385,19 +402,19 @@ insertBuildUpIndex <- function(bui = FALSE) {
 
 #' Prepare Dynamic Fire Extension `FireSizes` Table
 #'
-#' @param df data.frame corresponding to `FireSizes` table
+#' @param df data.frame corresponding to `FireSizes` table. Omit it to get the empty table.
 #'
-#' @returns data.frame
+#' @returns data.frame with the `FireSizes` columns in the order the extension reads them;
+#'   other columns of `df` are dropped. Errors if `df` lacks any of them.
 #'
 #' @family Dynamic Fire helpers
 #'
 #' @export
 prepFireSizesTable <- function(df) {
-  browser() ## TODO: build this; enforce colnames and types / ranges
-  data.frame(
+  tmpl <- data.frame(
     EcoCode = integer(0), ## 0 <= EcoCode < 65535;
     EcoName = character(0),
-    Mu = numeric(0), ## Mu >= 0
+    Mu = numeric(0), ## Mu != 0: negative is valid, but the extension divides by Mu
     Sigma = numeric(0), ## Sigma >= 0
     Max = numeric(0), ## Max >= 0
     SpFMCLo = integer(0), ## percent
@@ -412,6 +429,20 @@ prepFireSizesTable <- function(df) {
     OpenFuelIndex = integer(0), ## 1 <= OpenFuelIndex <= N_fuel_types
     NumFires = numeric(0) ## NumFires >= 0
   )
+  if (missing(df)) {
+    return(tmpl)
+  }
+
+  missing_cols <- setdiff(names(tmpl), names(df))
+  if (length(missing_cols) > 0L) {
+    stop(
+      "FireSizes table is missing required column(s): ",
+      paste(missing_cols, collapse = ", "),
+      call. = FALSE
+    )
+  }
+
+  dplyr::select(df, dplyr::all_of(names(tmpl)))
 }
 
 #' Specify Fire Size Table
@@ -436,11 +467,37 @@ insertFireSizesTable <- function(df = NULL) {
   )
 }
 
+## A Dynamic Fire `Year`/`FileName` table with its file names relative to `path`, as every other
+## file field stores them. `write()` stages each file, so one outside `path` is refused here.
+.dynamicFileTable <- function(value, path, field) {
+  if (is.null(value)) {
+    return(NULL)
+  }
+  if (!is.data.frame(value) || !all(c("Year", "FileName") %in% names(value))) {
+    stop(sprintf("`%s` must be a data.frame with columns Year and FileName", field), call. = FALSE)
+  }
+  value$FileName <- .relPath(as.character(value$FileName), path)
+  outside <- value$FileName[which(startsWith(value$FileName, ".."))]
+  if (length(outside) > 0L) {
+    stop(
+      sprintf(
+        "`%s`: every FileName must be under `path`; these are not: %s",
+        field,
+        paste(outside, collapse = ", ")
+      ),
+      call. = FALSE
+    )
+  }
+  value
+}
+
 #' Prepare Dynamic Fire Extension `DynamicEcoregionTable`
 #'
 #' @param year Integer vector of simulation years
 #'
-#' @param filename Character vector of filenames corresponding to each of `year`.
+#' @param filename Character vector of file paths, one for each of `year`: absolute, or relative
+#'   to the working directory, and under the scenario directory. `DynamicFire` stores them
+#'   relative to its `path` and stages each one.
 #'
 #' @returns data.frame
 #'
@@ -632,9 +689,6 @@ insertSeasonTable <- function(df) {
 #'
 #' @export
 prepInitialWeatherDatabase <- function(df, path, filename = "initial-weather-database.csv") {
-  browser() ## TODO
-  df
-
   file <- file.path(path, filename)
   write.csv(df, file, row.names = FALSE)
 
@@ -645,7 +699,9 @@ prepInitialWeatherDatabase <- function(df, path, filename = "initial-weather-dat
 #'
 #' @param year Integer vector of simulation years.
 #'
-#' @param filename Character vector of filenames corresponding to each of `year`.
+#' @param filename Character vector of file paths, one for each of `year`: absolute, or relative
+#'   to the working directory, and under the scenario directory. `DynamicFire` stores them
+#'   relative to its `path` and stages each one.
 #'
 #' @returns data.frame
 #'

@@ -1,0 +1,356 @@
+## A 12 x 12 DEM on 100 m cells that rises 10 m per cell to the east: a uniform slope of
+## atan(0.1) = 5.71 degrees, facing west, so its uphill azimuth is due east (90 degrees).
+.east_rising_dem <- function() {
+  r <- terra::rast(
+    nrows = 12L,
+    ncols = 12L,
+    xmin = 0,
+    xmax = 1200,
+    ymin = 0,
+    ymax = 1200,
+    crs = "EPSG:3005"
+  )
+  terra::values(r) <- rep(seq(0, 110, by = 10), times = 12L)
+  r
+}
+
+## elevatr::get_elev_raster() returns a raster::RasterLayer, which prepTopographyFile() passes
+## to terra::rast(). The mock cannot return the SpatRaster itself: terra::rast() on a SpatRaster
+## returns an empty template, and every output cell would be 0. It returns the DEM as a GeoTIFF
+## path instead, which terra::rast() reads with its values, as it does a RasterLayer.
+.mock_elevatr <- function(dem, env = parent.frame()) {
+  seen <- new.env()
+  dem_file <- file.path(withr::local_tempdir(.local_envir = env), "dem.tif")
+  terra::writeRaster(dem, dem_file)
+  testthat::local_mocked_bindings(
+    get_elev_raster = function(locations, z, ...) {
+      seen$class <- class(locations)
+      seen$z <- z
+      dem_file
+    },
+    .package = "elevatr",
+    .env = env
+  )
+  seen
+}
+
+test_that("prepTopographyFile writes slope as signed 16-bit degrees with flat edges", {
+  skip_if_not_installed("elevatr")
+  dem <- .east_rising_dem()
+  seen <- .mock_elevatr(dem)
+  tmp <- withr::local_tempdir("test_DynamicFire_topo_")
+
+  f <- prepGroundSlopeFile(aoi = dem, path = tmp)
+
+  testthat::expect_equal(f, file.path(tmp, "ground_slope.tif"))
+  testthat::expect_equal(seen$z, 10)
+  out <- terra::rast(f)
+  testthat::expect_equal(terra::datatype(out), "INT2S")
+  testthat::expect_true(terra::compareGeom(out, dem, stopOnError = FALSE))
+  m <- terra::as.matrix(out, wide = TRUE)
+  ## terrain() leaves the outer ring NaN; it must be written as 0, not the INT2S NoData value
+  testthat::expect_false(anyNA(m))
+  testthat::expect_true(all(c(m[1, ], m[12, ], m[, 1], m[, 12]) == 0))
+  ## interior: atan(0.1) in degrees, truncated to an integer
+  testthat::expect_true(all(m[2:11, 2:11] == 5))
+})
+
+test_that("prepTopographyFile turns aspect into the uphill azimuth LANDIS-II expects", {
+  skip_if_not_installed("elevatr")
+  dem <- .east_rising_dem()
+  .mock_elevatr(dem)
+  tmp <- withr::local_tempdir("test_DynamicFire_topo_")
+
+  f <- prepUphillAzimuthMap(aoi = dem, path = tmp, filename = "azimuth.tif")
+
+  testthat::expect_equal(f, file.path(tmp, "azimuth.tif"))
+  m <- terra::as.matrix(terra::rast(f), wide = TRUE)
+  ## the slope faces west (aspect 270); uphill is east
+  testthat::expect_true(all(m[2:11, 2:11] %in% 89:90))
+  testthat::expect_equal(stats::median(m[2:11, 2:11]), 90)
+})
+
+test_that("prepTopographyFile passes a SpatVector area of interest to elevatr as sf", {
+  skip_if_not_installed("elevatr")
+  dem <- .east_rising_dem()
+  seen <- .mock_elevatr(dem)
+  tmp <- withr::local_tempdir("test_DynamicFire_topo_")
+  aoi <- terra::as.polygons(terra::ext(dem), crs = "EPSG:3005")
+
+  f <- prepTopographyFile(aoi, type = "slope", path = tmp, filename = "slope.tif")
+
+  testthat::expect_true("sf" %in% seen$class)
+  testthat::expect_true(file.exists(f))
+  testthat::expect_equal(terra::datatype(terra::rast(f)), "INT2S")
+})
+
+test_that("prepTopographyFile refuses an unknown terrain type or a missing directory", {
+  skip_if_not_installed("elevatr")
+  dem <- .east_rising_dem()
+  tmp <- withr::local_tempdir("test_DynamicFire_topo_")
+
+  testthat::expect_error(
+    prepTopographyFile(dem, type = "curvature", path = tmp, filename = "x.tif"),
+    "allowed_types"
+  )
+  testthat::expect_error(
+    prepTopographyFile(dem, type = "slope", path = file.path(tmp, "nope"), filename = "x.tif"),
+    "dir.exists(path)",
+    fixed = TRUE
+  )
+  testthat::expect_error(
+    prepTopographyFile(NULL, type = "slope", path = tmp, filename = "x.tif"),
+    "is.null(aoi)",
+    fixed = TRUE
+  )
+})
+
+test_that("topography files are written under the keywords Dynamic Fire reads", {
+  testthat::expect_identical(
+    as.character(insertGroundSlopeFile("topo/ground_slope.tif")),
+    c("GroundSlopeFile    topo/ground_slope.tif", "")
+  )
+  testthat::expect_identical(
+    as.character(insertUphillSlopeAzimuthMap("topo/uphill_slope_azimuth.tif")),
+    c("UphillSlopeAzimuthMap    topo/uphill_slope_azimuth.tif", "")
+  )
+})
+
+test_that("dynamic ecoregion and weather tables pair each year with its file", {
+  eco <- prepDynamicEcoregionTable(year = c(10L, 20L), filename = c("eco-10.tif", "eco-20.tif"))
+  testthat::expect_equal(
+    eco,
+    data.frame(Year = c(10L, 20L), FileName = c("eco-10.tif", "eco-20.tif"))
+  )
+  testthat::expect_error(
+    prepDynamicEcoregionTable(year = c(10L, 20L), filename = "eco-10.tif"),
+    "length(year) == length(filename)",
+    fixed = TRUE
+  )
+
+  wx <- prepDynamicWeatherTable(year = 5L, filename = "weather-5.csv")
+  testthat::expect_equal(wx, data.frame(Year = 5L, FileName = "weather-5.csv"))
+  testthat::expect_error(
+    prepDynamicWeatherTable(year = 1:2, filename = character(0)),
+    "length(year) == length(filename)",
+    fixed = TRUE
+  )
+})
+
+test_that("insertFuelTypeTable writes the default CFFBPS table when given none", {
+  lines <- as.character(insertFuelTypeTable())
+
+  testthat::expect_equal(lines[[1L]], "FuelTypeTable")
+  testthat::expect_equal(
+    lines[[4L]],
+    ">> Index    Base    Surface    IgnProb    a    b    c    q    BUI    maxBE    CBH"
+  )
+  ## 6 header lines, one row per default fuel type, and a trailing blank
+  testthat::expect_length(lines, 6L + nrow(defaultFuelTypeTable()) + 1L)
+  testthat::expect_identical(lines, as.character(insertFuelTypeTable(defaultFuelTypeTable())))
+  testthat::expect_error(
+    insertFuelTypeTable(defaultFuelTypeTable()[, 1:10]),
+    "ncol(df) == 11",
+    fixed = TRUE
+  )
+})
+
+test_that("DynamicFire accepts a NULL species table", {
+  tmp <- withr::local_tempdir("test_DynamicFire_spp_")
+  spp <- file.path(tmp, "spp.csv")
+
+  ext <- DynamicFire$new(
+    path = tmp,
+    Timestep = 1L,
+    BuildUpIndex = FALSE,
+    SeverityCalibrationFactor = 1,
+    Species_CSV_File = spp
+  )
+  testthat::expect_equal(ext$Species_CSV_File, "spp.csv")
+
+  ext$Species_CSV_File <- NULL
+  testthat::expect_null(ext$Species_CSV_File)
+})
+
+test_that("DynamicFire lists its two logs as outputs, relative to the scenario", {
+  tmp <- withr::local_tempdir("test_DynamicFire_outputs_")
+  ext <- DynamicFire$new(
+    path = tmp,
+    Timestep = 1L,
+    BuildUpIndex = FALSE,
+    SeverityCalibrationFactor = 1,
+    Species_CSV_File = file.path(tmp, "spp.csv")
+  )
+
+  testthat::expect_identical(
+    as.character(ext$output_files),
+    c(file.path("fire", "log.csv"), file.path("fire", "summary-log.csv"))
+  )
+  testthat::expect_error(ext$output_files <- "x.csv", "read-only")
+})
+
+## A DynamicFire that write() accepts, its input files present under `tmp`.
+.writable_dynamic_fire <- function(tmp, ...) {
+  inputs <- file.path(tmp, c("eco.tif", "slope.tif", "azimuth.tif", "weather.csv", "spp.csv"))
+  purrr::walk(inputs, \(f) writeLines("", f))
+  DynamicFire$new(
+    path = tmp,
+    Timestep = 1L,
+    Species_CSV_File = inputs[5],
+    EventSizeType = "size_based",
+    BuildUpIndex = "yes",
+    WeatherRandomizer = 0L,
+    FireSizesTable = prepFireSizesTable(),
+    InitialFireEcoregionsMap = inputs[1],
+    GroundSlopeFile = inputs[2],
+    UphillSlopeAzimuthMap = inputs[3],
+    SeasonTable = data.frame(
+      Name = c("Spring", "Summer", "Fall"),
+      LeafStatus = c("LeafOff", "LeafOn", "LeafOff"),
+      PropFire = c(0.25, 0.5, 0.25),
+      PercentCuring = c(50, 51, 100),
+      DayLengthProp = 1
+    ),
+    InitialWeatherDatabase = inputs[4],
+    FuelTypeTable = defaultFuelTypeTable(),
+    SeverityCalibrationFactor = 1,
+    FireDamageTable = defaultFireDamageTable(),
+    ...
+  )
+}
+
+test_that("write() stages each file the dynamic ecoregion and weather tables name", {
+  tmp <- withr::local_tempdir("test_DynamicFire_dyn_tables_")
+  dir.create(file.path(tmp, "periods"))
+  maps <- file.path(tmp, "periods", c("eco-P1.tif", "eco-P2.tif"))
+  wx <- file.path(tmp, "weather-P1.csv")
+  purrr::walk(c(maps, wx), \(f) writeLines("", f))
+
+  ext <- .writable_dynamic_fire(
+    tmp,
+    DynamicEcoregionTable = prepDynamicEcoregionTable(year = c(2L, 16L), filename = maps),
+    DynamicWeatherTable = prepDynamicWeatherTable(year = 2L, filename = wx)
+  )
+  ## stored relative to the scenario directory, as every other file field is
+  testthat::expect_identical(
+    ext$DynamicEcoregionTable$FileName,
+    c("periods/eco-P1.tif", "periods/eco-P2.tif")
+  )
+  testthat::expect_identical(ext$DynamicWeatherTable$FileName, "weather-P1.csv")
+
+  ext$write()
+  testthat::expect_contains(
+    ext$files,
+    c("periods/eco-P1.tif", "periods/eco-P2.tif", "weather-P1.csv")
+  )
+  txt <- readLines(file.path(tmp, ext$files[1]))
+  testthat::expect_match(txt, "^\\s*2\\s+periods/eco-P1\\.tif$", all = FALSE)
+  testthat::expect_match(txt, "^\\s*16\\s+periods/eco-P2\\.tif$", all = FALSE)
+  testthat::expect_match(txt, "^\\s*2\\s+weather-P1\\.csv$", all = FALSE)
+})
+
+test_that("write() stages nothing more when the dynamic tables are empty or unset", {
+  tmp <- withr::local_tempdir("test_DynamicFire_dyn_empty_")
+  ext <- .writable_dynamic_fire(tmp, DynamicEcoregionTable = prepDynamicEcoregionTable())
+  ext$write()
+  testthat::expect_setequal(
+    ext$files,
+    c("dynamic-fire.txt", "slope.tif", "eco.tif", "azimuth.tif", "weather.csv")
+  )
+})
+
+test_that("a dynamic table naming a file outside the scenario directory is refused", {
+  tmp <- withr::local_tempdir("test_DynamicFire_dyn_outside_")
+  elsewhere <- withr::local_tempfile(fileext = ".tif")
+  writeLines("", elsewhere)
+  ext <- .writable_dynamic_fire(tmp)
+
+  testthat::expect_error(
+    ext$DynamicEcoregionTable <- prepDynamicEcoregionTable(year = 2L, filename = elsewhere),
+    "DynamicEcoregionTable.*must be under `path`"
+  )
+  testthat::expect_error(
+    ext$DynamicWeatherTable <- prepDynamicWeatherTable(year = 2L, filename = elsewhere),
+    "DynamicWeatherTable.*must be under `path`"
+  )
+  testthat::expect_error(ext$DynamicWeatherTable <- data.frame(Year = 2L), "Year.*FileName")
+})
+
+## The FireSizes columns, in the order Dynamic Fire reads them.
+.fire_sizes_cols <- c(
+  "EcoCode",
+  "EcoName",
+  "Mu",
+  "Sigma",
+  "Max",
+  "SpFMCLo",
+  "SpFMCHi",
+  "SpHiProp",
+  "SumFMCLo",
+  "SumFMCHi",
+  "SumHiProp",
+  "FallFMCLo",
+  "FallFMCHi",
+  "FallHiProp",
+  "OpenFuelIndex",
+  "NumFires"
+)
+
+test_that("prepFireSizesTable with no table returns the empty template", {
+  tmpl <- testthat::expect_silent(prepFireSizesTable())
+
+  testthat::expect_s3_class(tmpl, "data.frame")
+  testthat::expect_identical(nrow(tmpl), 0L)
+  testthat::expect_named(tmpl, .fire_sizes_cols)
+})
+
+test_that("prepFireSizesTable puts a table's columns in the order Dynamic Fire reads them", {
+  ## NOTE: first row of the FireSizes table in the Core8 Dynamic Fire test input,
+  ## <https://github.com/LANDIS-II-Foundation/Extension-Dynamic-Fire-System/blob/master/testings/Core8-DynamicFire4.1/dynamic-fire_SetUpFire.txt>,
+  ## except Mu, which is negative here: the extension accepts any Mu but 0.
+  row <- tibble::tibble(
+    NumFires = 0.5,
+    OpenFuelIndex = 2,
+    FallHiProp = 0.50,
+    FallFMCHi = 120,
+    FallFMCLo = 120,
+    SumHiProp = 0.50,
+    SumFMCHi = 120,
+    SumFMCLo = 92,
+    SpHiProp = 0.50,
+    SpFMCHi = 100,
+    SpFMCLo = 85,
+    Max = 50,
+    Sigma = 0.1,
+    Mu = -2.5,
+    EcoName = "fire1",
+    EcoCode = 1,
+    note = "dropped"
+  )
+
+  out <- testthat::expect_silent(prepFireSizesTable(row))
+  testthat::expect_named(out, .fire_sizes_cols)
+  testthat::expect_identical(out$Mu, -2.5)
+  testthat::expect_identical(out$EcoName, "fire1")
+})
+
+test_that("prepFireSizesTable names every required column a table lacks", {
+  row <- as.data.frame(stats::setNames(as.list(seq_along(.fire_sizes_cols)), .fire_sizes_cols))
+  testthat::expect_error(
+    prepFireSizesTable(row[, setdiff(.fire_sizes_cols, c("Sigma", "NumFires"))]),
+    "missing.*Sigma, NumFires"
+  )
+})
+
+test_that("prepInitialWeatherDatabase writes the table as CSV and returns its path", {
+  tmp <- withr::local_tempdir("test_DynamicFire_weather_")
+  wx <- data.frame(Season = c("Spring", "Summer"), FWI = c(5.5, 21))
+
+  f <- testthat::expect_silent(prepInitialWeatherDatabase(wx, tmp, "weather.csv"))
+
+  testthat::expect_identical(f, file.path(tmp, "weather.csv"))
+  testthat::expect_identical(
+    readLines(f),
+    c("\"Season\",\"FWI\"", "\"Spring\",5.5", "\"Summer\",21")
+  )
+})

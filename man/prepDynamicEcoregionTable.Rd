@@ -9,7 +9,9 @@ prepDynamicEcoregionTable(year = NULL, filename = NULL)
 \arguments{
 \item{year}{Integer vector of simulation years}
 
-\item{filename}{Character vector of filenames corresponding to each of \code{year}.}
+\item{filename}{Character vector of file paths, one for each of \code{year}: absolute, or relative
+to the working directory, and under the scenario directory. \code{DynamicFire} stores them
+relative to its \code{path} and stages each one.}
 }
 \value{
 data.frame

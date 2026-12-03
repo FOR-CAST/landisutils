@@ -150,3 +150,46 @@ testthat::test_that("insertSeasonTable quantises ProportionFire to dyadic 1/128 
   testthat::expect_equal(sum(props), 1.0) ## exact dyadic sum
   testthat::expect_equal(props * 128, round(props * 128)) ## each value is k/128
 })
+
+testthat::test_that("the Dynamic Fuels table templates are accepted by DynamicFuels", {
+  tmp_pth <- withr::local_tempdir("test_DynamicFuels_templates_")
+
+  fuel_types <- testthat::expect_silent(prepFuelTypesTable())
+  conversion <- testthat::expect_silent(prepDisturbanceConversionTable())
+  testthat::expect_identical(nrow(fuel_types), 0L)
+  testthat::expect_identical(nrow(conversion), 0L)
+
+  ext <- DynamicFuels$new(
+    path = tmp_pth,
+    SpeciesFuelCoefficients = data.frame(Species = character(0), FuelCoefficient = numeric(0)),
+    FuelTypes = fuel_types,
+    DisturbanceConversionTable = conversion
+  )
+  testthat::expect_identical(ext$FuelTypes, fuel_types)
+  testthat::expect_identical(ext$DisturbanceConversionTable, conversion)
+})
+
+testthat::test_that("DynamicFuels builds and writes with its default tables", {
+  ## The extension's InputParametersParser.cs reads the species coefficient rows, with no keyword
+  ## and possibly none, up to HardwoodMaximum, and requires the FuelTypes and
+  ## DisturbanceConversionTable keywords, each with zero or more rows.
+  tmp_pth <- withr::local_tempdir("test_DynamicFuels_defaults_")
+  ext <- DynamicFuels$new(path = tmp_pth)
+
+  testthat::expect_identical(nrow(ext$SpeciesFuelCoefficients), 0L)
+  testthat::expect_identical(ext$FuelTypes, prepFuelTypesTable())
+  testthat::expect_identical(ext$DisturbanceConversionTable, prepDisturbanceConversionTable())
+
+  ext$write()
+  lines <- trimws(readLines(file.path(tmp_pth, ext$files[[1L]])))
+  data_lines <- lines[nzchar(lines) & !startsWith(lines, ">>")]
+  keyword <- sub("\\s.*$", "", data_lines)
+  ## no coefficient row between Timestep and HardwoodMaximum
+  testthat::expect_identical(match("HardwoodMaximum", keyword), match("Timestep", keyword) + 1L)
+  ## the two required tables are written, empty
+  testthat::expect_identical(keyword[match("FuelTypes", keyword) + 1L], "EcoregionTable")
+  testthat::expect_identical(
+    keyword[match("DisturbanceConversionTable", keyword) + 1L],
+    "MapFileNames"
+  )
+})

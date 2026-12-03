@@ -7,10 +7,11 @@
 prepFireSizesTable(df)
 }
 \arguments{
-\item{df}{data.frame corresponding to \code{FireSizes} table}
+\item{df}{data.frame corresponding to \code{FireSizes} table. Omit it to get the empty table.}
 }
 \value{
-data.frame
+data.frame with the \code{FireSizes} columns in the order the extension reads them;
+other columns of \code{df} are dropped. Errors if \code{df} lacks any of them.
 }
 \description{
 Prepare Dynamic Fire Extension \code{FireSizes} Table

@@ -62,7 +62,9 @@ linkage between fire size/duration distribution and weather distribution.}
 
     \item{\code{InitialFireEcoregionsMap}}{Character. Relative file path.}
 
-    \item{\code{DynamicEcoregionTable}}{\code{data.frame}.}
+    \item{\code{DynamicEcoregionTable}}{\code{data.frame} with columns \code{Year} and \code{FileName}, or \code{NULL}.
+\code{FileName} is stored relative to \code{path} and must be under it; \code{write()} adds each file
+to \code{files}.}
 
     \item{\code{GroundSlopeFile}}{Character. Relative file path.}
 
@@ -72,7 +74,9 @@ linkage between fire size/duration distribution and weather distribution.}
 
     \item{\code{InitialWeatherDatabase}}{Character. Relative file path.}
 
-    \item{\code{DynamicWeatherTable}}{\code{data.frame}.}
+    \item{\code{DynamicWeatherTable}}{\code{data.frame} with columns \code{Year} and \code{FileName}, or \code{NULL}.
+\code{FileName} is stored relative to \code{path} and must be under it; \code{write()} adds each file
+to \code{files}.}
 
     \item{\code{FuelTypeTable}}{\code{data.frame}.}
 
@@ -155,12 +159,14 @@ the emitted config).}
       \item{\code{WeatherRandomizer}}{Integer \verb{[0, 4]}.}
       \item{\code{FireSizesTable}}{\code{data.frame}.}
       \item{\code{InitialFireEcoregionsMap}}{Character. Relative file path.}
-      \item{\code{DynamicEcoregionTable}}{\code{data.frame}.}
+      \item{\code{DynamicEcoregionTable}}{\code{data.frame} with columns \code{Year} and \code{FileName}
+(see \code{\link[=prepDynamicEcoregionTable]{prepDynamicEcoregionTable()}}), or \code{NULL}. Each file must be under \code{path}.}
       \item{\code{GroundSlopeFile}}{Character. Relative file path.}
       \item{\code{UphillSlopeAzimuthMap}}{Character. Relative file path.}
       \item{\code{SeasonTable}}{\code{data.frame}.}
       \item{\code{InitialWeatherDatabase}}{Character. Relative file path.}
-      \item{\code{DynamicWeatherTable}}{\code{data.frame}.}
+      \item{\code{DynamicWeatherTable}}{\code{data.frame} with columns \code{Year} and \code{FileName}
+(see \code{\link[=prepDynamicWeatherTable]{prepDynamicWeatherTable()}}), or \code{NULL}. Each file must be under \code{path}.}
       \item{\code{FuelTypeTable}}{\code{data.frame}.}
       \item{\code{SeverityCalibrationFactor}}{\code{data.frame}.}
       \item{\code{FireDamageTable}}{\code{data.frame}.}

@@ -93,12 +93,14 @@ must contain the literal \code{{timestep}} placeholder.}
     \describe{
       \item{\code{path}}{Character. Directory path.}
       \item{\code{Timestep}}{Integer.}
-      \item{\code{SpeciesFuelCoefficients}}{\code{data.frame}.}
+      \item{\code{SpeciesFuelCoefficients}}{\code{data.frame}. \code{NULL} (the default) writes no coefficients.}
       \item{\code{HardwoodMaximum}}{Integer.}
       \item{\code{DeadFirMaxAge}}{Integer. The duration of influence for the BDA extension's dead conifer index.}
-      \item{\code{FuelTypes}}{\code{data.frame}. See \code{\link[=prepFuelTypesTable]{prepFuelTypesTable()}}.}
+      \item{\code{FuelTypes}}{\code{data.frame}. See \code{\link[=prepFuelTypesTable]{prepFuelTypesTable()}}. \code{NULL} (the default) writes an
+empty table.}
       \item{\code{EcoregionTable}}{\code{data.frame}.}
-      \item{\code{DisturbanceConversionTable}}{\code{data.frame}.}
+      \item{\code{DisturbanceConversionTable}}{\code{data.frame}. See \code{\link[=prepDisturbanceConversionTable]{prepDisturbanceConversionTable()}}.
+\code{NULL} (the default) writes an empty table.}
       \item{\code{MapFileNames}}{Character. File pattern for writing outputs to disk.}
       \item{\code{PctConiferFileName}}{Character. File pattern for writing outputs to disk.}
       \item{\code{PctDeadFirFileName}}{Character. File pattern for writing outputs to disk.}
