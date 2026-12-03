@@ -2,9 +2,11 @@
 ##   * .parse_mem_limit() accepts numeric bytes, NULL/Inf, or strings like
 ##     "8g" / "512m" / "1024k".
 ##   * .resolve_mem_limit() resolves the effective cap given a baseline + an
-##     optional prior resource log. First-time runs (no prior log) get no cap;
-##     subsequent runs honour the baseline but raise it to peak * margin when
-##     the prior peak would exceed the baseline.
+##     optional prior resource log. Every run honours the baseline, the first
+##     included (v0.0.188; until then a run with no prior log got no cap), and
+##     raises it to peak * margin when a prior peak would exceed it. The prior
+##     log may sit under the archived replicate (`prior_rep_dir`), because
+##     tar_landis() stages each attempt from a fresh copy.
 ##
 ## Both functions are internal; tests reach them via `:::` to lock in the
 ## semantics that landis_run_docker() depends on.
@@ -45,10 +47,46 @@ write_prior_log <- function(rep_dir, peak_mem_bytes, source = "docker") {
   rep_dir
 }
 
-testthat::test_that(".resolve_mem_limit() returns Inf when no prior log exists (first run)", {
+testthat::test_that(".resolve_mem_limit() applies the baseline when no prior log exists (first run)", {
   td <- withr::local_tempdir()
   res <- landisutils:::.resolve_mem_limit(td, mem_limit = "8g", mem_margin = 1.5)
-  testthat::expect_true(is.infinite(res))
+  testthat::expect_equal(res, 8 * 1024^3)
+  ## An archived replicate that does not exist yet is not an error.
+  res <- landisutils:::.resolve_mem_limit(
+    td,
+    mem_limit = "8g",
+    mem_margin = 1.5,
+    prior_rep_dir = file.path(td, "not-yet")
+  )
+  testthat::expect_equal(res, 8 * 1024^3)
+})
+
+testthat::test_that(".resolve_mem_limit() with mem_limit = NULL is no cap, with or without a log", {
+  td <- withr::local_tempdir()
+  testthat::expect_true(is.infinite(landisutils:::.resolve_mem_limit(td, NULL, 1.5)))
+  write_prior_log(td, peak_mem_bytes = 4 * 1024^3)
+  testthat::expect_true(is.infinite(landisutils:::.resolve_mem_limit(td, NULL, 1.5)))
+})
+
+testthat::test_that(".resolve_mem_limit() raises the cap from a log in the archived replicate", {
+  ## tar_landis() stages each attempt afresh: the scratch copy has no log, and an attempt
+  ## killed at the cap was archived, with its peak, to the final replicate directory.
+  scratch <- withr::local_tempdir()
+  final <- write_prior_log(withr::local_tempdir(), peak_mem_bytes = 32 * 1024^3)
+  res <- landisutils:::.resolve_mem_limit(scratch, "32g", 1.5, prior_rep_dir = final)
+  testthat::expect_equal(res, 48 * 1024^3)
+  ## Without it, the retry would get the same cap that killed it.
+  testthat::expect_equal(landisutils:::.resolve_mem_limit(scratch, "32g", 1.5), 32 * 1024^3)
+})
+
+testthat::test_that(".resolve_mem_limit() takes the most recent log of the two directories", {
+  older <- write_prior_log(withr::local_tempdir(), peak_mem_bytes = 20 * 1024^3)
+  newer <- write_prior_log(withr::local_tempdir(), peak_mem_bytes = 10 * 1024^3)
+  Sys.setFileTime(file.path(older, "log", "docker_resources.log"), Sys.time() - 3600)
+  res <- landisutils:::.resolve_mem_limit(newer, "8g", 1.5, prior_rep_dir = older)
+  testthat::expect_equal(res, 15 * 1024^3)
+  res <- landisutils:::.resolve_mem_limit(older, "8g", 1.5, prior_rep_dir = newer)
+  testthat::expect_equal(res, 15 * 1024^3)
 })
 
 testthat::test_that(".resolve_mem_limit() honours baseline when prior peak fits within it", {

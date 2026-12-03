@@ -11,8 +11,9 @@ landis_run_docker(
   console = NULL,
   pull = FALSE,
   cpu_limit = 2,
-  mem_limit = "8g",
+  mem_limit = NULL,
   mem_margin = 1.5,
+  prior_rep_dir = NULL,
   post_completion_timeout_sec = 300,
   startup_jitter = NULL,
   stream_to = NULL,
@@ -54,17 +55,21 @@ contend with the simulator thread for cycles. Pass \code{NULL} for no
 CPU limit.}
 
 \item{mem_limit}{Numeric byte count, character (e.g. \code{"8g"}, \code{"512m"}),
-\code{NULL}, or \code{Inf}. Baseline RAM cap (\verb{docker run --memory}). Default
-\code{"8g"}. When a prior \verb{<rep_dir>/log/*_resources.log} exists with a
-recorded \code{peak_mem_bytes}, the cap is raised to
-\code{peak_mem_bytes * mem_margin} if that exceeds the baseline -- a rep
-that fit last time will never be killed by this cap on a rerun. When
-\strong{no} prior log exists for the rep (first run, or rep dir freshly
-deleted), the cap is dropped entirely so the first run can discover
-what it needs.}
+\code{NULL}, or \code{Inf}. RAM cap (\verb{docker run --memory}), applied to every run,
+the first included. Default \code{NULL}: no cap. When a prior
+\verb{log/*_resources.log} (under \code{scenario_dir} or \code{prior_rep_dir}) records
+\code{peak_mem_bytes}, the cap is raised to \code{peak_mem_bytes * mem_margin} if
+that exceeds \code{mem_limit}, so a rep killed at the cap gets more on its
+next attempt, and a rep that fit last time is never killed by it.}
 
 \item{mem_margin}{Numeric. Headroom factor applied to a previously
 observed peak when auto-raising \code{mem_limit}. Default \code{1.5}.}
+
+\item{prior_rep_dir}{Character or \code{NULL}. A second replicate directory whose
+\verb{log/} is searched for an earlier attempt's resource log, for a run staged
+from a fresh copy (as \code{\link[=tar_landis]{tar_landis()}} stages each attempt): the earlier
+attempt's log is then only in the archived replicate. The most recent log
+found under either directory is used.}
 
 \item{post_completion_timeout_sec}{Numeric. Grace period (seconds) after
 the string \code{"Model run is complete."} first appears in the container's
