@@ -200,6 +200,12 @@ landis_image_info <- function(run_dir) {
   paste0(substr(s, 1L, max - 3L), "...")
 }
 
+## `x`, or `"n/a"` when `x` is NULL or NA. The parsers return NA for a value they did not find, and
+## `%||%` lets NA through, so a table cell read `NA`.
+.prov_value <- function(x) {
+  if (is.null(x) || anyNA(x)) "n/a" else x
+}
+
 #' LANDIS-II console and extension versions (provenance)
 #'
 #' Parses the first replicate's `Landis-log.txt` under `run_dir` via
@@ -228,7 +234,7 @@ prov_landis_versions <- function(run_dir) {
   data.frame(
     Component = c("Console", "Succession", "Disturbance", "Other"),
     `Version(s)` = c(
-      sprintf("`%s`", v$console %||% "n/a"),
+      sprintf("`%s`", .prov_value(v$console)),
       fmt_exts(v$succession),
       fmt_exts(v$disturbance),
       fmt_exts(v$other)
@@ -270,7 +276,7 @@ prov_landis_container <- function(run_dir) {
   }
   data.frame(
     Field = c("Image", "Digest"),
-    Value = c(sprintf("`%s` (%s)", img$image_name %||% "n/a", source_str), digest_cell),
+    Value = c(sprintf("`%s` (%s)", .prov_value(img$image_name), source_str), digest_cell),
     stringsAsFactors = FALSE,
     row.names = NULL
   )
@@ -298,7 +304,8 @@ prov_stochasticity <- function(run_dir) {
   } else {
     parse_landis_log_versions(log)
   }
-  seed_str <- if (is.na(v$seed)) "n/a" else format(v$seed)
+  ## "%.0f", not format(): format() writes a seed of 1,000,000 as 1e+06
+  seed_str <- if (is.na(v$seed)) "n/a" else sprintf("%.0f", v$seed)
   n_reps <- length(list.files(run_dir, pattern = "^rep\\d+$", include.dirs = TRUE))
   rep_label <- if (n_reps == 0L) {
     "n/a"
@@ -338,8 +345,9 @@ prov_run_resources <- function(run_dir) {
   if (is.null(res) || nrow(res) == 0L) {
     return(NULL)
   }
+  ## Each is given a mean, which is never empty: the mean of no values is NaN.
   fmt_duration <- function(sec) {
-    if (!length(sec)) {
+    if (is.na(sec)) {
       return("n/a")
     }
     s <- as.integer(round(sec))
@@ -352,13 +360,17 @@ prov_run_resources <- function(run_dir) {
     }
   }
   fmt_bytes <- function(b) {
-    if (!length(b)) {
+    if (is.na(b)) {
       return("n/a")
     }
     if (b >= 1024^3) sprintf("%.2f GiB", b / 1024^3) else sprintf("%.1f MiB", b / 1024^2)
   }
-  el <- res$elapsed_sec[!is.na(res$elapsed_sec)]
-  mem <- res$peak_mem_bytes[!is.na(res$peak_mem_bytes)]
+  ## A key that no log records has no column; as.numeric() turns that NULL into numeric(0), whose
+  ## mean() is NaN without the warning mean(NULL) gives.
+  el <- as.numeric(res$elapsed_sec)
+  el <- el[!is.na(el)]
+  mem <- as.numeric(res$peak_mem_bytes)
+  mem <- mem[!is.na(mem)]
   out <- data.frame(
     Metric = c("Wall-clock elapsed", "Peak memory (RSS)"),
     Mean = c(fmt_duration(mean(el)), fmt_bytes(mean(mem))),
