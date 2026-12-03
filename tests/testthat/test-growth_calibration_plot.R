@@ -336,3 +336,268 @@ test_that("plot_growth_candidate(candidate_curve = NULL) keys no candidate line"
   expect_true("current parameters" %in% limits(NULL))
   expect_true("my candidate" %in% limits(cur))
 })
+
+## Four species, one per subtitle branch: Sp1 fitted on sparse plots, Sp2 not fitted, Sp3 fitted
+## with its requested level unavailable, Sp4 with no best-candidate row at all.
+bundle_fixture <- function() {
+  ref <- function(n) {
+    data.frame(
+      source = "Ground plots",
+      age = seq(20, by = 10, length.out = n),
+      aboveground_c_mg_ha = seq(10, by = 5, length.out = n)
+    )
+  }
+  sp <- c("Sp1", "Sp2", "Sp3", "Sp4")
+  list(
+    species = sp,
+    curves = data.frame(
+      species = rep(sp, each = 3L),
+      age = rep(1:3, 4L),
+      aboveground_c_mg_ha = rep(c(0, 50, 100), 4L)
+    ),
+    candidate_curves = data.frame(
+      species = rep(c("Sp1", "Sp2"), each = 3L),
+      age = rep(1:3, 2L),
+      aboveground_c_mg_ha = rep(c(0, 50, 100), 2L)
+    ),
+    references = list(Sp1 = ref(6L), Sp2 = ref(3L), Sp3 = ref(3L), Sp4 = ref(3L)),
+    best = data.frame(
+      species = c("Sp1", "Sp2", "Sp3"),
+      fitted = c(TRUE, FALSE, TRUE),
+      level_used = c(200, NA, 150),
+      level_source_used = c("plots", NA, NA),
+      level_source_requested = c("plots", "plots", "tipsy"),
+      window_source = c("derived", "derived", "scoring"),
+      n_plots = c(6L, 3L, 3L),
+      n_bins = c(2L, 0L, 1L),
+      plots_sparse = c(TRUE, FALSE, FALSE)
+    ),
+    windows = data.frame(
+      species = c("Sp1", "Sp2", "Sp3"),
+      mature_from = c(20, 30, 40),
+      mature_to = c(140, 150, 160)
+    )
+  )
+}
+
+test_that("the review bundle gives each species the panel its fit supports", {
+  skip_if_not_installed("ggplot2")
+  fx <- bundle_fixture()
+  panels <- new.env()
+  bins <- numeric(0)
+  local_mocked_bindings(
+    plot_growth_candidate = function(...) {
+      a <- list(...)
+      assign(a$species, a, envir = panels)
+      ggplot2::ggplot()
+    },
+    growth_smooth_observations = function(obs, bin, site = NULL, ...) {
+      bins <<- c(bins, bin)
+      if (bin == 99) {
+        stop("nothing to smooth")
+      }
+      tibble::tibble(age = 20, value = 10, lo = 5, hi = 15)
+    }
+  )
+  local_mocked_bindings(
+    ggsave = function(filename, plot, ...) writeLines("png", filename),
+    .package = "ggplot2"
+  )
+  dir <- file.path(withr::local_tempdir(), "bundle")
+
+  out <- write_growth_review_bundle(
+    dir = dir,
+    species = fx$species,
+    curves = fx$curves,
+    candidate_curves = fx$candidate_curves,
+    references = fx$references,
+    best = fx$best,
+    windows = fx$windows,
+    ## named by species; Sp4 is not named and takes the first value
+    smooth_bin = c(Sp2 = 30, Sp1 = 10, Sp3 = 99),
+    density_min_plots = 5L
+  )
+
+  expect_equal(
+    out,
+    file.path(dir, c(paste0("review-", fx$species, ".png"), "review-summary.csv", "README.txt"))
+  )
+  expect_true(all(file.exists(out)))
+  expect_equal(nrow(utils::read.csv(file.path(dir, "review-summary.csv"))), 3L)
+
+  ## subtitles
+  expect_equal(
+    panels$Sp1$subtitle,
+    "window 20-140 yr (derived); level from plots; 6 plots in 2 bins -- SPARSE, weigh the fit accordingly"
+  )
+  expect_equal(
+    panels$Sp2$subtitle,
+    "window 30-150 yr; NOT FITTED: no reference series at all (3 plots)"
+  )
+  expect_equal(
+    panels$Sp3$subtitle,
+    "window 40-160 yr (scoring); no level (tipsy requested, unavailable); 3 plots in 1 bins"
+  )
+  expect_null(panels$Sp4$subtitle)
+  expect_equal(panels$Sp4$mature_window, c(100, Inf))
+
+  ## the candidate is redrawn at the level its shape implies, when there is one
+  expect_equal(panels$Sp1$candidate_curve$aboveground_c_mg_ha, c(0, 100, 200))
+  expect_equal(panels$Sp2$candidate_curve$aboveground_c_mg_ha, c(0, 50, 100))
+  expect_null(panels$Sp3$candidate_curve)
+  expect_null(panels$Sp4$candidate_curve)
+
+  ## per-species smoothing width; a failed smooth draws nothing rather than stopping the bundle
+  expect_equal(bins, c(10, 30, 99, 30))
+  expect_s3_class(panels$Sp1$smooth, "tbl_df")
+  expect_null(panels$Sp3$smooth)
+
+  ## hex density only where a species has enough plots, and the README says so
+  expect_equal(
+    vapply(fx$species, \(s) get(s, envir = panels)$density, logical(1), USE.NAMES = FALSE),
+    c(TRUE, FALSE, FALSE, FALSE)
+  )
+  readme <- readLines(file.path(dir, "README.txt"), warn = FALSE)
+  expect_true(any(grepl("HEX DENSITY", readme, fixed = TRUE)))
+  expect_false(any(grepl("Grey points are individual plots", readme, fixed = TRUE)))
+})
+
+test_that("the review bundle skips smoothing when asked to", {
+  skip_if_not_installed("ggplot2")
+  fx <- bundle_fixture()
+  smooths <- list()
+  local_mocked_bindings(
+    plot_growth_candidate = function(...) {
+      smooths <<- c(smooths, list(list(...)$smooth))
+      ggplot2::ggplot()
+    },
+    growth_smooth_observations = function(...) stop("smoothing should not run")
+  )
+  local_mocked_bindings(
+    ggsave = function(filename, plot, ...) writeLines("png", filename),
+    .package = "ggplot2"
+  )
+
+  write_growth_review_bundle(
+    dir = withr::local_tempdir(),
+    species = "Sp1",
+    curves = fx$curves,
+    references = fx$references,
+    best = fx$best,
+    windows = fx$windows,
+    smooth_plots = FALSE
+  )
+
+  expect_length(smooths, 1L)
+  expect_null(smooths[[1L]])
+})
+
+test_that("without plot weights the density counts every plot once", {
+  skip_if_not_installed("hexbin")
+  reference <- tibble::tibble(
+    source = "Ground plots",
+    age = seq(20, 200, length.out = 60),
+    aboveground_c_mg_ha = seq(10, 180, length.out = 60),
+    bec_label = "ICHmc",
+    leading_raw = "PL"
+  )
+  curve <- tibble::tibble(age = 1:200, aboveground_c_mg_ha = seq(1, 180, length.out = 200))
+  hex_mapping <- function(p) {
+    p$layers[[which(vapply(p$layers, \(l) inherits(l$stat, "StatBinhex"), logical(1)))]]$mapping
+  }
+
+  cal <- plot_growth_calibration("Pl", curve, reference, mature_window = NULL, density = TRUE)
+  expect_false("weight" %in% names(hex_mapping(cal)))
+  expect_null(cal$labels$subtitle)
+  expect_no_error(ggplot2::ggplot_build(cal))
+
+  cand <- plot_growth_candidate(
+    species = "Pl",
+    current_curve = curve,
+    candidate_curve = NULL,
+    reference = reference,
+    density = TRUE
+  )
+  expect_false("weight" %in% names(hex_mapping(cand)))
+  expect_no_error(ggplot2::ggplot_build(cand))
+})
+
+test_that("with every plot weight 0 the density is left out, with a warning saying why", {
+  skip_if_not_installed("hexbin")
+  reference <- tibble::tibble(
+    source = "Ground plots",
+    age = seq(20, 200, length.out = 60),
+    aboveground_c_mg_ha = seq(10, 180, length.out = 60),
+    bec_label = "ICHmc",
+    leading_raw = "PL",
+    plot_weight = c(rep(0, 59), NA)
+  )
+  curve <- tibble::tibble(age = 1:200, aboveground_c_mg_ha = seq(1, 180, length.out = 200))
+  has_hex <- function(p) any(vapply(p$layers, \(l) inherits(l$stat, "StatBinhex"), logical(1)))
+  n_drawn <- function(p) {
+    vapply(p$layers, \(l) if (is.data.frame(l$data)) nrow(l$data) else 0L, integer(1))
+  }
+
+  expect_warning(
+    cal <- plot_growth_calibration(
+      "Pl",
+      curve,
+      reference,
+      density = TRUE,
+      density_points_max = 25L
+    ),
+    "plot_weight of 0"
+  )
+  expect_false(has_hex(cal))
+  ## the weights are not divided by: the plots tie, and the first density_points_max are drawn
+  expect_true(25L %in% n_drawn(cal))
+  expect_no_warning(ggplot2::ggplot_build(cal))
+
+  expect_warning(
+    cand <- plot_growth_candidate(
+      species = "Pl",
+      current_curve = curve,
+      candidate_curve = NULL,
+      reference = reference,
+      density = TRUE,
+      density_points_max = 25L
+    ),
+    "plot_weight of 0"
+  )
+  expect_false(has_hex(cand))
+  expect_true(25L %in% n_drawn(cand))
+  expect_no_warning(ggplot2::ggplot_build(cand))
+})
+
+test_that("a binned series without counts is drawn at one size, keyed by the cloud mode", {
+  skip_if_not_installed("hexbin")
+  obs <- data.frame(
+    source = "Ground plots",
+    age = seq(20, 150, length.out = 40),
+    aboveground_c_mg_ha = seq(10, 200, length.out = 40),
+    leading_raw = "AA"
+  )
+  binned <- data.frame(age = seq(25, 145, 20), value = seq(20, 120, length.out = 7))
+  cur <- data.frame(age = 1:150, aboveground_c_mg_ha = seq(0, 100, length.out = 150))
+  binned_layer <- function(p) {
+    p$layers[[which(vapply(p$layers, \(l) identical(l$data, binned), logical(1)))]]
+  }
+
+  for (dens in c(TRUE, FALSE)) {
+    p <- plot_growth_candidate(
+      species = "Sp1",
+      current_curve = cur,
+      candidate_curve = NULL,
+      reference = obs,
+      binned = binned,
+      density = dens
+    )
+    l <- binned_layer(p)
+    expect_equal(l$aes_params$size, 2.4)
+    expect_false("size" %in% names(l$mapping))
+    ## mapped on colour over a density, on fill (shape 23's interior) over points
+    expect_equal("colour" %in% names(l$mapping), dens)
+    expect_equal("fill" %in% names(l$mapping), !dens)
+    expect_no_error(ggplot2::ggplot_build(p))
+  }
+})

@@ -118,14 +118,23 @@ plot_growth_calibration <- function(
     } else {
       ggplot2::aes(x = .data$age, y = .data$aboveground_c_mg_ha)
     }
-    list(
-      ggplot2::stat_binhex(data = obs, mapping = hex_aes, bins = density_bins),
-      ggplot2::scale_fill_gradient(
-        low = "grey88",
-        high = "grey25",
-        name = "Weighted\nplot density"
-      ),
-      ggplot2::geom_point(
+    ## With every weight 0 there is nothing to bin, and stat_binhex() drops the layer at build time
+    ## with a warning that does not say why, so it is left out here.
+    hex <- if (has_w && !any(rel > 0)) {
+      .warn_zero_plot_weights()
+    } else {
+      list(
+        ggplot2::stat_binhex(data = obs, mapping = hex_aes, bins = density_bins),
+        ggplot2::scale_fill_gradient(
+          low = "grey88",
+          high = "grey25",
+          name = "Weighted\nplot density"
+        )
+      )
+    }
+    c(
+      hex,
+      list(ggplot2::geom_point(
         data = obs[
           rank(-rel, ties.method = "first") <= min(density_points_max, length(rel)),
           ,
@@ -135,7 +144,7 @@ plot_growth_calibration <- function(
         colour = growth_plot_palette()[["summary"]],
         alpha = 0.65,
         size = 0.9
-      )
+      ))
     )
   } else {
     ggplot2::geom_point(
@@ -360,15 +369,23 @@ plot_growth_candidate <- function(
     } else {
       ggplot2::aes(x = .data$age, y = .data$aboveground_c_mg_ha, alpha = ggplot2::after_stat(count))
     }
-    list(
-      ggplot2::stat_binhex(
-        data = obs,
-        mapping = hex_aes,
-        bins = density_bins,
-        fill = growth_plot_palette()[["summary"]]
-      ),
-      ggplot2::scale_alpha_continuous(range = c(0.08, 1), name = "Weighted\nplot density"),
-      ggplot2::geom_point(
+    ## With every weight 0 there is nothing to bin; see plot_growth_calibration().
+    hex <- if (has_w && !any(w > 0)) {
+      .warn_zero_plot_weights()
+    } else {
+      list(
+        ggplot2::stat_binhex(
+          data = obs,
+          mapping = hex_aes,
+          bins = density_bins,
+          fill = growth_plot_palette()[["summary"]]
+        ),
+        ggplot2::scale_alpha_continuous(range = c(0.08, 1), name = "Weighted\nplot density")
+      )
+    }
+    c(
+      hex,
+      list(ggplot2::geom_point(
         data = obs[keep, , drop = FALSE],
         ggplot2::aes(x = .data$age, y = .data$aboveground_c_mg_ha),
         colour = growth_plot_palette()[["key_outline"]],
@@ -377,7 +394,7 @@ plot_growth_candidate <- function(
         stroke = 0.3,
         size = 1.1,
         alpha = 0.9
-      )
+      ))
     )
   } else {
     list(
@@ -955,4 +972,15 @@ write_growth_review_bundle <- function(
   )
 
   c(written, summ, readme)
+}
+
+## The weighted-density panels leave the hex layer out when no plot carries weight, and say so.
+## Returns NULL, so a caller can use it in place of the layers.
+.warn_zero_plot_weights <- function() {
+  warning(
+    "Every ground plot has a plot_weight of 0 or NA, so there is no weighted density to draw; ",
+    "leaving the density layer out.",
+    call. = FALSE
+  )
+  NULL
 }

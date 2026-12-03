@@ -173,7 +173,10 @@ growth_factorial_ratio_grid <- function(grid, growth_params) {
   props <- if (!is.null(grid) && "anpp_prop" %in% names(grid)) {
     grid |> dplyr::select(species, anpp_prop) |> dplyr::filter(!is.na(.data$anpp_prop))
   } else {
-    growth_params[0L, c("species")] |> dplyr::mutate(anpp_prop = numeric(0))
+    ## select(), not `[0L, "species"]`, which drops a plain data.frame's one column to a vector
+    dplyr::select(growth_params, species) |>
+      dplyr::slice(0L) |>
+      dplyr::mutate(anpp_prop = numeric(0))
   }
 
   ## Species with no swept ratio keep the ratio they currently use.
@@ -537,13 +540,20 @@ growth_calibration_work_root <- function() {
     return(env)
   }
 
-  user <- Sys.info()[["user"]]
   project <- basename(normalizePath(".", mustWork = FALSE))
-  cluster <- file.path("/mnt/scratch", user)
+  cluster <- .growth_cluster_scratch()
 
-  if (dir.exists(cluster) && file.access(cluster, mode = 2L) == 0L) {
+  if (!is.null(cluster)) {
     file.path(cluster, project, "landis-growth-calibration")
   } else {
     file.path(path.expand("~/.cache"), "landis-growth-calibration")
   }
+}
+
+## This user's directory under `root`, or NULL where it is missing or not writable. Kept apart from
+## growth_calibration_work_root(), and `root` an argument, so a test can take either branch on any
+## host.
+.growth_cluster_scratch <- function(root = "/mnt/scratch") {
+  cluster <- file.path(root, Sys.info()[["user"]])
+  if (dir.exists(cluster) && file.access(cluster, mode = 2L) == 0L) cluster else NULL
 }

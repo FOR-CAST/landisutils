@@ -134,10 +134,22 @@ test_that("smoothing errors on a missing site column rather than silently skippi
   expect_snapshot(error = TRUE, growth_smooth_observations(obs, site = "nope"))
 })
 
+test_that("smoothing draws nothing when the spline fit fails", {
+  skip_if_not_installed("mgcv")
+  local_mocked_bindings(gam = function(...) stop("did not converge"), .package = "mgcv")
+  obs <- tibble::tibble(age = seq(10, 200, by = 10), aboveground_c_mg_ha = seq(10, 200, by = 10))
+
+  out <- growth_smooth_observations(obs)
+  expect_named(out, c("age", "value", "lo", "hi"))
+  expect_equal(nrow(out), 0L)
+})
+
 test_that("bin-size legend breaks always show a single-plot bin and the maximum", {
   expect_equal(landisutils:::.growth_bin_size_breaks(c(1L, 4L, 30L))[[1L]], 1L)
   expect_equal(max(landisutils:::.growth_bin_size_breaks(c(1L, 4L, 30L))), 30L)
   expect_equal(landisutils:::.growth_bin_size_breaks(integer(0)), 1L)
+  ## a weighted, fractional maximum can round to five keys; the middle three thin to two
+  expect_equal(landisutils:::.growth_bin_size_breaks(c(1, 6.546)), c(1L, 2L, 6L, 7L))
 })
 
 test_that("a missing site column is an error, not a silent skip", {
@@ -267,6 +279,47 @@ test_that("plots below the advisory threshold are flagged but still scored", {
   expect_false(is.na(out$rmse_plots))
   expect_equal(out$n_plots, 12L)
   expect_gt(out$n_bins, 0L)
+})
+
+test_that("TIPSY is scored when asked for, and can be nominated as the level source", {
+  tipsy <- tibble::tibble(
+    source = "TIPSY",
+    age = 1:300,
+    aboveground_c_mg_ha = 180 * (1 - exp(-0.03 * (1:300)))
+  )
+  ## a window past the oldest plot, so no binned point falls inside it
+  ref <- growth_reference_curves(
+    dplyr::bind_rows(reference(), tipsy),
+    window = c(250, 300),
+    use_tipsy = TRUE
+  )
+
+  expect_named(ref$series, c("sortie", "plots", "tipsy"))
+  expect_equal(ref$levels[["tipsy"]], max(tipsy$aboveground_c_mg_ha))
+  ## with no bin inside the window the plot level is the top of the whole binned series
+  expect_false(any(ref$binned$age >= 250))
+  expect_equal(ref$levels[["plots"]], max(ref$binned$value))
+
+  out <- growth_score_fit(sim_curve(), ref, level_source = "tipsy")
+  expect_equal(out$level_source_used, "tipsy")
+  expect_equal(out$level_used, ref$levels[["tipsy"]])
+  expect_false(is.na(out$rmse_tipsy))
+})
+
+test_that("a curve with no rows, or none inside the window, scores nothing", {
+  ref <- growth_reference_curves(reference(), window = c(20, 180))
+
+  none <- growth_score_fit(sim_curve()[0L, ], ref)
+  expect_equal(none$n_series, 0L)
+  expect_true(is.na(none$nrmse_shape))
+  expect_true(is.na(none$biomass_max_est))
+
+  ## a run that stops at age 10 has no simulated value on the window's grid
+  short <- growth_score_fit(dplyr::filter(sim_curve(), .data$age <= 10), ref)
+  expect_equal(short$n_series, 0L)
+  expect_true(is.na(short$rmse_sortie))
+  expect_true(is.na(short$rmse_plots))
+  expect_true(is.na(short$nrmse_shape))
 })
 
 test_that("best candidates carry the current values and refuse to invent a fit", {
@@ -612,6 +665,51 @@ test_that("the fitting window and inflection see a VDYP curve", {
   expect_equal(growth_reference_inflection(short), growth_reference_inflection(as_tipsy))
 })
 
+test_that("the asymptote method returns the first age at a fraction of the curve's maximum", {
+  ## 100 * (1 - exp(-0.05 * age)) first reaches 0.9 of its maximum over ages 1-100 at age 45
+  ref <- tibble::tibble(
+    source = "SORTIE",
+    age = 1:100,
+    aboveground_c_mg_ha = 100 * (1 - exp(-0.05 * (1:100)))
+  )
+
+  expect_equal(growth_reference_inflection(ref, method = "asymptote"), 45L)
+  expect_equal(growth_reference_inflection(ref, method = "asymptote", frac = 0.5), 14L)
+  ## and the asymptote sits later than the inflection
+  expect_gt(
+    growth_reference_inflection(ref, method = "asymptote"),
+    growth_reference_inflection(ref, smooth_window = 5L)
+  )
+})
+
+test_that("a curve that gives no age leaves the default", {
+  rising <- tibble::tibble(
+    source = "SORTIE",
+    age = 1:100,
+    aboveground_c_mg_ha = 100 * (1 - exp(-0.05 * (1:100)))
+  )
+  ## a fraction above 1 is never reached
+  expect_equal(
+    growth_reference_inflection(rising, method = "asymptote", frac = 1.5, default = 77),
+    77
+  )
+
+  ## every record at one age has no increment to smooth
+  flat <- tibble::tibble(source = "SORTIE", age = rep(50, 30), aboveground_c_mg_ha = rep(10, 30))
+  expect_equal(growth_reference_inflection(flat, default = 77), 77)
+})
+
+test_that("a panel's age limit is the caller's, else the data's rounded up to 50", {
+  expect_equal(landisutils:::.growth_x_max(250, 1:600), 250)
+  expect_equal(landisutils:::.growth_x_max(NULL, 1:120, c(10, 333)), 350)
+  ## no finite age at all: the fixed fallback
+  expect_equal(landisutils:::.growth_x_max(NULL, numeric(0), c(NA, Inf)), 400)
+})
+
+test_that("a series of single-plot bins gets one size key", {
+  expect_identical(landisutils:::.growth_bin_size_breaks(c(1, 1, NA)), 1L)
+})
+
 test_that("every modelled source has a linetype, or it is dropped from the plot", {
   ## The scale uses limits = names(.growth_reference_linetypes) with na.translate = FALSE, so a
   ## source absent from this vector is not drawn in a default style -- it is removed. The only
@@ -793,4 +891,115 @@ test_that("caps take a label and leave absent species alone", {
     )$mature_to,
     c(180, 180)
   )
+})
+
+test_that("climatic distance names the variables it cannot compare", {
+  climate <- tibble::tibble(MAT = c(2, 4))
+
+  expect_error(
+    growth_climatic_distance(climate, target = c(MAT = 3, MAP = 1000)),
+    "`climate` is missing variable\\(s\\): MAP"
+  )
+  climate$MAP <- c(700, 1300)
+  expect_error(
+    growth_climatic_distance(climate, target = c(MAT = 3), vars = c("MAT", "MAP")),
+    "`target` is missing variable\\(s\\): MAP"
+  )
+})
+
+test_that("climatic distance refuses a variable with no spread", {
+  ## MAT is constant, so its observed sd is 0 and every z-score would be infinite
+  climate <- tibble::tibble(MAT = c(3, 3, 3), MAP = c(700, 1000, 1300))
+
+  expect_error(
+    growth_climatic_distance(climate, target = c(MAT = 3, MAP = 1000)),
+    "`scale` must be finite and non-zero"
+  )
+  expect_error(
+    growth_climatic_distance(climate, target = c(MAP = 1000), scale = c(MAP = NA)),
+    "`scale` must be finite and non-zero"
+  )
+})
+
+test_that("climatic weight refuses a bandwidth that is not one positive number", {
+  for (bw in list(0, -1, c(1, 2), Inf, "1")) {
+    expect_error(growth_climatic_weight(1, bandwidth = bw), "`bandwidth` must be a single positive")
+  }
+})
+
+test_that("identifiability names the columns it needs", {
+  scores <- tibble::tibble(species = "Aa", growth_shp = 0.5, objective_rmse = 0.1)
+
+  expect_error(growth_identifiability(scores), "`scores` has no column\\(s\\): mort_shp, anpp_prop")
+})
+
+test_that("identifiability returns the documented empty table when nothing is scorable", {
+  scores <- tibble::tibble(species = "Aa", growth_shp = c(0.5, 0.6), objective_rmse = NA_real_)
+
+  out <- growth_identifiability(scores, params = "growth_shp")
+
+  expect_equal(nrow(out), 0L)
+  expect_named(
+    out,
+    c(
+      "species",
+      "parameter",
+      "n_candidates",
+      "n_top",
+      "error_spread",
+      "best",
+      "top_min",
+      "top_max",
+      "grid_min",
+      "grid_max",
+      "grid_frac",
+      "boundary",
+      "identified"
+    )
+  )
+  expect_type(out$identified, "logical")
+})
+
+test_that("a species with no scorable candidate is absent, even as an unused factor level", {
+  scores <- tibble::tibble(
+    species = factor(c("Aa", "Aa", "Aa", "Bb", "Bb"), levels = c("Aa", "Bb")),
+    growth_shp = c(0.5, 0.7, 0.9, 0.5, 0.9),
+    objective_rmse = c(0.3, 0.1, 0.2, NA, NA)
+  )
+
+  out <- growth_identifiability(scores, params = "growth_shp", top_frac = 0.5)
+
+  expect_equal(as.character(out$species), "Aa")
+  expect_equal(out$best, 0.7)
+})
+
+test_that("scoring controls fall back to the defaults for a species not in the file", {
+  defaults <- growth_scoring_for(NULL, "Aa")
+  expect_equal(defaults$weight_sortie, 1)
+  expect_equal(defaults$weight_tipsy, 0)
+  expect_true(is.na(defaults$level_source))
+
+  ## a row as read_growth_scoring() returns it, blanks as NA
+  scoring <- tibble::tibble(
+    species = "Bb",
+    age_bin = NA_real_,
+    plot_quantile = NA_real_,
+    plots_warn_below = NA_integer_,
+    weight_sortie = NA_real_,
+    weight_tipsy = 1,
+    weight_vdyp = NA_real_,
+    weight_plots = NA_real_,
+    level_source = "tipsy"
+  )
+  expect_equal(growth_scoring_for(scoring, "Aa"), defaults)
+  ## and the file applies to the species it names
+  expect_equal(growth_scoring_for(scoring, "Bb")$weight_tipsy, 1)
+  expect_equal(growth_scoring_for(scoring, "Bb")$level_source, "tipsy")
+})
+
+test_that("a species with no fitting window gets the open default window", {
+  windows <- tibble::tibble(species = "Aa", mature_from = 20, mature_to = 180)
+
+  expect_equal(growth_window_for(windows, "Aa"), c(20, 180))
+  expect_equal(growth_window_for(windows, "Zz"), c(100, Inf))
 })
