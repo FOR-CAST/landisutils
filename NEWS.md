@@ -1,3 +1,48 @@
+# landisutils 0.0.189
+
+## Calibration
+
+* `calibrate_dynamic_fire()` and `run_calibration_validation()` now refuse observed targets built on a different cell size from the scenario, as intended since 0.0.159. Both passed the path to `scenario.txt` where the check takes its directory, so the check found no `scenario.txt` and passed every payload. A payload whose `pixel_area_ha` disagrees with the template's `CellLength` now stops either function before its first simulation; `run_calibration_validation()` checks before it starts its pool, not after its replicates.
+* `calibrate_dynamic_fire()` runs with `cfg$itermax` of 1 or 5. It asked DEoptim to store every fifth population from the first, which nothing read, and DEoptim 2.2-8 reads back fewer stored populations than it writes. At `itermax` 1 or 5 DEoptim stopped with an error, and at any other `itermax` above 5 not divisible by 5 it wrote one population past the end of its buffer. No intermediate populations are stored now, so `deoptim$member$storepop` is empty. Checkpointed searches were not affected.
+* The calibration pool's RAM cap reads `cfg$mem_limit` as `docker --memory` does: a bare number is bytes, and `b`, `k`, `m` and `g` (optionally followed by `b` or `ib`, in any case) are binary multiples. Any other unit is an error. Before, an unknown unit and a bare number were both read as GiB, so `"1024k"` capped the pool as if each container needed 1024 GiB.
+
+## Running LANDIS-II
+
+* `landis_run()` passes the console it finds to `landis_process()` when `landis_console` is not given; it passed `NULL`.
+* `fps_run_docker()` defaults `console` to `"docker"`. The default was `landis_find_docker()`, the LANDIS-II console's path inside the image, so a call that relied on it could not start a container.
+
+## Extension inputs
+
+* `DynamicFire$write()` adds every file its `DynamicEcoregionTable` and `DynamicWeatherTable` name to `files`, so they are staged with the scenario; before, only the initial fire-region map and weather database were. Their `FileName` paths are now stored relative to `path`, as every other file path is: give each as the R session sees it (absolute, or relative to the working directory), not as a bare name relative to the scenario. A file outside `path` is an error.
+* `SocialClimateFire`'s `DynamicAccidentalIgnitionMaps`, `DynamicLightningIgnitionMaps`, `DynamicRxIgnitionMaps` and `DynamicAccidentalSuppressionMaps` accept a data.frame of `Year` and `FileName`, as documented; every data.frame was refused before. `write()` now writes `DynamicAccidentalSuppressionMaps`, between `RxSuppressionMap` and `GroundSlopeMap` where the extension reads it; it was accepted but never written. Every map named in the four tables is added to `files`, so it is staged with the scenario, and their `FileName` paths are stored relative to `path`, as every other map path is.
+* `DynamicFuels$new()` builds with its defaults. An unset `SpeciesFuelCoefficients`, `FuelTypes` or `DisturbanceConversionTable` is now an empty table, which the extension accepts, instead of an error.
+* `OutputCohortStats$new()` works with its default `SpeciesAgeStats`. Without species, the `SpeciesAgeStats` block is left out of the written file, because the extension rejects a statistic line that names no species.
+* `prepFireSizesTable()`, `prepInitialWeatherDatabase()`, `prepFuelTypesTable()` and `prepDisturbanceConversionTable()` no longer stop in the debugger. `prepFireSizesTable(df)` returns `df` with the FireSizes columns in the order the extension reads them and errors naming any that are missing; with no `df` it returns the empty table. `prepDisturbanceConversionTable()` names its first column `Fuel`, the name `DynamicFuels` requires (it was `FuelType`, which `DynamicFuels` refused).
+* `insertFuelCurveTable()` and `OriginalFire$write()` stop with a clear error when `FuelCurveTable` is `NULL`; it failed inside `apply()` before. Original Fire sets fire severity from this table, so it is required (see `defaultFuelCurveTable()`).
+* `prepClimateConfig()` requires `ClimateTimeSeries` and `SpinUpClimateTimeSeries`. A missing one used to be left out of the config, which the Climate Library then failed to parse.
+* `prepClimateConfig()` writes `FineFuelMoistureCode`, `DuffMoistureCode`, `DroughtCode`, `FirstDayFire` and `LastDayFire` as settings when `UsingFireClimate` is yes. They were always written as comments, so a config with `UsingFireClimate = TRUE` failed to parse; with "no" they are still written as comments.
+
+## Climate data
+
+* `get_clim_monthly_terraclim()`, and so `prep_monthly_weather()`, reuse their cached TerraClim downloads. The cache check looked for a `YEAR=<year>` directory while the data are written to `Year=<year>`, so on a case-sensitive file system every call downloaded again and returned a path that did not exist. Caches written by earlier versions are found.
+* `assemble_climate_library_file_monthly_terraclim()` and `prep_monthly_weather()` return `Year`, `Month` and `Variable` as their first columns, as the BioSIM and climr assemblers do. They came out as `Month`, `Variable`, `Year`, and the Climate Library rejects a monthly climate file whose header does not begin `Year,Month,Variable`.
+* A finite `landisutils.biosim.timeout` now ends a BioSIM request the server never answers. Each attempt runs in a child R process with its own J4R client and JVM, and at the limit the child and the JVM are killed and the attempt is retried. The limit used to be set with `setTimeLimit()`, which R checks only while it runs R code, not while J4R waits for the server's reply, so a stalled request hung. A child costs a JVM start per attempt (a few seconds), so with the default limit (`Inf`) requests still run in the calling process.
+
+## Provenance
+
+* `prov_stochasticity()` writes the base seed in full; a seed of 1,000,000 was shown as `1e+06`.
+* `prov_run_resources()` reports `n/a` for elapsed time or peak memory when no resource log records it, instead of failing with "missing value where TRUE/FALSE needed".
+* `prov_landis_container()` and `prov_landis_versions()` show `n/a` for an image name or console version that could not be found, instead of `NA`.
+
+## Growth calibration
+
+* `growth_factorial_ratio_grid()` accepts a plain data.frame of current parameters when the grid sweeps no `anpp_prop`. It failed with "no applicable method for 'mutate'".
+* `plot_growth_calibration()` and `plot_growth_candidate()` with `density = TRUE` leave out the density layer, with a warning saying why, when every plot weight is 0 or NA. Before, ggplot2 dropped it at build time with a warning that did not say why.
+
+## Tests
+
+* The test suite now covers 99.8 % of the package's lines, up from 80.4 %. The new tests run LANDIS-II, Docker, BioSIM, climr and TerraClim calls against fakes and mocks, so they need no network, image or console.
+
 # landisutils 0.0.188
 
 * `landis_run_docker()` and `tar_landis()` apply `mem_limit` to every run, the first included. Until now a replicate with no resource log from an earlier attempt ran with no cap, and `tar_landis()` stages every attempt from a fresh copy, so under `work_root` (or `LANDIS_SCRATCH`) the cap was never applied. The default `mem_limit` is now `NULL` (no cap), so a caller that set none keeps running uncapped, as its first runs always did; one that set a cap now gets it.
