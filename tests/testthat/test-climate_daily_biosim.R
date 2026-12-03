@@ -84,17 +84,19 @@ test_that("repair_fwi_daily requires the columns it repairs from", {
 
 test_that("get_elevation_rast fetches in lon/lat and returns elevatr's raster as a SpatRaster", {
   skip_if_not_installed("elevatr")
-  skip_if_not_installed("raster")
   skip_if_not_installed("sf")
 
   tmp <- withr::local_tempdir()
   elev <- climate_fixture_elev()
   log <- climate_call_log()
-  ## elevatr returns a raster::RasterLayer
+  ## elevatr returns a raster::RasterLayer, which get_elevation_rast() passes to terra::rast();
+  ## a GeoTIFF path reads the same way and needs no raster package
+  elev_file <- file.path(tmp, "elev.tif")
+  terra::writeRaster(elev, elev_file)
   local_mocked_bindings(
     get_elev_raster = function(locations, ...) {
       climate_log_call(log, c(list(locations = locations), list(...)))
-      raster::raster(elev)
+      elev_file
     },
     .package = "elevatr"
   )
@@ -119,16 +121,17 @@ test_that("get_elevation_rast fetches in lon/lat and returns elevatr's raster as
 
 test_that("get_elevation_rast takes a SpatVector and keeps tiles in the package cache", {
   skip_if_not_installed("elevatr")
-  skip_if_not_installed("raster")
   skip_if_not_installed("sf")
 
   cache <- withr::local_tempdir()
   withr::local_options(landisutils.cache.path = cache)
   log <- climate_call_log()
+  elev_file <- file.path(withr::local_tempdir(), "elev.tif")
+  terra::writeRaster(climate_fixture_elev(), elev_file)
   local_mocked_bindings(
     get_elev_raster = function(locations, ...) {
       climate_log_call(log, c(list(locations = locations), list(...)))
-      raster::raster(climate_fixture_elev())
+      elev_file
     },
     .package = "elevatr"
   )
