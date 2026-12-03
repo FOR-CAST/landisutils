@@ -140,8 +140,8 @@ fps_output_files <- function() {
 #'   explicitly with `--entrypoint dotnet` rather than relying on the image's own
 #'   `ENTRYPOINT`, so the function works with any image carrying dotnet and the
 #'   assembly.
-#' @param console Character. Path to the `docker` executable; defaults to
-#'   [landis_find_docker()].
+#' @param console Character. The `docker` executable: a name found on `PATH`,
+#'   or a full path. Defaults to `"docker"`; `NULL` also means `"docker"`.
 #' @param pull Logical. `docker pull` before running, so the captured digest
 #'   reflects the registry rather than a possibly stale local copy.
 #' @param cpu_limit,mem_limit Resource caps. FPSM is single-threaded and peaks
@@ -156,7 +156,7 @@ fps_output_files <- function() {
 #'
 #' @family FPSM helpers
 #'
-#' @seealso [landis_run_docker()], [landis_find_docker()]
+#' @seealso [landis_run_docker()]
 #'
 #' @export
 fps_run_docker <- function(
@@ -164,7 +164,7 @@ fps_run_docker <- function(
   config_file = "fps.txt",
   image = NULL,
   assembly = "/opt/fps/Landis.Extension.FPS-v1.dll",
-  console = NULL,
+  console = "docker",
   pull = FALSE,
   cpu_limit = 1,
   mem_limit = "1g",
@@ -178,7 +178,7 @@ fps_run_docker <- function(
       call. = FALSE
     )
   }
-  console <- console %||% landis_find_docker()
+  console <- console %||% "docker"
   run_dir <- fs::path_real(run_dir)
 
   cfg <- fs::path(run_dir, config_file)
@@ -247,7 +247,7 @@ fps_run_docker <- function(
       paste0(trimws(system("id -u", intern = TRUE)), ":", trimws(system("id -g", intern = TRUE)))
     )
   } else {
-    character(0)
+    character(0) # nocov
   }
   cpu_args <- if (is.null(cpu_limit) || is.infinite(cpu_limit)) {
     character(0)

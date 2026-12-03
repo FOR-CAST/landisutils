@@ -9,7 +9,7 @@ fps_run_docker(
   config_file = "fps.txt",
   image = NULL,
   assembly = "/opt/fps/Landis.Extension.FPS-v1.dll",
-  console = NULL,
+  console = "docker",
   pull = FALSE,
   cpu_limit = 1,
   mem_limit = "1g",
@@ -31,8 +31,8 @@ explicitly with \verb{--entrypoint dotnet} rather than relying on the image's ow
 \code{ENTRYPOINT}, so the function works with any image carrying dotnet and the
 assembly.}
 
-\item{console}{Character. Path to the \code{docker} executable; defaults to
-\code{\link[=landis_find_docker]{landis_find_docker()}}.}
+\item{console}{Character. The \code{docker} executable: a name found on \code{PATH},
+or a full path. Defaults to \code{"docker"}; \code{NULL} also means \code{"docker"}.}
 
 \item{pull}{Logical. \verb{docker pull} before running, so the captured digest
 reflects the registry rather than a possibly stale local copy.}
@@ -75,7 +75,7 @@ other message fails the run, including one this package does not recognise.
 }
 }
 \seealso{
-\code{\link[=landis_run_docker]{landis_run_docker()}}, \code{\link[=landis_find_docker]{landis_find_docker()}}
+\code{\link[=landis_run_docker]{landis_run_docker()}}
 
 Other FPSM helpers:
 \code{\link[=fps_output_files]{fps_output_files()}},

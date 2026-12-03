@@ -23,9 +23,10 @@
   is.call(x) && identical(x[[1L]], as.name("{")) && length(x) == 3L && .is_covr_counter(x[[2L]])
 }
 
-## calls, and the formals of a nested `function` definition; not NULL, which is also a pairlist
+## calls, expressions (targets 1.12.0 stores a target's command as one), and the formals of a
+## nested `function` definition; not NULL, which is also a pairlist
 .is_lang_node <- function(x) {
-  is.call(x) || (is.pairlist(x) && !is.null(x))
+  is.call(x) || is.expression(x) || (is.pairlist(x) && !is.null(x))
 }
 
 .strip_covr <- function(x) {
@@ -53,7 +54,13 @@
       parts[i] <- list(.strip_covr(parts[[i]]))
     }
   }
-  if (is.call(x)) as.call(parts) else as.pairlist(parts)
+  if (is.call(x)) {
+    as.call(parts)
+  } else if (is.expression(x)) {
+    as.expression(parts)
+  } else {
+    as.pairlist(parts)
+  }
 }
 
 ## `deparse(body(fn))` with any coverage instrumentation removed first.

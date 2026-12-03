@@ -294,12 +294,15 @@ landis_process <- function(scenario_file, scenario_path, landis_console) {
   log_path <- file.path(scenario_path, "log") |> fs::dir_create()
 
   callr::r_bg(
+    ## Runs in the child R process, where covr does not count it.
+    # nocov start
     func = function(scenario_file, scenario_path, landis_console) {
       withr::with_dir(
         scenario_path,
         system2(Sys.which("dotnet"), glue::glue("{landis_console} {scenario_file}"), wait = TRUE)
       )
     },
+    # nocov end
     args = list(scenario_file, scenario_path, landis_console),
     stdout = file.path(log_path, "callr_stdout.log") |> fs::path_rel(),
     stderr = file.path(log_path, "callr_stderr.log") |> fs::path_rel(),
@@ -314,7 +317,7 @@ landis_process <- function(scenario_file, scenario_path, landis_console) {
 #' @export
 #' @rdname landis_run
 landis_run <- function(scenario = NULL, rep = NULL, landis_console = NULL) {
-  landis_console %||% landis_find()
+  landis_console <- landis_console %||% landis_find()
 
   stopifnot(is(scenario, "LandisScenario"))
 

@@ -279,3 +279,55 @@ testthat::test_that("landis_version returns NA for an unresolvable console", {
   testthat::expect_identical(landis_version(NA_character_), NA)
   testthat::expect_identical(landis_version(character(0)), NA)
 })
+
+## ---- landis_run --------------------------------------------------------------------------------
+
+testthat::test_that("landis_run() hands landis_process() the console landis_find() resolves", {
+  ## Regression: `landis_console %||% landis_find()` was evaluated and discarded, so with no
+  ## console given, landis_process() received NULL.
+  d <- withr::local_tempdir()
+  writeLines("LandisData  Scenario", file.path(d, "scenario.txt"))
+  sc <- LandisScenario$new(path = d)
+  sc$add_file("scenario.txt")
+
+  seen <- NULL
+  testthat::local_mocked_bindings(
+    landis_find = function(...) "/found/Landis.Console.dll",
+    landis_process = function(scenario_file, scenario_path, landis_console) {
+      seen <<- list(file = scenario_file, path = scenario_path, console = landis_console)
+      "process"
+    }
+  )
+
+  testthat::expect_identical(landis_run(sc), "process")
+  testthat::expect_identical(seen$console, "/found/Landis.Console.dll")
+  testthat::expect_identical(seen$path, d)
+  testthat::expect_identical(as.character(seen$file), "scenario.txt")
+
+  ## A console passed in wins, and `rep` selects the replicate's directory.
+  landis_run(sc, rep = 2L, landis_console = "/given/Landis.Console.dll")
+  testthat::expect_identical(seen$console, "/given/Landis.Console.dll")
+  testthat::expect_identical(seen$path, file.path(d, "rep02"))
+
+  testthat::expect_error(landis_run(list()), "LandisScenario")
+})
+
+testthat::test_that("landis_process() runs dotnet on the scenario in a background R process", {
+  bin <- local_fake_bin("dotnet")
+  d <- withr::local_tempdir()
+
+  testthat::expect_message(
+    proc <- landis_process("scenario.txt", d, "/opt/x/Landis.Console.dll"),
+    "Starting LANDIS-II run"
+  )
+  proc$wait(60000)
+
+  testthat::expect_false(proc$is_alive())
+  testthat::expect_identical(fake_calls(bin, "dotnet"), "/opt/x/Landis.Console.dll scenario.txt")
+  testthat::expect_match(
+    readLines(file.path(d, "log", "callr_stdout.log")),
+    "Model run is complete.",
+    fixed = TRUE,
+    all = FALSE
+  )
+})

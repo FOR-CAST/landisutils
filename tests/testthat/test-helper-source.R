@@ -11,3 +11,15 @@ test_that(".strip_covr() removes both forms of covr's statement counter", {
   expect_identical(.strip_covr(new), plain)
   expect_identical(.strip_covr(plain), plain)
 })
+
+## targets 1.12.0 stores a target's command as an `expression`, which is neither a call nor a
+## pairlist.
+test_that(".strip_covr() descends into an expression", {
+  plain <- as.expression(list(str2lang("x <- 1"), str2lang("f(x)")))
+  new <- as.expression(list(
+    str2lang('if (TRUE) { .Call(covr:::covr_count, "a"); x <- 1 }'),
+    str2lang('f(if (TRUE) { .Call(covr:::covr_count, "b"); x })')
+  ))
+  expect_identical(.strip_covr(new), plain)
+  expect_identical(.strip_covr(plain), plain)
+})

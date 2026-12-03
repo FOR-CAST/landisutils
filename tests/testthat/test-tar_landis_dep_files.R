@@ -53,6 +53,11 @@ test_that("landis_dep_files() drops missing files and tolerates empty deps", {
 
   expect_length(landis_dep_files(list(), fs::path(root, "batch01")), 0L)
   expect_length(landis_dep_files(list(character(0)), fs::path(root, "batch01")), 0L)
+  ## every file missing
+  expect_identical(
+    landis_dep_files(list(fs::path(root, "batch01", "absent.tif")), fs::path(root, "batch01")),
+    character(0)
+  )
 })
 
 test_that("landis_dep_files() does not match a sibling sharing the prefix", {

@@ -129,6 +129,45 @@ test_that("a failed sync leaves scratch untouched", {
   expect_true(fs::file_exists(fs::path(run, "fire", "severity-1.tif")))
 })
 
+test_that("a copy that reports failure leaves scratch untouched", {
+  root <- withr::local_tempdir()
+  run <- fs::dir_create(fs::path(root, "run"))
+  dest <- fs::path(root, "dest")
+  .mk_run(run, current_t = 10L)
+  local_mocked_bindings(.stream_copy = function(...) FALSE)
+
+  expect_equal(.stream_completed_outputs(run, dest, lag_steps = 2L), 0L)
+  expect_true(fs::file_exists(fs::path(run, "fire", "severity-1.tif")))
+  expect_true(fs::file_exists(fs::path(run, "fire", "severity-8.tif")))
+})
+
+test_that("nothing is moved until there is a ready output map to move", {
+  root <- withr::local_tempdir()
+  run <- fs::dir_create(fs::path(root, "run"))
+  dest <- fs::path(root, "dest")
+  ## the copy must never be reached on these paths
+  local_mocked_bindings(.stream_copy = function(...) stop("copied"))
+
+  ## no log yet
+  expect_equal(.stream_completed_outputs(run, dest, lag_steps = 2L), 0L)
+
+  ## a log kept outside an empty run directory
+  log <- fs::path(root, "Landis-log.txt")
+  writeLines("Current time: 10", log)
+  expect_equal(.stream_completed_outputs(run, dest, lag_steps = 2L, log_path = log), 0L)
+
+  ## files, but none an output map
+  writeLines("Current time: 10", fs::path(run, "Landis-log.txt"))
+  writeLines("scenario", fs::path(run, "scenario.txt"))
+  expect_equal(.stream_completed_outputs(run, dest, lag_steps = 2L), 0L)
+
+  ## output maps, but all within the lag window
+  .mk_run(run, current_t = 10L, steps = 9:10)
+  expect_equal(.stream_completed_outputs(run, dest, lag_steps = 2L), 0L)
+  expect_true(all(fs::file_exists(fs::path(run, "fire", c("severity-9.tif", "severity-10.tif")))))
+  expect_false(fs::dir_exists(dest))
+})
+
 test_that(".next_stream_at jitters around the interval", {
   set.seed(1)
   v <- vapply(1:200, function(i) .next_stream_at(0, 600, 0.25), numeric(1))

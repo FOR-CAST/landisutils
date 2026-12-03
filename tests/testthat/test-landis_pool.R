@@ -313,3 +313,197 @@ test_that("landis_pool_exec() passes timeout_sec through to processx", {
   landis_pool_exec(pool, idx = 1L, workdir = "/scratch", command = "true", timeout_sec = NULL)
   expect_equal(seen, Inf)
 })
+
+## ---- the pool against the fake `docker` in helper-fake-docker.R -------------------------------
+## Unlike the busybox tests above, these keep the version check on: the fake answers it.
+
+test_that("landis_pool_start() starts its containers, records the digest, and probes one", {
+  bin <- local_fake_bin("docker")
+  scratch <- withr::local_tempdir()
+
+  expect_message(
+    pool <- landis_pool_start(
+      n = 2L,
+      image = "fake/landis:pool",
+      scratch_root = scratch,
+      name_prefix = "fakepool"
+    ),
+    "2 container\\(s\\) started"
+  )
+
+  expect_s3_class(pool, "landis_pool")
+  expect_match(pool$names, "^fakepool-[0-9]+-[0-9]{14}-[0-9]{4}-0[12]$")
+  expect_identical(pool$digest, .fake_docker_digest)
+  runs <- grep("^run -d ", fake_calls(bin), value = TRUE)
+  expect_length(runs, 2L)
+  expect_match(runs, "--entrypoint /bin/sh --user [0-9]+:[0-9]+ --cpus 2 --memory 8g -v ")
+  expect_match(runs, paste0(fs::path_real(scratch), ":/scratch -w /scratch fake/landis:pool -c"))
+  ## One version probe covers the pool, against its first container.
+  expect_identical(
+    grep("^exec ", fake_calls(bin), value = TRUE),
+    paste("exec", pool$names[[1L]], "/bin/sh -c dotnet \"$LANDIS_CONSOLE\" 2>&1")
+  )
+})
+
+test_that("landis_pool_start() warns when the pull fails and uses the local image", {
+  bin <- local_fake_bin("docker", FAKE_DOCKER_PULL_RC = "1", FAKE_DOCKER_DIGEST = "none")
+
+  expect_warning(
+    pool <- suppressMessages(landis_pool_start(
+      n = 1L,
+      image = "fake/landis:pool-pull",
+      scratch_root = withr::local_tempdir(),
+      cpu_limit = NULL,
+      mem_limit = NULL,
+      pull = TRUE
+    )),
+    "docker pull fake/landis:pool-pull failed (rc=1); continuing with local image.",
+    fixed = TRUE
+  )
+  expect_length(pool$names, 1L)
+  expect_identical(pool$digest, NA_character_)
+  expect_no_match(grep("^run -d ", fake_calls(bin), value = TRUE), "--cpus|--memory")
+})
+
+test_that("landis_pool_start() removes its containers when the version check fails", {
+  bin <- local_fake_bin("docker", FAKE_LANDIS_VERSION = "none")
+
+  expect_error(
+    landis_pool_start(
+      n = 2L,
+      image = "fake/landis:pool-silent",
+      scratch_root = withr::local_tempdir(),
+      name_prefix = "silentpool"
+    ),
+    "could not determine the LANDIS-II version of silentpool-"
+  )
+  rm <- grep("^rm ", fake_calls(bin), value = TRUE)
+  expect_length(rm, 1L)
+  expect_match(rm, "^rm -f silentpool-[0-9-]+-01 silentpool-[0-9-]+-02$")
+})
+
+test_that("landis_pool_start() reports a container that fails to start", {
+  local_fake_bin("docker", FAKE_DOCKER_POOL_MODE = "fail")
+
+  msg <- tryCatch(
+    landis_pool_start(
+      n = 1L,
+      image = "fake/landis:pool-fail",
+      scratch_root = withr::local_tempdir(),
+      name_prefix = "failpool"
+    ),
+    error = conditionMessage
+  )
+  expect_match(msg, "failed to start pool container failpool-[0-9-]+-01 \\(status 125\\)")
+  expect_match(msg, "stderr: docker: Error response from daemon: pull access denied", fixed = TRUE)
+})
+
+test_that(".landis_pool_start_one() waits for a name the daemon still holds, within its limit", {
+  bin <- local_fake_bin("docker", FAKE_DOCKER_POOL_MODE = "conflict,ok")
+  args <- list(
+    name = "landis-pool-reuse-01",
+    image = "fake/landis:pool-reuse",
+    scratch_root = "/scratch-host",
+    user_args = character(0),
+    cpu_args = character(0),
+    mem_args = character(0)
+  )
+
+  expect_identical(
+    do.call(.landis_pool_start_one, c(args, name_conflict_wait_sec = 5)),
+    "landis-pool-reuse-01"
+  )
+  expect_length(grep("^run -d ", fake_calls(bin)), 2L)
+
+  ## With no wait allowed, a name in use is an error straight away.
+  withr::local_envvar(FAKE_DOCKER_POOL_MODE = "conflict")
+  expect_error(do.call(.landis_pool_start_one, args), "is already in use")
+  expect_length(grep("^run -d ", fake_calls(bin)), 3L)
+})
+
+test_that("landis_pool_exec() passes extra environment variables and writes the output logs", {
+  bin <- local_fake_bin("docker")
+  pool <- structure(
+    list(names = "landis-pool-logs-01", image = "fake", scratch_root = tempdir(), n = 1L),
+    class = "landis_pool"
+  )
+  logs <- withr::local_tempdir()
+
+  res <- landis_pool_exec(
+    pool,
+    idx = 1L,
+    workdir = "/scratch/t1",
+    command = "dotnet",
+    args = c("console.dll", "scenario.txt"),
+    stdout_log = file.path(logs, "out", "stdout.log"),
+    stderr_log = file.path(logs, "err", "stderr.log"),
+    extra_env = c(HOME = "/scratch", LANDIS_X = "1")
+  )
+
+  expect_identical(res$status, 0L)
+  expect_identical(res$attempts, 1L)
+  expect_match(readLines(file.path(logs, "out", "stdout.log")), "LANDIS-II 8.0", all = FALSE)
+  expect_true(file.exists(file.path(logs, "err", "stderr.log")))
+  exec <- grep("^exec ", fake_calls(bin), value = TRUE)
+  ## An extra variable overrides a default one in place; a new one is added after the defaults.
+  expect_match(exec, "^exec --workdir /scratch/t1 --env HOME=/scratch --env DOTNET_BUNDLE_")
+  expect_match(exec, "--env LANDIS_X=1 landis-pool-logs-01 dotnet console.dll scenario.txt$")
+})
+
+test_that("landis_pool_exec() restarts the container after a failure, then reports the last status", {
+  bin <- local_fake_bin("docker", FAKE_DOCKER_EXEC_RC = "7")
+  pool <- structure(
+    list(
+      names = "landis-pool-retry-01",
+      image = "fake/landis:pool-retry",
+      scratch_root = "/scratch-host",
+      n = 1L,
+      user_args = character(0),
+      cpu_args = c("--cpus", "2"),
+      mem_args = character(0)
+    ),
+    class = "landis_pool"
+  )
+
+  expect_message(
+    msg <- tryCatch(
+      landis_pool_exec(pool, idx = 1L, workdir = "/scratch", command = "true", retries = 1L),
+      error = conditionMessage
+    ),
+    "container landis-pool-retry-01 failed \\(status 7, [0-9.]+s\\); restarting and retrying \\(1 / 1\\)"
+  )
+  expect_match(
+    msg,
+    "command failed in container landis-pool-retry-01 after 2 attempt(s) (last status 7,",
+    fixed = TRUE
+  )
+  ## The restart replaces the container under the same name, with the pool's settings.
+  calls <- fake_calls(bin)
+  expect_identical(sub(" .*", "", calls), c("exec", "stop", "rm", "run", "exec"))
+  expect_true(all(
+    c("stop --time 10 landis-pool-retry-01", "rm -f landis-pool-retry-01") %in% calls
+  ))
+  expect_match(
+    grep("^run ", calls, value = TRUE),
+    "^run -d --rm --name landis-pool-retry-01 --entrypoint /bin/sh --cpus 2 -v /scratch-host:/scratch "
+  )
+})
+
+test_that("landis_pool_stop() stops and removes all the containers in one call each", {
+  bin <- local_fake_bin("docker")
+  pool <- structure(
+    list(names = c("landis-pool-a-01", "landis-pool-a-02"), n = 2L),
+    class = "landis_pool"
+  )
+
+  stopped <- landis_pool_stop(pool, timeout_sec = 3)
+
+  expect_s3_class(stopped$stopped_at, "POSIXct")
+  expect_identical(
+    fake_calls(bin),
+    c("stop --time 3 landis-pool-a-01 landis-pool-a-02", "rm -f landis-pool-a-01 landis-pool-a-02")
+  )
+  ## A pool with no containers makes no call at all.
+  landis_pool_stop(structure(list(names = character(0), n = 0L), class = "landis_pool"))
+  expect_length(fake_calls(bin), 2L)
+})

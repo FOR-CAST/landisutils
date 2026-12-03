@@ -119,6 +119,8 @@ host_cpu_info <- function() {
         ram_bytes <- as.numeric(sub(".*?([0-9]+).*", "\\1", mt)) * 1024
       }
     }
+    ## Coverage is measured on Linux only, so the macOS and Windows branches cannot count.
+    # nocov start
   } else if (identical(os, "Darwin")) {
     model <- tryCatch(
       trimws(system2("sysctl", c("-n", "machdep.cpu.brand_string"), stdout = TRUE, stderr = FALSE)[
@@ -152,6 +154,7 @@ host_cpu_info <- function() {
       error = function(e) NA_real_
     )
   }
+  # nocov end
 
   list(model = model, n_logical = n_logical, ram_bytes = ram_bytes)
 }
@@ -778,7 +781,7 @@ landis_run_docker <- function(
       paste0(trimws(system("id -u", intern = TRUE)), ":", trimws(system("id -g", intern = TRUE)))
     )
   } else {
-    character(0)
+    character(0) # nocov
   }
 
   ## Container name is derived deterministically from the (already real-path'd)
@@ -1139,6 +1142,7 @@ landis_archive_rep <- function(run_dir, final_dir, max_tries = 5L, backoff_sec =
   ## the source copies its CONTENTS into the staging dir.
   staging <- paste0(final_dir, ".partial")
   if (.Platform$OS.type == "windows") {
+    # nocov start
     ## No rsync on Windows: it reads the "C:" drive prefix as a remote host, and with both ends
     ## drive-qualified it refuses outright. dir_copy() requires the destination NOT to exist, or it
     ## nests a subdirectory instead of copying the contents -- so drop any stale staging dir first.
@@ -1159,6 +1163,7 @@ landis_archive_rep <- function(run_dir, final_dir, max_tries = 5L, backoff_sec =
         call. = FALSE
       )
     }
+    # nocov end
   } else {
     fs::dir_create(staging)
     args <- c("-a", "--partial", paste0(run_real, "/"), paste0(staging, "/"))
@@ -1378,10 +1383,12 @@ tar_landis <- function(
   description = targets::tar_option_get("description")
 ) {
   if (!requireNamespace("targets", quietly = TRUE)) {
+    # nocov start
     stop(
       "Package 'targets' is required for tar_landis(). Install it with: install.packages('targets')",
       call. = FALSE
     )
+    # nocov end
   }
 
   ## Capture unevaluated caller expressions before any evaluation occurs.
@@ -1406,11 +1413,12 @@ tar_landis <- function(
   stream_lag_steps_val <- as.integer(stream_lag_steps)
   stream_jitter_frac_val <- as.numeric(stream_jitter_frac)
 
-  ## Resolve method and image at factory-call time.
+  ## Resolve method and image at factory-call time. (nocov: the Windows default cannot run in a
+  ## test off Windows.)
   method <- method %||%
     getOption(
       "landisutils.run.method",
-      default = if (.Platform$OS.type == "windows") "local" else "docker"
+      default = if (.Platform$OS.type == "windows") "local" else "docker" # nocov
     )
   image <- image %||%
     getOption(

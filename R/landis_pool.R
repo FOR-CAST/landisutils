@@ -107,7 +107,7 @@ landis_pool_start <- function(
     gid <- trimws(processx::run("id", "-g")$stdout)
     c("--user", paste0(uid, ":", gid))
   } else {
-    character(0)
+    character(0) # nocov
   }
 
   cpu_args <- if (is.null(cpu_limit) || is.infinite(cpu_limit)) {

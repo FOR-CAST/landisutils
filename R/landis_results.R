@@ -46,6 +46,7 @@
     }
     probe <- system.file("testdata", "landis-output-no-geotransform.tif", package = "landisutils")
     if (!nzchar(probe) || !file.exists(probe)) {
+      # nocov start
       warning(
         "landisutils' row-order probe is missing from the installed package; ",
         "assuming terra reverses ungeoreferenced rasters, which is how every ",
@@ -55,6 +56,7 @@
       )
       cached <<- TRUE
       return(cached)
+      # nocov end
     }
     v <- as.vector(terra::values(suppressWarnings(terra::rast(probe))))
     ## Written 3, 4, ... 17 from the first row down.

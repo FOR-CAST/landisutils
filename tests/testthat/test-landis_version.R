@@ -24,6 +24,8 @@ test_that(".parse_landis_version() returns NULL rather than guessing", {
   expect_null(.parse_landis_version(character(0)))
   expect_null(.parse_landis_version(""))
   expect_null(.parse_landis_version("bash: dotnet: command not found"))
+  ## Nor must a major too large to be an integer.
+  expect_null(.parse_landis_version("LANDIS-II 99999999999.0"))
   ## A banner with no parseable number must not yield a bogus major.
   expect_null(.parse_landis_version("LANDIS-II vNext"))
 })
@@ -99,6 +101,49 @@ test_that("the docker image and console defaults derive from the same switch", {
   v <- .landis_version_default
   expect_match(getOption("landisutils.docker.image"), sprintf("landis-ii-v%d-", v), fixed = FALSE)
   expect_match(getOption("landisutils.docker.console"), sprintf("Core-Model-v%d-", v))
+})
+
+## ---- landis_version() against the fake `docker` and `dotnet` (helper-fake-docker.R) ----------
+
+test_that("landis_version() reads the banner from an image, a running container, or a console", {
+  bin <- local_fake_bin()
+  console <- withr::local_tempfile(fileext = ".dll")
+  file.create(console)
+
+  expect_identical(landis_version(image = "fake/landis:probe"), numeric_version("8.0"))
+  expect_identical(landis_version(container = "landis-pool-probe-01"), numeric_version("8.0"))
+  expect_identical(landis_version(console = console), numeric_version("8.0"))
+
+  ## Inside a container the console path is the image's LANDIS_CONSOLE, left to its shell.
+  cmd <- "dotnet \"$LANDIS_CONSOLE\" 2>&1"
+  expect_identical(
+    fake_calls(bin),
+    c(
+      paste("run --rm --entrypoint /bin/sh fake/landis:probe -c", cmd),
+      paste("exec landis-pool-probe-01 /bin/sh -c", cmd)
+    )
+  )
+  expect_identical(fake_calls(bin, "dotnet"), console)
+})
+
+test_that("landis_version() is NA without a banner, without dotnet, or without docker", {
+  local_fake_bin(FAKE_LANDIS_VERSION = "none")
+  console <- withr::local_tempfile(fileext = ".dll")
+  file.create(console)
+
+  expect_identical(landis_version(image = "fake/landis:silent"), NA)
+  expect_identical(landis_version(container = "landis-pool-silent-01"), NA)
+  expect_identical(landis_version(console = console), NA)
+
+  withr::local_envvar(PATH = withr::local_tempdir())
+  expect_identical(landis_version(console = console), NA)
+  expect_identical(landis_version(image = "fake/landis:no-docker"), NA)
+  expect_identical(landis_version(container = "landis-pool-no-docker-01"), NA)
+})
+
+test_that("landis_assert_version() returns the version an image reports", {
+  local_fake_bin(FAKE_LANDIS_VERSION = "8.1")
+  expect_identical(landis_assert_version(image = "fake/landis:assert-8.1"), "8.1")
 })
 
 test_that("landis_assert_version() detects v8 in the real image", {

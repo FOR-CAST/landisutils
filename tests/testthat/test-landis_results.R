@@ -127,8 +127,42 @@ testthat::test_that("georef_landis_raster() copies extent and CRS from the templ
   testthat::expect_equal(terra::values(out)[, 1], seq_len(terra::ncell(r)))
 })
 
+testthat::test_that("georef_landis_raster() reads a template given as a path", {
+  template <- terra::rast(
+    nrows = 4,
+    ncols = 3,
+    xmin = 1000,
+    xmax = 1300,
+    ymin = 2000,
+    ymax = 2400,
+    crs = "EPSG:3005",
+    vals = 0L
+  )
+  template_file <- withr::local_tempfile(fileext = ".tif")
+  terra::writeRaster(template, template_file)
+  r <- terra::rast(nrows = 4, ncols = 3, vals = 1:12)
+
+  out <- landisutils::georef_landis_raster(r, template_file)
+  testthat::expect_equal(as.vector(terra::ext(out)), as.vector(terra::ext(template)))
+  testthat::expect_equal(terra::crs(out), terra::crs(template))
+  testthat::expect_equal(as.vector(terra::values(out)), 1:12)
+})
+
 testthat::test_that("georef_landis_raster() errors on a dimension mismatch", {
   template <- terra::rast(nrows = 4, ncols = 5, crs = "EPSG:3005")
   r <- terra::rast(nrows = 3, ncols = 5)
   testthat::expect_snapshot(landisutils::georef_landis_raster(r, template), error = TRUE)
+})
+
+testthat::test_that("read_landis_raster() refuses a file whose pixel height GDAL cannot report", {
+  ## GDAL prints "nan" for the pixel size of a degenerate geotransform. The row order is then
+  ## unknown, and a guess would mirror the map half the time.
+  testthat::local_mocked_bindings(
+    describe = function(...) c("Origin = (0,0)", "Pixel Size = (1.000000000000000,nan)"),
+    .package = "terra"
+  )
+  testthat::expect_error(
+    landisutils::read_landis_raster(fixture_south_up()),
+    "cannot determine the row order of .*unparseable pixel size \\(Pixel Size = \\(1\\.0+,nan\\)\\)"
+  )
 })
