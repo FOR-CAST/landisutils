@@ -12,12 +12,12 @@
 #' # cohort_statistics <- OutputCohortStats$new(
 #' #   path = tempdir(),
 #' #   Timestep = 10,
-#' #   SpeciesAgeStats = list(species = c("querrub", "pinustro"), stats = c("MAX")),
+#' #   SpeciesAgeStats = list(species = c("querrubr", "pinustro"), stats = c("MAX")),
 #' #   SiteAgeStats = list(stats = c("MAX", "MED", "SD", "RICH", "EVEN")),
 #' #   SiteSpeciesStats = list(stats = c("RICH"))
 #' # )
 #' #
-#' # cohort_satistics$write()
+#' # cohort_statistics$write()
 #' #
 OutputCohortStats <- R6Class(
   "OutputCohortStats",
@@ -26,7 +26,9 @@ OutputCohortStats <- R6Class(
     #' @param path Character. Directory path.
     #' @param Timestep Integer.
     #' @param SpeciesAgeStats Named list specifying the `species` and `stats`
-    #'        (e.g., `list(species = c("querrub", "pinustro"), stats = c("MAX", "MIN"))`)
+    #'        (e.g., `list(species = c("querrubr", "pinustro"), stats = c("MAX", "MIN"))`)
+    #'        Without `species` (the default) the block is left out of the written file,
+    #'        because the extension requires at least one species for each statistic.
     #' @param SpeciesAgeMapNames Character. File pattern for writing outputs to disk.
     #' @param SiteAgeStats Named list specifying the `stats`
     #'        (e.g., `list(stats = c("MAX", "RICH"))`)
@@ -58,7 +60,9 @@ OutputCohortStats <- R6Class(
       if (is.null(SpeciesAgeStats$stats)) {
         SpeciesAgeStats$stats <- private$.species_stats
       }
-      self$SpeciesAgeStats <- modifyList(self$SpeciesAgeStats, SpeciesAgeStats)
+      ## not modifyList(), which deletes an element whose new value is NULL, as `species` is by
+      ## default, and the setter then refuses the list for lacking it
+      self$SpeciesAgeStats <- list(species = SpeciesAgeStats$species, stats = SpeciesAgeStats$stats)
       self$SpeciesAgeMapNames <- SpeciesAgeMapNames %||%
         "outputs/cohort-stats/{species}-{statistic}-{timestep}.tif"
 
@@ -79,17 +83,25 @@ OutputCohortStats <- R6Class(
 
     #' @description Write extension inputs to disk
     write = function() {
-      writeLines(
+      ## The extension's parser refuses a statistic line that names no species, and every block
+      ## is optional, so a SpeciesAgeStats block with no species is left out.
+      species_block <- if (length(self$SpeciesAgeStats$species) > 0L) {
         c(
-          insertLandisData(private$.LandisData),
-          insertValue("Timestep", self$Timestep),
-
           glue::glue("SpeciesAgeStats"),
           insertFile("MapNames", self$SpeciesAgeMapNames),
           lapply(self$SpeciesAgeStats$stats, function(x) {
             glue::glue("{x}    {paste(self$SpeciesAgeStats$species, collapse = '  ')}")
           }) |>
-            unlist(),
+            unlist()
+        )
+      }
+
+      writeLines(
+        c(
+          insertLandisData(private$.LandisData),
+          insertValue("Timestep", self$Timestep),
+
+          species_block,
 
           glue::glue("SiteAgeStats"),
           insertFile("MapNames", self$SiteAgeMapNames),

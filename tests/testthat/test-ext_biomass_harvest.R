@@ -220,3 +220,276 @@ testthat::test_that("site-selection flags are refused where the parser would rej
     )
   })
 })
+
+testthat::test_that("a FireHazard ranking writes its fuel-type table under the ranking line", {
+  fh <- data.frame(FuelType = c(1L, 2L), FuelTypeRank = c(10L, 50L))
+  rx <- harvestPrescription(
+    name = "Hazard",
+    StandRanking = "FireHazard",
+    FireHazardTable = fh,
+    SiteSelection = "Complete",
+    CohortsRemoved = "ClearCut"
+  )
+  lines <- as.character(insertPrescription(rx))
+
+  i <- match("StandRanking    FireHazard", lines)
+  testthat::expect_false(is.na(i))
+  testthat::expect_identical(
+    lines[i + 2:5],
+    c(
+      ">> Fuel Type Index    Fuel Type Rank",
+      ">> ---------------    --------------",
+      "1    10",
+      "2    50"
+    )
+  )
+
+  ## the table is required, with both columns
+  testthat::expect_error(
+    harvestPrescription(
+      name = "Hazard",
+      StandRanking = "FireHazard",
+      SiteSelection = "Complete",
+      CohortsRemoved = "ClearCut"
+    ),
+    "is.null(FireHazardTable)",
+    fixed = TRUE
+  )
+  testthat::expect_error(
+    harvestPrescription(
+      name = "Hazard",
+      StandRanking = "FireHazard",
+      FireHazardTable = fh["FuelType"],
+      SiteSelection = "Complete",
+      CohortsRemoved = "ClearCut"
+    ),
+    "FuelTypeRank",
+    fixed = TRUE
+  )
+})
+
+testthat::test_that("stand-spread site selection writes its target sizes in order", {
+  rx <- harvestPrescription(
+    name = "Spread",
+    StandRanking = "Random",
+    SiteSelection = "PartialStandSpread",
+    MinTargetSize = 1,
+    MaxTargetSize = 40,
+    CohortsRemoved = "ClearCut"
+  )
+  testthat::expect_identical(
+    as.character(insertSiteSelection(rx)),
+    c("SiteSelection    PartialStandSpread    1    40", "")
+  )
+
+  testthat::expect_error(
+    harvestPrescription(
+      name = "Spread",
+      StandRanking = "Random",
+      SiteSelection = "CompleteStandSpread",
+      MinTargetSize = 40,
+      MaxTargetSize = 1,
+      CohortsRemoved = "ClearCut"
+    ),
+    "MaxTargetSize >= MinTargetSize",
+    fixed = TRUE
+  )
+  testthat::expect_error(
+    harvestPrescription(
+      name = "Spread",
+      StandRanking = "Random",
+      SiteSelection = "CompleteStandSpread",
+      CohortsRemoved = "ClearCut"
+    ),
+    "is.null(MinTargetSize)",
+    fixed = TRUE
+  )
+})
+
+testthat::test_that("patch cutting without AllowOverlap writes no trailing flag", {
+  rx <- harvestPrescription(
+    name = "Patch",
+    StandRanking = "MaxCohortAge",
+    SiteSelection = "PatchCutting",
+    PatchPercentage = 10,
+    PatchSize = 2,
+    CohortsRemoved = "ClearCut"
+  )
+  testthat::expect_identical(
+    as.character(insertSiteSelection(rx)),
+    c("SiteSelection    PatchCutting    10%    2", "")
+  )
+})
+
+testthat::test_that("a single-repeat entry writes its own cohort removal and planting", {
+  sl <- data.frame(Species = c("abiebals", "pinubank"), Cohorts = c("All", "1-40"))
+  rx <- harvestPrescription(
+    name = "Shelterwood",
+    StandRanking = "MaxCohortAge",
+    TimeSinceLastWind = 15L,
+    SiteSelection = "Complete",
+    PreventEstablishment = TRUE,
+    CohortsRemoved = "SpeciesList",
+    SpeciesList = sl,
+    Plant = c("pinubank", "piceglau"),
+    SingleRepeat = 10,
+    SingleRepeatCohortsRemoved = "SpeciesList",
+    SingleRepeatSpeciesList = sl[1, ],
+    SingleRepeatPlant = "abiebals"
+  )
+  lines <- as.character(insertPrescription(rx))
+
+  testthat::expect_true("TimeSinceLastWind    15" %in% lines)
+  testthat::expect_true("PreventEstablishment" %in% lines)
+  testthat::expect_true("Plant    pinubank piceglau" %in% lines)
+  i <- match("SingleRepeat    10", lines)
+  testthat::expect_false(is.na(i))
+  testthat::expect_identical(
+    lines[i + 1:7],
+    c(
+      "",
+      "CohortsRemoved    SpeciesList",
+      ">> Species    Cohorts",
+      ">> -------    ---------",
+      "abiebals    All",
+      "",
+      "Plant    abiebals"
+    )
+  )
+  ## PreventEstablishment comes before CohortsRemoved, the order the parser reads them in
+  testthat::expect_lt(
+    match("PreventEstablishment", lines),
+    match("CohortsRemoved    SpeciesList", lines)
+  )
+  testthat::expect_false(any(grepl("^MultipleRepeat", lines)))
+})
+
+testthat::test_that("repeat and species-list arguments are validated", {
+  args <- list(
+    name = "R",
+    StandRanking = "MaxCohortAge",
+    SiteSelection = "Complete",
+    CohortsRemoved = "ClearCut"
+  )
+
+  ## a repeat entry needs its own CohortsRemoved
+  testthat::expect_error(
+    do.call(harvestPrescription, c(args, SingleRepeat = 10)),
+    "is.null(SingleRepeatCohortsRemoved)",
+    fixed = TRUE
+  )
+  ## ... and a species list when that is SpeciesList
+  testthat::expect_error(
+    do.call(
+      harvestPrescription,
+      c(args, SingleRepeat = 10, SingleRepeatCohortsRemoved = "SpeciesList")
+    ),
+    "is.null(SingleRepeatSpeciesList)",
+    fixed = TRUE
+  )
+  ## single and multiple repeats are exclusive
+  testthat::expect_error(
+    do.call(
+      harvestPrescription,
+      c(args, SingleRepeat = 10, SingleRepeatCohortsRemoved = "ClearCut", MultipleRepeat = 20)
+    ),
+    "is.null(SingleRepeat) || is.null(MultipleRepeat)",
+    fixed = TRUE
+  )
+  ## SpeciesList removal needs the species list
+  args$CohortsRemoved <- "SpeciesList"
+  testthat::expect_error(do.call(harvestPrescription, args), "is.null(SpeciesList)", fixed = TRUE)
+})
+
+testthat::test_that("RepeatExactCells = FALSE is refused outside patch cutting", {
+  testthat::expect_error(
+    harvestPrescription(
+      name = "CC",
+      StandRanking = "MaxCohortAge",
+      SiteSelection = "Complete",
+      CohortsRemoved = "ClearCut",
+      MultipleRepeat = 20L,
+      RepeatExactCells = FALSE
+    ),
+    "`RepeatExactCells = FALSE` applies only to `SiteSelection = \"PatchCutting\"`",
+    fixed = TRUE
+  )
+})
+
+testthat::test_that("a forest-type table is written with its header and required columns", {
+  ft <- data.frame(
+    InclusionRule = c("Required", "Forbidden"),
+    AgeRange = c("40-200", "1-40"),
+    PercentCells = c("highest", "50"),
+    Species = c("abiebals piceglau", "pinubank")
+  )
+  testthat::expect_identical(
+    as.character(insertForestTypeTable(ft)),
+    c(
+      "ForestTypeTable",
+      ">> InclusionRule    ageRange    percentCells    species",
+      ">> -------------    --------    ------------    -------",
+      "Required    40-200    highest    abiebals piceglau",
+      "Forbidden    1-40    50    pinubank",
+      ""
+    )
+  )
+  testthat::expect_identical(insertForestTypeTable(NULL), character(0))
+  testthat::expect_error(insertForestTypeTable(ft[, -4]), "all(c(\"InclusionRule\"", fixed = TRUE)
+})
+
+testthat::test_that("harvest implementations write only the time columns supplied", {
+  base <- data.frame(MgmtArea = 1L, Prescription = "CC", HarvestArea = "10%")
+
+  testthat::expect_identical(
+    as.character(insertHarvestImplementations(base)),
+    c(
+      "HarvestImplementations",
+      ">> Mgmt Area    Prescription    Harvest Area",
+      ">> ---------    ------------    ------------",
+      "1    CC    10%",
+      ""
+    )
+  )
+
+  begin <- as.character(insertHarvestImplementations(cbind(base, BeginTime = 5L)))
+  testthat::expect_identical(
+    begin[2:4],
+    c(
+      ">> Mgmt Area    Prescription    Harvest Area    Begin Time",
+      ">> ---------    ------------    ------------    ----------",
+      "1    CC    10%    5"
+    )
+  )
+
+  testthat::expect_error(insertHarvestImplementations(base[, -3]), "colnames(df)", fixed = TRUE)
+})
+
+testthat::test_that("Prescriptions take one prescription, a list, or NULL, and nothing else", {
+  tmp_pth <- withr::local_tempdir("test_BiomassHarvest_rx_")
+  rx1 <- harvestPrescription(
+    name = "A",
+    StandRanking = "MaxCohortAge",
+    SiteSelection = "Complete",
+    CohortsRemoved = "ClearCut"
+  )
+  rx2 <- harvestPrescription(
+    name = "B",
+    StandRanking = "Random",
+    SiteSelection = "Complete",
+    CohortsRemoved = "PlantOnly",
+    Plant = "pinubank"
+  )
+
+  ext <- BiomassHarvest$new(path = tmp_pth, Timestep = 1L, Prescriptions = rx1)
+  testthat::expect_length(ext$Prescriptions, 1L)
+  testthat::expect_identical(ext$Prescriptions[[1L]]$name, "A")
+
+  ext$add_prescription(rx2)
+  testthat::expect_identical(vapply(ext$Prescriptions, `[[`, "", "name"), c("A", "B"))
+  testthat::expect_error(ext$add_prescription(list(name = "C")), "HarvestPrescription")
+
+  ext$Prescriptions <- NULL
+  testthat::expect_identical(ext$Prescriptions, list())
+  testthat::expect_error(ext$Prescriptions <- list(rx1, "B"), "HarvestPrescription")
+})

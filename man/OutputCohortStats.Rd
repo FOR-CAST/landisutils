@@ -10,12 +10,12 @@ Cohort Statistics Extension
 # cohort_statistics <- OutputCohortStats$new(
 #   path = tempdir(),
 #   Timestep = 10,
-#   SpeciesAgeStats = list(species = c("querrub", "pinustro"), stats = c("MAX")),
+#   SpeciesAgeStats = list(species = c("querrubr", "pinustro"), stats = c("MAX")),
 #   SiteAgeStats = list(stats = c("MAX", "MED", "SD", "RICH", "EVEN")),
 #   SiteSpeciesStats = list(stats = c("RICH"))
 # )
 #
-# cohort_satistics$write()
+# cohort_statistics$write()
 #
 }
 \references{
@@ -81,7 +81,9 @@ LANDIS-II Cohort Statistics v4 Extension User Guide
       \item{\code{Timestep}}{Integer.}
       \item{\code{SpeciesAgeMapNames}}{Character. File pattern for writing outputs to disk.}
       \item{\code{SpeciesAgeStats}}{Named list specifying the \code{species} and \code{stats}
-(e.g., \code{list(species = c("querrub", "pinustro"), stats = c("MAX", "MIN"))})}
+(e.g., \code{list(species = c("querrubr", "pinustro"), stats = c("MAX", "MIN"))})
+Without \code{species} (the default) the block is left out of the written file,
+because the extension requires at least one species for each statistic.}
       \item{\code{SiteAgeMapNames}}{Character. File pattern for writing outputs to disk.}
       \item{\code{SiteAgeStats}}{Named list specifying the \code{stats}
 (e.g., \code{list(stats = c("MAX", "RICH"))})}

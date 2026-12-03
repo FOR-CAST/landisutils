@@ -164,3 +164,157 @@ testthat::test_that("ClimateBDA rejects empty Agents list at write time", {
 
   withr::deferred_run()
 })
+
+## A minimal valid agent; `...` overrides or adds arguments.
+.bda_agent <- function(name = "beetle", ...) {
+  sp <- data.frame(
+    Species = "piceglau",
+    MinorHostAge = 0,
+    MinorHostSRDProb = 0.25,
+    SecondHostAge = 20,
+    SecondHostSRDProb = 0.5,
+    MajorHostAge = 40,
+    MajorHostSRDProb = 1.0,
+    Class3Age = 0,
+    Class3VulnProb = 0,
+    Class2Age = 20,
+    Class2VulnProb = 0.15,
+    Class1Age = 50,
+    Class1VulnProb = 0.42,
+    CFSConifer = "yes"
+  )
+  args <- list(
+    name = name,
+    BDPCalibrator = 1,
+    SRDMode = "max",
+    OutbreakPattern = "CyclicUniform",
+    MaxInterval = 40,
+    MinInterval = 20,
+    TimeSinceLastEpidemic = 5L,
+    TemporalType = "pulse",
+    MinROS = 0L,
+    MaxROS = 3L,
+    Dispersal = "no",
+    EpidemicThresh = 0.5,
+    InitialEpicenterNum = 1L,
+    OutbreakEpicenterCoeff = 0.01,
+    OutbreakEpicenterThresh = 0,
+    SeedEpicenter = "no",
+    DispersalTemplate = "4N",
+    NeighborFlag = "no",
+    IntensityClass2_BDP = 0.25,
+    IntensityClass3_BDP = 0.5,
+    BDASpeciesParameters = sp
+  )
+  extra <- list(...)
+  args[names(extra)] <- extra
+  do.call(bdaAgent, args)
+}
+
+testthat::test_that("a CyclicUniform agent writes its interval, window and modifier tables", {
+  tmp_pth <- withr::local_tempdir("test_ClimateBDA_uniform_")
+
+  agent <- .bda_agent(
+    StartYear = 5,
+    EndYear = 50,
+    Dispersal = "yes",
+    DispersalRate = 25000,
+    EcoregionModifiers = data.frame(Ecoregion = c("eco1", "eco2"), CapacityModifier = c(-0.5, 0.5)),
+    DisturbanceModifiers = data.frame(SRDModifier = 0.3, Duration = 20L, Type = "Fire")
+  )
+  ext_bda <- ClimateBDA$new(path = tmp_pth, Timestep = 1L, Agents = agent)
+  testthat::expect_length(ext_bda$Agents, 1L)
+  ext_bda$add_agent(.bda_agent("sawfly"))
+  ext_bda$write()
+
+  testthat::expect_identical(
+    ext_bda$files,
+    c("climate-bda.txt", "bda/beetle.txt", "bda/sawfly.txt")
+  )
+  main <- readLines(file.path(tmp_pth, ext_bda$files[1]))
+  i <- grep("^BDAInputFiles", main)
+  testthat::expect_identical(main[i + 0:1], c("BDAInputFiles    bda/beetle.txt", "bda/sawfly.txt"))
+
+  lines <- readLines(file.path(tmp_pth, "bda", "beetle.txt"))
+  testthat::expect_true(all(
+    c(
+      "StartYear    5",
+      "EndYear    50",
+      "OutbreakPattern    CyclicUniform",
+      "MaxInterval    40",
+      "MinInterval    20",
+      "Dispersal    yes",
+      "DispersalRate    25000"
+    ) %in%
+      lines
+  ))
+  testthat::expect_false(any(grepl("^(Mean|StDev)\\s", lines)))
+  i <- match("EcoregionModifiers", lines)
+  testthat::expect_identical(
+    lines[i + 1:4],
+    c(
+      ">> Ecoregion    Capacity Modifier",
+      ">> ---------    -----------------",
+      "eco1    -0.5",
+      "eco2     0.5"
+    )
+  )
+  i <- match("DisturbanceModifiers", lines)
+  testthat::expect_identical(
+    lines[i + 1:3],
+    c(
+      ">> SRD Modifier    Duration    Type",
+      ">> ------------    --------    ----",
+      "0.3    20    Fire"
+    )
+  )
+  ## no ignored species given, no block written
+  testthat::expect_false("IgnoredSpecies" %in% lines)
+
+  ## the second agent has neither window nor modifier tables
+  sawfly <- readLines(file.path(tmp_pth, "bda", "sawfly.txt"))
+  testthat::expect_false(any(grepl(
+    "^(StartYear|EndYear|EcoregionModifiers|DisturbanceModifiers)",
+    sawfly
+  )))
+})
+
+testthat::test_that("bdaAgent refuses inconsistent pattern, dispersal and modifier arguments", {
+  testthat::expect_error(
+    .bda_agent(MaxInterval = 10, MinInterval = 20),
+    "MaxInterval >= MinInterval",
+    fixed = TRUE
+  )
+  testthat::expect_error(.bda_agent(Dispersal = "yes"), "is.null(DispersalRate)", fixed = TRUE)
+  testthat::expect_error(
+    .bda_agent(EcoregionModifiers = data.frame(Ecoregion = "eco1")),
+    "CapacityModifier",
+    fixed = TRUE
+  )
+  testthat::expect_error(
+    .bda_agent(DisturbanceModifiers = data.frame(SRDModifier = 0.3, Duration = 20L)),
+    "Type",
+    fixed = TRUE
+  )
+})
+
+testthat::test_that("ClimateBDA Agents take one agent, a list, or NULL, and nothing else", {
+  tmp_pth <- withr::local_tempdir("test_ClimateBDA_agents_")
+  ext_bda <- ClimateBDA$new(path = tmp_pth, Timestep = 1L, Agents = list(.bda_agent()))
+
+  ext_bda$Agents <- NULL
+  testthat::expect_identical(ext_bda$Agents, list())
+  testthat::expect_error(ext_bda$add_agent(list(name = "x")), "BDAAgent")
+  testthat::expect_error(ext_bda$Agents <- list("x"), "BDAAgent")
+})
+
+testthat::test_that("module blocks with no content write nothing", {
+  testthat::expect_identical(insertEcoregionModifiers(NULL), character(0))
+  testthat::expect_identical(insertDisturbanceModifiers(NULL), character(0))
+  testthat::expect_identical(insertIgnoredSpecies(character(0)), character(0))
+  testthat::expect_error(
+    insertEcoregionModifiers(list(Ecoregion = 1)),
+    "is.data.frame(df)",
+    fixed = TRUE
+  )
+})

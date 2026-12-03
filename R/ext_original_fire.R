@@ -23,7 +23,8 @@ OriginalFire <- R6Class(
     #' @param FireRegionParametersTable `data.frame`.
     #' @param InitialFireRegionsMap `SpatRaster`.
     #' @param DynamicFireRegionTable `data.frame`.
-    #' @param FuelCurveTable `data.frame`.
+    #' @param FuelCurveTable `data.frame`. Required before `write()`;
+    #'   see [defaultFuelCurveTable()].
     #' @param WindCurveTable `data.frame`.
     #' @param FireDamageTable `data.frame`.
     #' @param MapNames Character. File pattern for writing outputs to disk.
@@ -327,7 +328,11 @@ defaultFuelCurveTable <- function(frp) {
 
 #' Specify Original Fire `FuelCurveTable`
 #'
-#' @param df data.frame
+#' The table is required: Original Fire sets the severity of a fire from the
+#' time since the last fire in each fire region. Unlike `WindCurveTable`, it
+#' cannot be left empty.
+#'
+#' @param df data.frame, e.g. from [defaultFuelCurveTable()].
 #'
 #' @template return_insert
 #'
@@ -335,6 +340,13 @@ defaultFuelCurveTable <- function(frp) {
 #'
 #' @export
 insertFuelCurveTable <- function(df) {
+  if (is.null(df)) {
+    stop(
+      "`FuelCurveTable` is required: Original Fire sets fire severity from it ",
+      "(see defaultFuelCurveTable()).",
+      call. = FALSE
+    )
+  }
   c(
     glue::glue("FuelCurveTable"),
     glue::glue(">> Fireregion    S1  S2  S3  S4  S5"),

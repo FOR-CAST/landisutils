@@ -221,3 +221,103 @@ testthat::test_that("BiomassBrowse DynamicPopulation block emits required keys",
 
   withr::deferred_run()
 })
+
+## A writable Biomass Browse extension with its input files stubbed in `dir`; `...` adds
+## or overrides constructor arguments. The v8 warning is expected and suppressed.
+.browse_ext <- function(dir, ...) {
+  zone_map <- file.path(dir, "zones.tif")
+  pop_file <- file.path(dir, "population.txt")
+  for (f in c(zone_map, pop_file)) {
+    writeLines("", f)
+  }
+  args <- list(
+    path = dir,
+    Timestep = 1L,
+    SpeciesTable = data.frame(
+      Species = "abiebals",
+      Preference = 0.5,
+      GrowthReductionThreshold = 0.5,
+      GrowthReductionMaximum = 0.4,
+      MortalityThreshold = 0.5,
+      MortalityMaximum = 0.1
+    ),
+    ZoneMap = zone_map,
+    DefinedPopulationFile = pop_file,
+    ConsumptionRate = 1000L,
+    MinBrowsePropinReach = 0.5,
+    BrowseBiomassThreshold = 0.05,
+    EscapeBrowsePropLong = 0.57
+  )
+  extra <- list(...)
+  args[names(extra)] <- extra
+  suppressWarnings(do.call(BiomassBrowse$new, args))
+}
+
+testthat::test_that("BiomassBrowse writes every option it is given, normalised", {
+  tmp_pth <- withr::local_tempdir("test_BiomassBrowse_options_")
+  ext <- .browse_ext(
+    tmp_pth,
+    BrowseBiomassThresholdMin = 0.02,
+    BrowseBiomassThresholdMax = 0.4,
+    CalibrateMode = "on",
+    GrowthReduction = "Off",
+    Mortality = "ON",
+    CountNonForageinSitePref = TRUE,
+    UseInitBiomassAsForage = FALSE,
+    ForageInReachMethod = "LinearEachCohort",
+    ForageQuantity = 300.0
+  )
+  ## on/off take any case; logicals become the TRUE/FALSE tokens the parser reads
+  testthat::expect_identical(ext$CalibrateMode, "ON")
+  testthat::expect_identical(ext$GrowthReduction, "OFF")
+  testthat::expect_identical(ext$CountNonForageinSitePref, "TRUE")
+  testthat::expect_identical(ext$UseInitBiomassAsForage, "FALSE")
+  testthat::expect_identical(ext$ForageQuantity, 300L)
+  ext$write()
+
+  lines <- readLines(file.path(tmp_pth, ext$files[1]))
+  expected <- c(
+    "BrowseBiomassThresholdMin    0.02",
+    "BrowseBiomassThresholdMax    0.4",
+    "CalibrateMode    ON",
+    "GrowthReduction    OFF",
+    "Mortality    ON",
+    "CountNonForageinSitePref    TRUE",
+    "UseInitBiomassAsForage    FALSE",
+    "ForageInReachMethod    LinearEachCohort",
+    "ForageQuantity    300"
+  )
+  testthat::expect_true(all(expected %in% lines))
+  ## Min and Max follow the threshold; the options follow their ">> Options" heading
+  at <- match(expected, lines)
+  testthat::expect_gt(at[[1L]], grep("^BrowseBiomassThreshold\\s", lines))
+  testthat::expect_gt(at[[3L]], match(">> Options", lines))
+  ## no SitePreference given: the HSI block carries ForageQuantity alone
+  testthat::expect_false(any(grepl("^SitePreference", lines)))
+})
+
+testthat::test_that("BiomassBrowse unsets optional fields given NULL and refuses bad values", {
+  tmp_pth <- withr::local_tempdir("test_BiomassBrowse_values_")
+  ext <- .browse_ext(
+    tmp_pth,
+    CountNonForageinSitePref = FALSE,
+    UseInitBiomassAsForage = TRUE,
+    ForageQuantity = 10
+  )
+  testthat::expect_identical(ext$CountNonForageinSitePref, "FALSE")
+  testthat::expect_identical(ext$UseInitBiomassAsForage, "TRUE")
+
+  ext$CountNonForageinSitePref <- NULL
+  testthat::expect_null(ext$CountNonForageinSitePref)
+  ext$UseInitBiomassAsForage <- NULL
+  testthat::expect_null(ext$UseInitBiomassAsForage)
+
+  testthat::expect_error(ext$CalibrateMode <- "maybe", "%in% c(\"ON\", \"OFF\")", fixed = TRUE)
+  testthat::expect_error(ext$GrowthReduction <- "yes", "%in% c(\"ON\", \"OFF\")", fixed = TRUE)
+  testthat::expect_error(ext$Mortality <- "no", "%in% c(\"ON\", \"OFF\")", fixed = TRUE)
+  testthat::expect_error(ext$BrowseBiomassThresholdMin <- 2, "value <= 1", fixed = TRUE)
+  testthat::expect_error(ext$BrowseBiomassThresholdMax <- -0.1, "value >= 0", fixed = TRUE)
+  testthat::expect_error(ext$ForageQuantity <- -1, "value >= 0", fixed = TRUE)
+  ## a refused value leaves the field as it was
+  testthat::expect_identical(ext$ForageQuantity, 10L)
+})

@@ -74,3 +74,17 @@ testthat::test_that("Output Biomass Reclass inputs are properly created", {
 
   withr::deferred_run()
 })
+
+testthat::test_that("OutputBiomassReclass ReclassMaps can be unset", {
+  tmp_pth <- withr::local_tempdir("test_OutputBiomassReclass_null_")
+
+  ext <- OutputBiomassReclass$new(
+    path = tmp_pth,
+    Timestep = 15L,
+    ReclassMaps = list(reclass1 = list(Oaks = c("querelli", "querrubr")))
+  )
+  testthat::expect_named(ext$ReclassMaps, "reclass1")
+
+  ext$ReclassMaps <- NULL
+  testthat::expect_null(ext$ReclassMaps)
+})

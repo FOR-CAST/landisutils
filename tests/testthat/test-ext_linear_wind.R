@@ -140,3 +140,14 @@ testthat::test_that("Linear Wind rejects WindSeverities not in decreasing order"
 
   withr::deferred_run()
 })
+
+testthat::test_that("an empty ecoregion-modifier table writes the header alone", {
+  out <- as.character(insertLinearWindEcoregionModifiers(NULL))
+
+  testthat::expect_identical(
+    out,
+    c("EcoregionModifiers", ">> Ecoregion    Modifier", ">> ---------    --------", "")
+  )
+  empty <- data.frame(Ecoregion = character(0), Modifier = numeric(0))
+  testthat::expect_identical(as.character(insertLinearWindEcoregionModifiers(empty)), out)
+})

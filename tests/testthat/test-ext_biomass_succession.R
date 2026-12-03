@@ -169,3 +169,110 @@ test_that("prepMinRelativeBiomass rejects an unexpected schema", {
     prepMinRelativeBiomass(data.frame(ecoregion = 1L, shade1 = 0.15))
   )
 })
+
+test_that("prepEcoregionParameters gives each ecoregion its mean annual total AET", {
+  ## monthly AET by ecoregion: annual totals are 30 and 70 for "101", 3 and 8.5 for "102"
+  df <- data.frame(
+    Year = rep(2001:2002, each = 2L),
+    Month = rep(1:2, 2L),
+    `101` = c(10, 20, 30, 40),
+    `102` = c(1, 2, 3, 5.5),
+    check.names = FALSE
+  )
+  out <- prepEcoregionParameters(df)
+
+  testthat::expect_named(out, c("Ecoregions", "AET"))
+  testthat::expect_equal(out$Ecoregions, c("101", "102"))
+  ## means 50 and 5.75, rounded to whole millimetres
+  testthat::expect_equal(out$AET, c(50, 6))
+})
+
+test_that("prepSpeciesEcoregionDataFile renames, orders and completes the table", {
+  tmp_pth <- withr::local_tempdir("test_BiomassSuccession_sppeco_")
+  df <- data.frame(
+    speciesCode = c("abiebals", "piceglau", "pinubank"),
+    maxB = c(25000, 30000, 20000),
+    ecoregionGroup = factor(c("eco_b", "eco_a", "eco_a")),
+    year = c(0, 0, 0),
+    establishprob = c(0.5, 0.2, NA),
+    maxANPP = c(800, 900, 700)
+  )
+
+  f <- prepSpeciesEcoregionDataFile(df, tmp_pth)
+
+  testthat::expect_equal(f, file.path(tmp_pth, "species-ecoregion.csv"))
+  out <- utils::read.csv(f)
+  testthat::expect_named(
+    out,
+    c(
+      "Year",
+      "EcoregionName",
+      "SpeciesCode",
+      "ProbEstablish",
+      "ProbMortality",
+      "ANPPmax",
+      "BiomassMax"
+    )
+  )
+  ## the row with a missing value is dropped, not written as NA
+  testthat::expect_equal(out$SpeciesCode, c("abiebals", "piceglau"))
+  ## factor ecoregions are written by label, not by integer code
+  testthat::expect_equal(out$EcoregionName, c("eco_b", "eco_a"))
+  testthat::expect_equal(out$ProbMortality, c(0, 0))
+  testthat::expect_equal(out$BiomassMax, c(25000, 30000))
+  testthat::expect_type(out$Year, "integer")
+})
+
+test_that("prepFireReductionParameters supplies defaults and bounds the reductions", {
+  def <- prepFireReductionParameters()
+  testthat::expect_s3_class(def, "data.frame")
+  testthat::expect_false(inherits(def, "data.table"))
+  testthat::expect_identical(def$FireSeverity, 1:5)
+  testthat::expect_equal(def$LitterReduction, c(0, 0.25, 0.5, 0.75, 1))
+  testthat::expect_equal(def$WoodReduction, rep(0, 5L))
+
+  own <- prepFireReductionParameters(data.frame(
+    FireSeverity = c(1, 2),
+    WoodReduction = c(0.1, 0.2),
+    LitterReduction = c(0.5, 1)
+  ))
+  testthat::expect_identical(own$FireSeverity, 1:2)
+  testthat::expect_equal(own$WoodReduction, c(0.1, 0.2))
+
+  testthat::expect_error(
+    prepFireReductionParameters(data.frame(
+      FireSeverity = 1,
+      WoodReduction = 1.5,
+      LitterReduction = 0.5
+    )),
+    "WoodReduction"
+  )
+  testthat::expect_error(
+    prepFireReductionParameters(data.frame(
+      FireSeverity = 1,
+      WoodReduction = 0,
+      LitterReduction = -0.1
+    )),
+    "LitterReduction"
+  )
+})
+
+test_that("prepHarvestReductionParameters supplies defaults and bounds the removals", {
+  def <- prepHarvestReductionParameters()
+  testthat::expect_s3_class(def, "data.frame")
+  testthat::expect_false(inherits(def, "data.table"))
+  testthat::expect_equal(def$PrescriptionName, c("MaxAgeClearcut", "PatchCutting"))
+  testthat::expect_equal(def$CohortWoodRemoval, c(0.8, 1.0))
+
+  hr <- data.frame(
+    PrescriptionName = "Thin",
+    DeadWoodReduction = 0.2,
+    DeadLitterReduction = 0.1,
+    CohortWoodRemoval = 0.4,
+    CohortLeafRemoval = 0
+  )
+  testthat::expect_equal(prepHarvestReductionParameters(hr), hr)
+
+  hr$CohortLeafRemoval <- 2
+  testthat::expect_error(prepHarvestReductionParameters(hr), "CohortLeafRemoval")
+})

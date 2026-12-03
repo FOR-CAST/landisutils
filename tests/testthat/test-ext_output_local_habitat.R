@@ -71,3 +71,23 @@ testthat::test_that("OutputLocalHabitat write() requires at least one suitabilit
 
   withr::deferred_run()
 })
+
+testthat::test_that("OutputLocalHabitat takes one suitability file, or NULL", {
+  tmp_pth <- withr::local_tempdir("test_OutputLocalHabitat_files_")
+
+  ext <- OutputLocalHabitat$new(
+    path = tmp_pth,
+    Timestep = 1L,
+    OutputTimestep = 10L,
+    MapFileNames = "output/habitat/{HabitatName}-{timestep}.tif",
+    SuitabilityFiles = suitabilityFile("AgeClass_ForestType_example.txt")
+  )
+  testthat::expect_identical(
+    ext$SuitabilityFiles,
+    list(suitabilityFile("AgeClass_ForestType_example.txt"))
+  )
+
+  ext$SuitabilityFiles <- NULL
+  testthat::expect_identical(ext$SuitabilityFiles, list())
+  testthat::expect_error(ext$SuitabilityFiles <- list(1), "SuitabilityFile")
+})

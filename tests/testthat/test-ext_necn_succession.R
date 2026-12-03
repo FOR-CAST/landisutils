@@ -138,3 +138,154 @@ testthat::test_that("NECN Succession OutputMaps require `{timestep}` placeholder
 
   withr::deferred_run()
 })
+
+## A writable NECN extension with every required input stubbed in `dir`; `...` adds or
+## overrides constructor arguments.
+.necn_ext <- function(dir, ...) {
+  touch <- function(name) {
+    f <- file.path(dir, name)
+    writeLines("", f)
+    f
+  }
+  soil <- stats::setNames(
+    lapply(.necnSoilMapKeys, function(k) touch(paste0(k, ".tif"))),
+    .necnSoilMapKeys
+  )
+  args <- list(
+    path = dir,
+    Timestep = 5L,
+    InitialCommunitiesCSV = touch("ic.csv"),
+    InitialCommunitiesMap = touch("ic.tif"),
+    ClimateConfigFile = touch("climate.txt"),
+    SoilMaps = soil,
+    InitialMineralN = 2,
+    InitialFineFuels = 0.99,
+    AtmosphericNSlope = 0.05,
+    AtmosphericNIntercept = 0.05,
+    Latitude = 44,
+    DenitrificationRate = 0.001,
+    DecayRateSurf = 0.01,
+    DecayRateSOM1 = 0.01,
+    DecayRateSOM2 = 0.2,
+    DecayRateSOM3 = 0.001,
+    SpeciesParameters = touch("spp.csv"),
+    FireReductionParameters = prepNECNFireReductionParameters()
+  )
+  extra <- list(...)
+  args[names(extra)] <- extra
+  do.call(NECNSuccession$new, args)
+}
+
+testthat::test_that("NECN Succession writes and registers its optional inputs", {
+  tmp_pth <- withr::local_tempdir("test_NECNSuccession_optional_")
+  slope <- file.path(tmp_pth, "slope.tif")
+  aspect <- file.path(tmp_pth, "aspect.tif")
+  drought <- file.path(tmp_pth, "drought.csv")
+  for (f in c(slope, aspect, drought)) {
+    writeLines("", f)
+  }
+
+  ext <- .necn_ext(
+    tmp_pth,
+    OptionalClimateMaps = list(SlopeMapName = slope, AspectMapName = aspect),
+    GrassThresholdMultiplier = 2.5,
+    OutputMaps = list(ANPPMapName = "NECN/ANPP-{timestep}.tif", ANPPMapFrequency = 10L),
+    CreateInputCommunityMaps = TRUE,
+    VariableOverrides = list(Stormflow = 0.4, WaterFactor1 = 0.8),
+    DroughtMortalityParameters = drought
+  )
+  testthat::expect_identical(
+    ext$OptionalClimateMaps,
+    list(SlopeMapName = "slope.tif", AspectMapName = "aspect.tif")
+  )
+  ext$write()
+
+  lines <- readLines(file.path(tmp_pth, ext$files[1]))
+  testthat::expect_true(all(
+    c(
+      "SlopeMapName    slope.tif",
+      "AspectMapName    aspect.tif",
+      "GrassThresholdMultiplier    2.5",
+      "ANPPMapName    NECN/ANPP-{timestep}.tif",
+      "ANPPMapFrequency    10",
+      "CreateInputCommunityMaps    yes",
+      "Stormflow    0.4",
+      "WaterFactor1    0.8",
+      "DroughtMortalityParameters    drought.csv"
+    ) %in%
+      lines
+  ))
+  ## overrides and the drought file come after the decay rates and before the fire table
+  testthat::expect_lt(grep("^DecayRateSOM3", lines), grep("^Stormflow", lines))
+  testthat::expect_lt(
+    grep("^DroughtMortalityParameters", lines),
+    grep("^FireReductionParameters", lines)
+  )
+  testthat::expect_true(all(c("slope.tif", "aspect.tif", "drought.csv") %in% ext$files))
+})
+
+testthat::test_that("NECN Succession leaves out the optional inputs it was not given", {
+  tmp_pth <- withr::local_tempdir("test_NECNSuccession_minimal_")
+  ext <- .necn_ext(tmp_pth)
+  ext$write()
+
+  lines <- readLines(file.path(tmp_pth, ext$files[1]))
+  testthat::expect_false(any(grepl(
+    "^(SlopeMapName|GrassThresholdMultiplier|CreateInputCommunityMaps|Stormflow|DroughtMortalityParameters|HarvestReductionParameters)",
+    lines
+  )))
+})
+
+testthat::test_that("NECN Succession refuses optional-map and override keys it does not know", {
+  tmp_pth <- withr::local_tempdir("test_NECNSuccession_keys_")
+  ext <- NECNSuccession$new(path = tmp_pth)
+
+  testthat::expect_error(
+    ext$OptionalClimateMaps <- list(ElevationMapName = "elev.tif"),
+    ".necnOptionalClimateMapKeys",
+    fixed = TRUE
+  )
+  testthat::expect_error(
+    ext$OptionalClimateMaps <- list("slope.tif"),
+    "is.null(names(value))",
+    fixed = TRUE
+  )
+  testthat::expect_error(
+    ext$VariableOverrides <- list(WaterFactor3 = 1),
+    ".necnVariableOverrideKeys",
+    fixed = TRUE
+  )
+
+  ext$DroughtMortalityParameters <- file.path(tmp_pth, "drought.csv")
+  testthat::expect_equal(ext$DroughtMortalityParameters, "drought.csv")
+  ext$DroughtMortalityParameters <- NULL
+  testthat::expect_null(ext$DroughtMortalityParameters)
+})
+
+testthat::test_that("prepNECNFireReductionParameters supplies five classes and bounds every reduction", {
+  def <- prepNECNFireReductionParameters()
+  testthat::expect_s3_class(def, "data.frame")
+  testthat::expect_false(inherits(def, "data.table"))
+  testthat::expect_identical(def$FireSeverity, 1:5)
+  testthat::expect_equal(def$SOMReduction, c(0, 0.05, 0.10, 0.15, 0.20))
+  ## the default table is one the writer accepts
+  testthat::expect_identical(
+    as.character(insertNECNFireReductionParameters(def))[[1L]],
+    "FireReductionParameters"
+  )
+
+  own <- data.frame(
+    FireSeverity = c(1, 2),
+    CoarseDebrisReduction = c(0, 0.5),
+    FineLitterReduction = c(0.5, 1),
+    CohortWoodReduction = c(0.05, 0.15),
+    CohortLeafReduction = c(0.85, 0.95),
+    SOMReduction = c(0.1, 0.5)
+  )
+  out <- prepNECNFireReductionParameters(own)
+  testthat::expect_identical(out$FireSeverity, 1:2)
+  testthat::expect_equal(out$CohortLeafReduction, c(0.85, 0.95))
+
+  own$SOMReduction[2] <- 1.2
+  testthat::expect_error(prepNECNFireReductionParameters(own), "df[[col]] <= 1", fixed = TRUE)
+})

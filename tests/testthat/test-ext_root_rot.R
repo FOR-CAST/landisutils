@@ -97,3 +97,44 @@ testthat::test_that("RootRot LethalTemp must be <= 0", {
 
   withr::deferred_run()
 })
+
+testthat::test_that("RootRot without a pathogen writes a plain header, and its optional maps", {
+  tmp_pth <- withr::local_tempdir("test_RootRot_optional_")
+  infection <- file.path(tmp_pth, "infection.tif")
+  writeLines("", infection)
+
+  suppressWarnings({
+    ext <- RootRot$new(
+      path = tmp_pth,
+      Timestep = 5L,
+      InputMap = infection,
+      SpeciesSusceptibility = data.frame(Species = "acerrubr", Index1 = 0.5, Index2 = 0.05),
+      LethalTemp = -30,
+      MinSoilTemp = 10,
+      PhWet = 51,
+      PhDry = 102,
+      PhMax = 250,
+      MinProbID = 0.10,
+      MaxProbDI = 0.85,
+      LethalTempMapName = "rootrot/lethal-{timestep}.tif"
+    )
+  })
+  testthat::expect_identical(ext$InputMap, "infection.tif")
+  ext$write()
+
+  contents <- readLines(file.path(tmp_pth, ext$files[1]))
+  testthat::expect_identical(
+    grep("^LandisData", contents, value = TRUE),
+    "LandisData  \"Root Rot\""
+  )
+  testthat::expect_true("InputMap    infection.tif" %in% contents)
+  testthat::expect_true("LethalTempMapName    rootrot/lethal-{timestep}.tif" %in% contents)
+
+  testthat::expect_error(ext$LethalTempMapName <- "rootrot/lethal.tif", "{timestep}", fixed = TRUE)
+  ext$InputMap <- NULL
+  ext$EventLog <- NULL
+  ext$SummaryLog <- NULL
+  testthat::expect_null(ext$InputMap)
+  testthat::expect_null(ext$EventLog)
+  testthat::expect_null(ext$SummaryLog)
+})

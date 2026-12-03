@@ -114,3 +114,117 @@ testthat::test_that("EDA rejects empty Agents list at write time", {
 
   withr::deferred_run()
 })
+
+## A minimal valid agent; `...` overrides or adds arguments.
+.eda_agent <- function(name = "ramorum", ...) {
+  sp <- data.frame(
+    Species = "Umbecali",
+    LowAge = 5,
+    LowScore = 3,
+    MediumAge = 15,
+    MediumScore = 6,
+    HighAge = 40,
+    HighScore = 10,
+    VulnLowAge = 999,
+    VulnLowMortProb = 0,
+    VulnMediumAge = 999,
+    VulnMediumMortProb = 0,
+    VulnHighAge = 999,
+    VulnHighMortProb = 0,
+    CFSConifer = "no",
+    MortalityPlot = "no"
+  )
+  args <- list(
+    name = name,
+    TransmissionRate = 1.8,
+    AcquisitionRate = 0.4,
+    DispersalMaxDist = 1000,
+    AlphaCoef = 3.55,
+    EDASpeciesParameters = sp
+  )
+  extra <- list(...)
+  args[names(extra)] <- extra
+  do.call(edaAgent, args)
+}
+
+testthat::test_that("an EDA agent writes its window, climate lines and disturbance modifiers", {
+  tmp_pth <- withr::local_tempdir("test_EDA_full_")
+  agent <- .eda_agent(
+    StartYear = 2,
+    EndYear = 30,
+    extraClimateLines = c(
+      "ClimateVariables",
+      ">> Var  Source  Var  Transform",
+      "PPT  Library  ppt  none"
+    ),
+    DisturbanceModifiers = data.frame(SHIModifier = -0.5, Duration = 10L, Type = "Fire")
+  )
+  ext_eda <- EDA$new(path = tmp_pth, Timestep = 1L, Agents = agent)
+  testthat::expect_length(ext_eda$Agents, 1L)
+  ext_eda$add_agent(.eda_agent("cinnamomi"))
+  ext_eda$write()
+
+  testthat::expect_identical(ext_eda$files, c("eda.txt", "eda/ramorum.txt", "eda/cinnamomi.txt"))
+  main <- readLines(file.path(tmp_pth, "eda.txt"))
+  i <- grep("^EDAInputFiles", main)
+  ## further agents are aligned under the first, one per line
+  testthat::expect_identical(
+    main[i + 0:1],
+    c("EDAInputFiles    eda/ramorum.txt", "                 eda/cinnamomi.txt")
+  )
+
+  lines <- readLines(file.path(tmp_pth, "eda", "ramorum.txt"))
+  testthat::expect_true(all(c("StartYear    2", "EndYear    30") %in% lines))
+  ## climate lines verbatim, closed by a blank line, before the transmission block
+  j <- match("ClimateVariables", lines)
+  testthat::expect_identical(
+    lines[j + 0:3],
+    c("ClimateVariables", ">> Var  Source  Var  Transform", "PPT  Library  ppt  none", "")
+  )
+  testthat::expect_lt(j, grep("^TransmissionRate", lines))
+  k <- match("DisturbanceModifiers", lines)
+  testthat::expect_identical(
+    lines[k + 1:3],
+    c(
+      ">> SHI Modifier   Duration    Type",
+      ">> ------------   --------    ----",
+      "-0.5    10    Fire"
+    )
+  )
+  ## no IgnoredSpecies given, none written
+  testthat::expect_false("IgnoredSpecies" %in% lines)
+
+  other <- readLines(file.path(tmp_pth, "eda", "cinnamomi.txt"))
+  testthat::expect_false(any(grepl(
+    "^(StartYear|EndYear|ClimateVariables|DisturbanceModifiers)",
+    other
+  )))
+})
+
+testthat::test_that("EDA refuses malformed modifiers and non-agents", {
+  testthat::expect_error(
+    .eda_agent(DisturbanceModifiers = data.frame(SHIModifier = -0.5, Duration = 10L)),
+    "\"Type\"",
+    fixed = TRUE
+  )
+  testthat::expect_error(
+    .eda_agent(IgnoredSpecies = 1L),
+    "is.character(IgnoredSpecies)",
+    fixed = TRUE
+  )
+
+  tmp_pth <- withr::local_tempdir("test_EDA_agents_")
+  ext_eda <- EDA$new(path = tmp_pth, Timestep = 1L, Agents = list(.eda_agent()))
+  testthat::expect_error(ext_eda$add_agent(list(name = "x")), "EDAAgent")
+  ext_eda$Agents <- NULL
+  testthat::expect_identical(ext_eda$Agents, list())
+  testthat::expect_error(ext_eda$Agents <- list("x"), "EDAAgent")
+
+  testthat::expect_identical(insertEDADisturbanceModifiers(NULL), character(0))
+  testthat::expect_identical(insertEDAIgnoredSpecies(NULL), character(0))
+  testthat::expect_error(
+    insertEDADisturbanceModifiers(data.frame(SHIModifier = 1)),
+    "colnames(df)",
+    fixed = TRUE
+  )
+})

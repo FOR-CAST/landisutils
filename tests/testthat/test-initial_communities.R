@@ -65,3 +65,75 @@ test_that("a species with one age class keeps its whole total", {
 
   expect_equal(sum(out$B), 175, tolerance = 0.01)
 })
+
+## prepInitialCommunities() ----------------------------------------------------------------------
+
+## pixel group 1 holds two species, one of them listed twice; pixel group 2 holds one
+ic_cohorts <- function() {
+  rbind(
+    make_cohorts(ages = 50, B = 1000, pixelGroup = 1L, species = "Pinu_con"),
+    make_cohorts(ages = 80, B = 2000, pixelGroup = 1L, species = "Pice_gla"),
+    make_cohorts(ages = 30, B = 500, pixelGroup = 2L, species = "Popu_tre"),
+    make_cohorts(ages = 50, B = 1000, pixelGroup = 1L, species = "Pinu_con")
+  )
+}
+
+ic_map <- function(vals = c(1, 2, 2, NA)) {
+  r <- terra::rast(nrows = 2, ncols = 2, vals = vals)
+  terra::crs(r) <- "EPSG:3005"
+  r
+}
+
+test_that("prepInitialCommunities() writes a sorted, deduplicated table led by MapCode 0", {
+  tmp_pth <- withr::local_tempdir("test_prepIC_")
+
+  files <- prepInitialCommunities(ic_cohorts(), ic_map(), tmp_pth)
+
+  expect_identical(basename(files), c("initial-communities.csv", "initial-communities.tif"))
+  expect_identical(
+    readLines(files[1]),
+    c(
+      "MapCode,SpeciesName,CohortAge,CohortBiomass",
+      "0,NA,0,0", ## LANDIS-II needs a row for map code 0
+      "1,Pice_gla,80,2000",
+      "1,Pinu_con,50,1000", ## the duplicate cohort is written once
+      "2,Popu_tre,30,500"
+    )
+  )
+})
+
+test_that("prepInitialCommunities() writes an integer map with NAflag 0 in a LANDIS-readable type", {
+  tmp_pth <- withr::local_tempdir("test_prepIC_map_")
+
+  files <- prepInitialCommunities(ic_cohorts(), ic_map(c(1.0, 2.0, 2.0, NA)), tmp_pth)
+
+  out <- terra::rast(files[2])
+  expect_identical(terra::datatype(out), "INT1U")
+  expect_equal(terra::values(out, mat = FALSE), c(1, 2, 2, NA))
+})
+
+test_that("prepInitialCommunities() widens the map type to Int32 past 32767", {
+  tmp_pth <- withr::local_tempdir("test_prepIC_wide_")
+  cd <- make_cohorts(ages = 50, B = 1000, pixelGroup = 40000L)
+
+  files <- prepInitialCommunities(cd, ic_map(c(40000, 40000, NA, NA)), tmp_pth)
+
+  expect_identical(terra::datatype(terra::rast(files[2])), "INT4S")
+  expect_identical(readLines(files[1])[3], "40000,Pinu_con,50,1000")
+})
+
+test_that("prepInitialCommunities() rejects bad inputs before writing anything", {
+  tmp_pth <- withr::local_tempdir("test_prepIC_bad_")
+
+  ## both type checks are one stopifnot() expression, so they share its (truncated) message
+  bad_type <- "^!is.null\\(cohortData\\) && is\\(cohortData, \"data.table\"\\)"
+  ## a plain data.frame, not a data.table
+  expect_error(prepInitialCommunities(as.data.frame(ic_cohorts()), ic_map(), tmp_pth), bad_type)
+  ## a matrix, not a SpatRaster
+  expect_error(prepInitialCommunities(ic_cohorts(), matrix(1:4, 2), tmp_pth), bad_type)
+  ## map codes past 65535
+  big <- make_cohorts(ages = 50, B = 1000, pixelGroup = 70000L)
+  expect_error(prepInitialCommunities(big, ic_map(), tmp_pth), "<= 65535L")
+
+  expect_length(list.files(tmp_pth), 0L)
+})

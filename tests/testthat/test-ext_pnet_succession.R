@@ -240,3 +240,109 @@ testthat::test_that("prepPNEToutputsites supports map and rowcol coords", {
 
   withr::deferred_run()
 })
+
+testthat::test_that("PnET-Succession writes and registers its optional inputs", {
+  tmp_pth <- withr::local_tempdir("test_PnETSuccession_optional_")
+  stub <- function(name) {
+    f <- file.path(tmp_pth, name)
+    writeLines("", f)
+    f
+  }
+
+  ext_pnet <- PnETSuccession$new(
+    path = tmp_pth,
+    Timestep = 10L,
+    StartYear = 2000L,
+    InitialCommunities = stub("ic.csv"),
+    InitialCommunitiesMap = stub("ic.tif"),
+    LitterMap = stub("litter.tif"),
+    WoodyDebrisMap = stub("woody.tif"),
+    PnETSpeciesParameters = stub("spp.txt"),
+    EcoregionParameters = stub("eco.txt"),
+    DisturbanceReductions = stub("dist.txt"),
+    ClimateConfigFile = stub("climate.txt"),
+    SaxtonAndRawlsParameters = stub("saxton.txt"),
+    CohortBinSize = 20
+  )
+  testthat::expect_identical(ext_pnet$CohortBinSize, 20L)
+  ext_pnet$write()
+
+  written <- readLines(file.path(tmp_pth, ext_pnet$files[1]))
+  testthat::expect_true(all(
+    c(
+      "LitterMap    litter.tif",
+      "WoodyDebrisMap    woody.tif",
+      "DisturbanceReductions    dist.txt",
+      "ClimateConfigFile    climate.txt",
+      "SaxtonAndRawlsParameters    saxton.txt",
+      "CohortBinSize    20"
+    ) %in%
+      written
+  ))
+  ## no generic parameters or output sites given, none written
+  testthat::expect_false(any(grepl("^(PnETGenericParameters|PNEToutputsites|Latitude)", written)))
+  testthat::expect_setequal(
+    ext_pnet$files,
+    c(
+      "pnet-succession.txt",
+      "ic.csv",
+      "ic.tif",
+      "litter.tif",
+      "woody.tif",
+      "spp.txt",
+      "eco.txt",
+      "dist.txt",
+      "climate.txt",
+      "saxton.txt"
+    )
+  )
+
+  ## each optional path can be unset again
+  ext_pnet$LitterMap <- NULL
+  ext_pnet$WoodyDebrisMap <- NULL
+  ext_pnet$SaxtonAndRawlsParameters <- NULL
+  ext_pnet$CohortBinSize <- NULL
+  testthat::expect_null(ext_pnet$LitterMap)
+  testthat::expect_null(ext_pnet$WoodyDebrisMap)
+  testthat::expect_null(ext_pnet$SaxtonAndRawlsParameters)
+  testthat::expect_null(ext_pnet$CohortBinSize)
+})
+
+testthat::test_that("prepPnETGenericParameters takes a two-column table as well as a list", {
+  tmp_pth <- withr::local_tempdir("test_PnETGeneric_df_")
+
+  f <- prepPnETGenericParameters(
+    params = data.frame(parameter = c("MaxCanopyLayers", "MaxPest"), value = c(4, 0.3)),
+    path = tmp_pth,
+    filename = "generic.txt"
+  )
+
+  testthat::expect_equal(f, file.path(tmp_pth, "generic.txt"))
+  written <- readLines(f)
+  testthat::expect_true(all(c("MaxCanopyLayers  4", "MaxPest  0.3") %in% written))
+  testthat::expect_error(
+    prepPnETGenericParameters(params = data.frame(a = "IMAX", b = 5, c = 1), path = tmp_pth),
+    "ncol(params) == 2L",
+    fixed = TRUE
+  )
+})
+
+testthat::test_that("prepPnETEcoregionParameters names a column it does not know", {
+  tmp_pth <- withr::local_tempdir("test_PnETEcoregion_unknown_")
+  eco <- data.frame(
+    EcoregionName = "eco1",
+    SoilType = "CLAY",
+    RootingDepth = 1000L,
+    PrecLossFrac = 0,
+    EvapDepth = 100L,
+    LeakageFrac = 1,
+    PrecIntConst = 0.1,
+    SnowSublimFrac = 0.15,
+    SoilDepth = 2
+  )
+
+  testthat::expect_error(
+    prepPnETEcoregionParameters(eco, path = tmp_pth),
+    "unknown EcoregionParameters columns: SoilDepth"
+  )
+})

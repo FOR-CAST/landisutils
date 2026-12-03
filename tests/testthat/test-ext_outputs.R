@@ -58,7 +58,7 @@ testthat::test_that("Output Cohort Statistics extension is properly created", {
   cohort_statistics <- OutputCohortStats$new(
     path = tmp_pth,
     Timestep = 10,
-    SpeciesAgeStats = list(species = c("querrub", "pinustro"), stats = c("MAX", "MIN")),
+    SpeciesAgeStats = list(species = c("querrubr", "pinustro"), stats = c("MAX", "MIN")),
     SiteAgeStats = list(stats = c("MAX", "MED", "SD", "RICH", "EVEN")),
     SiteSpeciesStats = list(stats = c("RICH"))
   )

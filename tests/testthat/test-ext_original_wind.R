@@ -106,3 +106,29 @@ testthat::test_that("Original Wind rejects WindSeverities not in decreasing orde
 
   withr::deferred_run()
 })
+
+testthat::test_that("prepWindEventParametersTable keeps the five parameter columns, in order", {
+  eco <- data.frame(
+    WindRotationPeriod = c(500, 600),
+    Ecoregion = c("eco1", "eco2"),
+    Notes = "from the calibration",
+    MinSize = 1,
+    MeanSize = 10,
+    MaxSize = 100
+  )
+
+  out <- prepWindEventParametersTable(eco)
+
+  testthat::expect_named(
+    out,
+    c("Ecoregion", "MaxSize", "MeanSize", "MinSize", "WindRotationPeriod")
+  )
+  testthat::expect_equal(out$Ecoregion, c("eco1", "eco2"))
+  testthat::expect_equal(out$WindRotationPeriod, c(500, 600))
+  testthat::expect_error(
+    prepWindEventParametersTable(eco[, -1]),
+    "all(c(\"Ecoregion\"",
+    fixed = TRUE
+  )
+  testthat::expect_error(prepWindEventParametersTable(as.list(eco)), "is.data.frame", fixed = TRUE)
+})

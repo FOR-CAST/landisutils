@@ -107,7 +107,8 @@ are NOT included here; they are discovered by \code{\link[=tar_landis]{tar_landi
       \item{\code{FireRegionParametersTable}}{\code{data.frame}.}
       \item{\code{InitialFireRegionsMap}}{\code{SpatRaster}.}
       \item{\code{DynamicFireRegionTable}}{\code{data.frame}.}
-      \item{\code{FuelCurveTable}}{\code{data.frame}.}
+      \item{\code{FuelCurveTable}}{\code{data.frame}. Required before \code{write()};
+see \code{\link[=defaultFuelCurveTable]{defaultFuelCurveTable()}}.}
       \item{\code{WindCurveTable}}{\code{data.frame}.}
       \item{\code{FireDamageTable}}{\code{data.frame}.}
       \item{\code{MapNames}}{Character. File pattern for writing outputs to disk.}

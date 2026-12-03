@@ -216,3 +216,43 @@ testthat::test_that("HeuristicForNetworkConstruction validates and normalizes ca
 
   withr::deferred_run()
 })
+
+testthat::test_that("cost ranges and road types take one object, a list, or NULL", {
+  tmp_pth <- withr::local_tempdir("test_ForestRoads_lists_")
+  ext <- ForestRoadsSimulation$new(path = tmp_pth)
+  rng <- elevationCostRange(0, 9, 0)
+  rt <- roadType(id = 1L, name = "Primary", costMultiplier = 5)
+  ex <- exitRoadType(id = 1L, name = "Primary")
+
+  ext$CoarseElevationCosts <- rng
+  testthat::expect_identical(ext$CoarseElevationCosts, list(rng))
+  ext$CoarseElevationCosts <- NULL
+  testthat::expect_identical(ext$CoarseElevationCosts, list())
+
+  ext$FineElevationCosts <- rng
+  testthat::expect_identical(ext$FineElevationCosts, list(rng))
+
+  ext$RoadTypes <- rt
+  testthat::expect_identical(ext$RoadTypes, list(rt))
+  ext$RoadTypes <- NULL
+  testthat::expect_identical(ext$RoadTypes, list())
+  testthat::expect_error(ext$RoadTypes <- list(rng), "RoadType")
+
+  ext$RoadTypesForExitingWood <- ex
+  testthat::expect_identical(ext$RoadTypesForExitingWood, list(ex))
+  ext$RoadTypesForExitingWood <- NULL
+  testthat::expect_identical(ext$RoadTypesForExitingWood, list())
+  testthat::expect_error(ext$RoadTypesForExitingWood <- list(rt), "ExitRoadType")
+})
+
+testthat::test_that("heuristics are written in the spelling the extension's parser reads", {
+  testthat::expect_identical(
+    vapply(
+      c("Random", "ClosestFirst", "FarthestFirst", "Other"),
+      .frsHeuristicForWrite,
+      character(1),
+      USE.NAMES = FALSE
+    ),
+    c("Random", "Closestfirst", "Farthestfirst", "Other")
+  )
+})

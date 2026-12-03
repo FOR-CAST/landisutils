@@ -7,13 +7,15 @@
 insertFuelCurveTable(df)
 }
 \arguments{
-\item{df}{data.frame}
+\item{df}{data.frame, e.g. from \code{\link[=defaultFuelCurveTable]{defaultFuelCurveTable()}}.}
 }
 \value{
 Character string(s) to write to the suitable LANDIS-II input file.
 }
 \description{
-Specify Original Fire \code{FuelCurveTable}
+The table is required: Original Fire sets the severity of a fire from the
+time since the last fire in each fire region. Unlike \code{WindCurveTable}, it
+cannot be left empty.
 }
 \seealso{
 Other Original Fire helpers:

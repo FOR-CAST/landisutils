@@ -199,3 +199,83 @@ test_that("pixel type widens with the code range, staying within the accepted se
   expect_equal(res$datatype, "INT2S")
   expect_match(terra::datatype(terra::rast(s$tif)), "^INT2S$")
 })
+
+test_that("a CSV with no cohort columns besides MapCode errors", {
+  dir <- withr::local_tempdir()
+  s <- .mk_snapshot(dir, c(1L, 2L, 1L, 0L), list("1" = .coh("Pinu_con", 50L, 1)), nrow_grid = 2)
+  data.table::fwrite(data.frame(MapCode = c(1L, 2L)), s$csv)
+
+  expect_error(
+    dedup_community_snapshot(s$csv, s$tif, quiet = TRUE),
+    "has no cohort columns besides MapCode"
+  )
+})
+
+## The two guards below cannot fire on a correct remap, so each test injects a defect into it by
+## wrapping terra::subst(), then checks that nothing was written.
+
+## the snapshot's file contents, to compare before and after a refusal
+.snapshot_state <- function(s) {
+  list(csv = readLines(s$csv), tif = unname(tools::md5sum(s$tif)))
+}
+
+test_that("a remap leaving raster codes with no CSV rows is refused before writing", {
+  dir <- withr::local_tempdir()
+  comms <- list("1" = .coh("Pinu_con", 50L, 1), "2" = .coh("Popu_tre", 20L, 2))
+  s <- .mk_snapshot(dir, c(1L, 2L, 1L, 0L), comms, nrow_grid = 2)
+  before <- .snapshot_state(s)
+
+  ## the defect: every code renumbered 100 past the codes the CSV is given
+  orig_subst <- terra::subst
+  local_mocked_bindings(
+    subst = function(x, from, to, ...) orig_subst(x, from, to + 100L, ...),
+    .package = "terra"
+  )
+
+  expect_error(
+    dedup_community_snapshot(s$csv, s$tif, quiet = TRUE),
+    "2 raster map code\\(s\\) with no CSV rows \\(e\\.g\\. 101, 102\\); refusing to write"
+  )
+  expect_identical(.snapshot_state(s), before)
+})
+
+test_that("a remap that changes the active-cell count is refused before writing", {
+  dir <- withr::local_tempdir()
+  comms <- list("1" = .coh("Pinu_con", 50L, 1), "2" = .coh("Popu_tre", 20L, 2))
+  s <- .mk_snapshot(dir, c(1L, 2L, 1L, 0L), comms, nrow_grid = 2)
+  before <- .snapshot_state(s)
+
+  ## the defect: every active cell remapped to the inactive code 0
+  orig_subst <- terra::subst
+  local_mocked_bindings(
+    subst = function(x, from, to, ...) orig_subst(x, from, rep(0L, length(to)), ...),
+    .package = "terra"
+  )
+
+  expect_error(
+    dedup_community_snapshot(s$csv, s$tif, quiet = TRUE),
+    "dedup changed the active-cell count \\(3 -> 0\\); refusing to write"
+  )
+  expect_identical(.snapshot_state(s), before)
+})
+
+test_that("quiet = FALSE reports the reduction, and the empty-community code when there is one", {
+  dir <- withr::local_tempdir()
+  comms <- list("1" = .coh("Pinu_con", 50L, 1), "2" = .coh("Pinu_con", 50L, 1))
+
+  ## codes 5 and 6 have no CSV rows: two empty-community cells, which take code 2
+  s <- .mk_snapshot(dir, c(1L, 2L, 5L, 6L, 0L, 1L), comms, nrow_grid = 2)
+  expect_message(
+    dedup_community_snapshot(s$csv, s$tif, quiet = FALSE),
+    paste0(
+      "^dedup_community_snapshot: 2 -> 1 map codes \\(2\\.0x\\), 2 -> 1 rows; ",
+      "CSV 0 MB -> 0\\.0 MB; 2 empty-community cell\\(s\\) -> code 2"
+    )
+  )
+
+  dir2 <- withr::local_tempdir()
+  s2 <- .mk_snapshot(dir2, c(1L, 2L, 1L, 0L), comms, nrow_grid = 2)
+  msg <- testthat::capture_messages(dedup_community_snapshot(s2$csv, s2$tif, quiet = FALSE))
+  expect_length(msg, 1L)
+  expect_match(msg, "2 -> 1 map codes \\(2\\.0x\\), 2 -> 1 rows; CSV 0 MB -> 0\\.0 MB\n$")
+})

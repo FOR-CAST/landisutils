@@ -45,3 +45,20 @@ testthat::test_that("OutputWildlifeHabitat rejects MapFileNames missing wildlife
 
   withr::deferred_run()
 })
+
+testthat::test_that("OutputWildlifeHabitat takes one suitability file, or NULL", {
+  tmp_pth <- withr::local_tempdir("test_OutputWildlifeHabitat_files_")
+
+  ext <- OutputWildlifeHabitat$new(
+    path = tmp_pth,
+    Timestep = 1L,
+    OutputTimestep = 10L,
+    MapFileNames = "output/habitat/{wildlifeName}-{timestep}.tif",
+    SuitabilityFiles = suitabilityFile("BTBW.txt")
+  )
+  testthat::expect_identical(ext$SuitabilityFiles, list(suitabilityFile("BTBW.txt")))
+
+  ext$SuitabilityFiles <- NULL
+  testthat::expect_identical(ext$SuitabilityFiles, list())
+  testthat::expect_error(ext$SuitabilityFiles <- list(1), "SuitabilityFile")
+})

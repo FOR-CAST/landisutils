@@ -182,3 +182,22 @@ testthat::test_that("prepDGSFireReductionParameters returns valid defaults", {
   testthat::expect_type(df$FireSeverity, "integer")
   testthat::expect_true(all(df$FireSeverity >= 1L & df$FireSeverity <= 10L))
 })
+
+testthat::test_that("prepDGSFireReductionParameters takes a table and bounds its severities", {
+  own <- data.frame(
+    FireSeverity = c(1, 2),
+    CoarseDebrisReduction = c(0, 0.5),
+    FineLitterReduction = c(0.5, 1),
+    CohortWoodReduction = c(0.05, 0.15),
+    CohortLeafReduction = c(0.85, 0.95),
+    OrganicHorizonReduction = c(0.1, 0.5)
+  )
+  out <- prepDGSFireReductionParameters(own)
+
+  testthat::expect_false(inherits(out, "data.table"))
+  testthat::expect_identical(out$FireSeverity, 1:2)
+  testthat::expect_equal(out$OrganicHorizonReduction, c(0.1, 0.5))
+
+  own$FireSeverity[2] <- 11
+  testthat::expect_error(prepDGSFireReductionParameters(own), "<= 10L", fixed = TRUE)
+})

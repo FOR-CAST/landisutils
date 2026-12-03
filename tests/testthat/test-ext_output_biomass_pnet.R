@@ -49,3 +49,21 @@ testthat::test_that("OutputBiomassPnET rejects unrecognized output keywords", {
 
   withr::deferred_run()
 })
+
+testthat::test_that("OutputBiomassPnET lists named species, and Outputs can be emptied", {
+  tmp_pth <- withr::local_tempdir("test_OutputBiomassPnET_species_")
+
+  ext <- OutputBiomassPnET$new(
+    path = tmp_pth,
+    Timestep = 1L,
+    Species = c("acerrubr", "querrubr"),
+    Outputs = list(Biomass = "output/biomass/{species}/biomass-{timestep}.img")
+  )
+  ext$write()
+
+  contents <- readLines(file.path(tmp_pth, ext$files[1]))
+  testthat::expect_true("Species acerrubr querrubr" %in% contents)
+
+  ext$Outputs <- NULL
+  testthat::expect_identical(ext$Outputs, list())
+})

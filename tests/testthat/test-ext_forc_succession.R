@@ -556,6 +556,20 @@ testthat::test_that("ForCS can be written without a SnagFile", {
   ext_forcs$write()
   testthat::expect_identical(readLines(file.path(tmp_pth, ext_forcs$files[1])), base_contents)
 
+  ## the fixed-name logs ForCS writes at the scenario root, whatever the configuration
+  testthat::expect_identical(
+    ext_forcs$output_files,
+    c(
+      "log_BiomassC.csv",
+      "log_Flux.csv",
+      "log_FluxBio.csv",
+      "log_FluxDOM.csv",
+      "log_Pools.csv",
+      "log_Summary.csv"
+    )
+  )
+  testthat::expect_error(ext_forcs$output_files <- "x.csv", "read-only")
+
   withr::deferred_run()
 })
 
@@ -629,4 +643,13 @@ testthat::test_that("insertAvailableLightBiomass header lists ecoregions only", 
 testthat::test_that("insertAvailableLightBiomass keeps values already carrying a percent sign", {
   out <- insertAvailableLightBiomass(data.frame(Class = 1L:2L, eco1 = c("15%", "35%")))
   testthat::expect_false(any(grepl("%%", out)))
+})
+
+testthat::test_that("insertOutputTables writes every output each timestep by default", {
+  out <- as.character(insertOutputTables())
+
+  testthat::expect_identical(out[[1L]], "ForCSOutput")
+  testthat::expect_identical(out[[5L]], "    1        1        1        1")
+  every <- data.frame(Biomass = 1, DOM_Pools = 1, Fluxes = 1, Summary = 1)
+  testthat::expect_identical(out, as.character(insertOutputTables(every)))
 })

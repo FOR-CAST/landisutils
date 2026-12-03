@@ -234,6 +234,12 @@ SocialClimateFire <- R6Class(
           insertFile("AccidentalSuppressionMap", self$AccidentalSuppressionMap),
           insertFile("LightningSuppressionMap", self$LightningSuppressionMap),
           insertFile("RxSuppressionMap", self$RxSuppressionMap),
+          ## read after RxSuppressionMap and up to GroundSlopeMap
+          ## (InputParameterParser.cs, Extension-Social-Climate-Fire@b7c2c45)
+          insertDynamicTable(
+            "DynamicAccidentalSuppressionMaps",
+            self$DynamicAccidentalSuppressionMaps
+          ),
 
           ## topography and soil maps
           insertFile("GroundSlopeMap", self$GroundSlopeMap),
@@ -356,6 +362,11 @@ SocialClimateFire <- R6Class(
       if (!is.null(self$RxZonesMap) && !is.na(self$RxZonesMap)) {
         self$add_file(self$RxZonesMap)
       }
+      ## the extension reads each dynamic map in the year its table gives, so they are staged too
+      self$add_file(self$DynamicAccidentalIgnitionMaps$FileName)
+      self$add_file(self$DynamicLightningIgnitionMaps$FileName)
+      self$add_file(self$DynamicRxIgnitionMaps$FileName)
+      self$add_file(self$DynamicAccidentalSuppressionMaps$FileName)
       self$add_file(self$Suppression_CSV_File)
 
       return(invisible(self))
@@ -446,15 +457,18 @@ SocialClimateFire <- R6Class(
     },
 
     #' @field DynamicAccidentalIgnitionMaps (Optional) `data.frame` with columns `Year` and `FileName`.
+    #'   `FileName` is stored relative to `path`; `write()` adds each file to `files`.
     DynamicAccidentalIgnitionMaps = function(value) {
       if (missing(value)) {
         return(private$.DynamicAccidentalIgnitionMaps)
       } else {
-        if (is.null(value) || is.na(value)) {
+        ## is.na() of a data.frame is a matrix, which `||` refuses, so test it only on a non-table
+        if (is.null(value) || (!is.data.frame(value) && is.na(value))) {
           value <- data.frame(Year = integer(0), FileName = character(0))
         } else {
           stopifnot(inherits(value, "data.frame"))
         }
+        value$FileName <- .relPath(value$FileName, self$path)
 
         private$.DynamicAccidentalIgnitionMaps <- value
       }
@@ -470,15 +484,18 @@ SocialClimateFire <- R6Class(
     },
 
     #' @field DynamicLightningIgnitionMaps (Optional) `data.frame` with columns `Year` and `FileName`.
+    #'   `FileName` is stored relative to `path`; `write()` adds each file to `files`.
     DynamicLightningIgnitionMaps = function(value) {
       if (missing(value)) {
         return(private$.DynamicLightningIgnitionMaps)
       } else {
-        if (is.null(value) || is.na(value)) {
+        ## is.na() of a data.frame is a matrix, which `||` refuses, so test it only on a non-table
+        if (is.null(value) || (!is.data.frame(value) && is.na(value))) {
           value <- data.frame(Year = integer(0), FileName = character(0))
         } else {
           stopifnot(inherits(value, "data.frame"))
         }
+        value$FileName <- .relPath(value$FileName, self$path)
 
         private$.DynamicLightningIgnitionMaps <- value
       }
@@ -494,15 +511,18 @@ SocialClimateFire <- R6Class(
     },
 
     #' @field DynamicRxIgnitionMaps (Optional) `data.frame` with columns `Year` and `FileName`.
+    #'   `FileName` is stored relative to `path`; `write()` adds each file to `files`.
     DynamicRxIgnitionMaps = function(value) {
       if (missing(value)) {
         return(private$.DynamicRxIgnitionMaps)
       } else {
-        if (is.null(value) || is.na(value)) {
+        ## is.na() of a data.frame is a matrix, which `||` refuses, so test it only on a non-table
+        if (is.null(value) || (!is.data.frame(value) && is.na(value))) {
           value <- data.frame(Year = integer(0), FileName = character(0))
         } else {
           stopifnot(inherits(value, "data.frame"))
         }
+        value$FileName <- .relPath(value$FileName, self$path)
 
         private$.DynamicRxIgnitionMaps <- value
       }
@@ -536,15 +556,18 @@ SocialClimateFire <- R6Class(
     },
 
     #' @field DynamicAccidentalSuppressionMaps (Optional) `data.frame` with columns `Year` and `FileName`.
+    #'   `FileName` is stored relative to `path`; `write()` adds each file to `files`.
     DynamicAccidentalSuppressionMaps = function(value) {
       if (missing(value)) {
         return(private$.DynamicAccidentalSuppressionMaps)
       } else {
-        if (is.null(value) || is.na(value)) {
+        ## is.na() of a data.frame is a matrix, which `||` refuses, so test it only on a non-table
+        if (is.null(value) || (!is.data.frame(value) && is.na(value))) {
           value <- data.frame(Year = integer(0), FileName = character(0))
         } else {
           stopifnot(inherits(value, "data.frame"))
         }
+        value$FileName <- .relPath(value$FileName, self$path)
 
         private$.DynamicAccidentalSuppressionMaps <- value
       }

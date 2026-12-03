@@ -86,3 +86,31 @@ testthat::test_that("windSpeedVulnerability rejects malformed mortality vector",
     mortality = c("60" = 1.5)
   ))
 })
+
+testthat::test_that("Hurricane writes English units as Y, and takes one vulnerability or NULL", {
+  tmp_pth <- withr::local_tempdir("test_Hurricane_setters_")
+  vuln <- windSpeedVulnerability(
+    species = "acerrubr",
+    maxAge = 100,
+    mortality = defaultHurricaneMortalityCurve()
+  )
+
+  ext <- Hurricane$new(
+    path = tmp_pth,
+    Timestep = 1L,
+    InputUnitsEnglish = TRUE,
+    WindSpeedVulnerabilities = vuln,
+    WindReductionTableCSV = file.path(tmp_pth, "reductions.csv")
+  )
+  testthat::expect_identical(ext$InputUnitsEnglish, "Y")
+  testthat::expect_identical(ext$WindSpeedVulnerabilities, list(vuln))
+  testthat::expect_identical(ext$WindReductionTableCSV, "reductions.csv")
+
+  ext$InputUnitsEnglish <- "no"
+  testthat::expect_identical(ext$InputUnitsEnglish, "N")
+  ext$WindSpeedVulnerabilities <- NULL
+  testthat::expect_identical(ext$WindSpeedVulnerabilities, list())
+  ext$WindReductionTableCSV <- NULL
+  testthat::expect_null(ext$WindReductionTableCSV)
+  testthat::expect_error(ext$WindSpeedVulnerabilities <- list("x"), "WindSpeedVulnerability")
+})

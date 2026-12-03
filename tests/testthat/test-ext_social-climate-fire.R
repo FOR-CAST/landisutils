@@ -177,3 +177,128 @@ testthat::test_that("Social-Climate-Fire inputs are properly created", {
 
   withr::deferred_run()
 })
+
+testthat::test_that("insertDeadWoodTable with no table writes the keyword alone", {
+  testthat::expect_identical(as.character(insertDeadWoodTable()), c("DeadWoodTable", ""))
+  testthat::expect_identical(as.character(insertDeadWoodTable(NA)), c("DeadWoodTable", ""))
+})
+
+## A SocialClimateFire whose constructor sets only `path`, so one field can be tested on its own
+## without the full set of required inputs.
+.bare_scf <- function(env = parent.frame()) {
+  R6::R6Class(
+    "BareSocialClimateFire",
+    inherit = SocialClimateFire,
+    public = list(initialize = function(path) {
+      self$path <- path
+      invisible(self)
+    })
+  )$new(withr::local_tempdir("test_SocialClimateFire_", .local_envir = env))
+}
+
+testthat::test_that("the Dynamic*Maps fields keep a data.frame of years and files", {
+  scf <- .bare_scf()
+  maps <- data.frame(
+    Year = c(10L, 20L),
+    FileName = file.path(scf$path, c("ign-10.tif", "ign-20.tif"))
+  )
+  ## kept relative to the extension's directory, as every other map path is
+  rel <- data.frame(Year = c(10L, 20L), FileName = c("ign-10.tif", "ign-20.tif"))
+  none <- data.frame(Year = integer(0), FileName = character(0))
+  fields <- c(
+    "DynamicAccidentalIgnitionMaps",
+    "DynamicLightningIgnitionMaps",
+    "DynamicRxIgnitionMaps",
+    "DynamicAccidentalSuppressionMaps"
+  )
+
+  for (f in fields) {
+    scf[[f]] <- maps
+    testthat::expect_identical(scf[[f]], rel, info = f)
+    ## an empty table is a table too, not a missing value
+    scf[[f]] <- none[0L, ]
+    testthat::expect_identical(scf[[f]], none, info = f)
+    scf[[f]] <- NULL
+    testthat::expect_identical(scf[[f]], none, info = f)
+    scf[[f]] <- NA
+    testthat::expect_identical(scf[[f]], none, info = f)
+    testthat::expect_error(scf[[f]] <- "maps.txt", "data.frame", info = f)
+  }
+
+  scf$DynamicLightningIgnitionMaps <- maps
+  out <- insertDynamicTable("DynamicLightningIgnitionMaps", scf$DynamicLightningIgnitionMaps)
+  testthat::expect_identical(as.character(out[4:5]), c("10    ign-10.tif", "20    ign-20.tif"))
+})
+
+testthat::test_that("DeadWoodTable and RxZonesMap fall back to empty values when unset", {
+  scf <- .bare_scf()
+  none <- data.frame(Species = character(0), Age = integer(0))
+
+  scf$DeadWoodTable <- NULL
+  testthat::expect_identical(scf$DeadWoodTable, none)
+  scf$DeadWoodTable <- NA
+  testthat::expect_identical(scf$DeadWoodTable, none)
+  testthat::expect_error(scf$DeadWoodTable <- "deadwood.csv", "data.frame")
+  testthat::expect_error(scf$DeadWoodTable <- data.frame(a = 1, b = 2, c = 3), "ncol")
+
+  deadwood <- data.frame(Species = c("PinuJeff", "CaloDecu"), Age = c(22L, 33L))
+  scf$DeadWoodTable <- deadwood
+  testthat::expect_identical(
+    as.character(insertDeadWoodTable(scf$DeadWoodTable)),
+    c("DeadWoodTable", "PinuJeff    22", "CaloDecu    33", "")
+  )
+
+  scf$RxZonesMap <- NULL
+  testthat::expect_true(is.na(scf$RxZonesMap))
+  scf$RxZonesMap <- file.path(scf$path, "fire-zones.tif")
+  testthat::expect_identical(as.character(scf$RxZonesMap), "fire-zones.tif")
+})
+
+testthat::test_that("write() puts each Dynamic*Maps table where the parser reads it and stages its maps", {
+  ## The extension's InputParameterParser.cs reads each table, when present, after its static map
+  ## and until the next keyword: the three ignition tables before LightningIgnitionsMap,
+  ## RxIgnitionsMap and AccidentalSuppressionMap, and the suppression table after RxSuppressionMap
+  ## and before GroundSlopeMap.
+  tmp_pth <- withr::local_tempdir("test_SocialClimateFire_dynamic_")
+  maps <- c("acc-10.tif", "ltg-10.tif", "rx-10.tif", "supp-10.tif", "supp-20.tif")
+  for (f in maps) {
+    writeLines("", file.path(tmp_pth, f))
+  }
+  table_of <- function(year, file) data.frame(Year = year, FileName = file.path(tmp_pth, file))
+
+  ext <- .scf_writable(
+    tmp_pth,
+    DynamicAccidentalIgnitionMaps = table_of(10L, maps[[1L]]),
+    DynamicLightningIgnitionMaps = table_of(10L, maps[[2L]]),
+    DynamicRxIgnitionMaps = table_of(10L, maps[[3L]]),
+    DynamicAccidentalSuppressionMaps = table_of(c(10L, 20L), maps[4:5])
+  )
+  ext$write()
+
+  lines <- trimws(readLines(file.path(tmp_pth, ext$files[[1L]])))
+  keyword <- sub("\\s.*$", "", lines)
+  at <- function(x) match(x, keyword)
+  order <- c(
+    "AccidentalIgnitionsMap",
+    "DynamicAccidentalIgnitionMaps",
+    "LightningIgnitionsMap",
+    "DynamicLightningIgnitionMaps",
+    "RxIgnitionsMap",
+    "DynamicRxIgnitionMaps",
+    "AccidentalSuppressionMap",
+    "LightningSuppressionMap",
+    "RxSuppressionMap",
+    "DynamicAccidentalSuppressionMaps",
+    "GroundSlopeMap"
+  )
+  testthat::expect_false(anyNA(at(order)))
+  testthat::expect_false(is.unsorted(at(order)))
+
+  ## the suppression table's rows sit between its keyword and GroundSlopeMap, with relative paths
+  rows <- lines[seq(at("DynamicAccidentalSuppressionMaps") + 1L, at("GroundSlopeMap") - 1L)]
+  rows <- rows[nzchar(rows) & !startsWith(rows, ">>")]
+  testthat::expect_identical(rows, c("10    supp-10.tif", "20    supp-20.tif"))
+
+  ## every map a table names is registered, so it is staged with the scenario
+  testthat::expect_true(all(maps %in% ext$files))
+})

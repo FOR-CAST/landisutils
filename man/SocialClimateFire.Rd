@@ -45,15 +45,18 @@ Other Social Climate Fire helpers:
 
     \item{\code{AccidentalIgnitionsMap}}{Character. Relative file path.}
 
-    \item{\code{DynamicAccidentalIgnitionMaps}}{(Optional) \code{data.frame} with columns \code{Year} and \code{FileName}.}
+    \item{\code{DynamicAccidentalIgnitionMaps}}{(Optional) \code{data.frame} with columns \code{Year} and \code{FileName}.
+\code{FileName} is stored relative to \code{path}; \code{write()} adds each file to \code{files}.}
 
     \item{\code{LightningIgnitionsMap}}{Character. Relative file path.}
 
-    \item{\code{DynamicLightningIgnitionMaps}}{(Optional) \code{data.frame} with columns \code{Year} and \code{FileName}.}
+    \item{\code{DynamicLightningIgnitionMaps}}{(Optional) \code{data.frame} with columns \code{Year} and \code{FileName}.
+\code{FileName} is stored relative to \code{path}; \code{write()} adds each file to \code{files}.}
 
     \item{\code{RxIgnitionsMap}}{Character. Relative file path.}
 
-    \item{\code{DynamicRxIgnitionMaps}}{(Optional) \code{data.frame} with columns \code{Year} and \code{FileName}.}
+    \item{\code{DynamicRxIgnitionMaps}}{(Optional) \code{data.frame} with columns \code{Year} and \code{FileName}.
+\code{FileName} is stored relative to \code{path}; \code{write()} adds each file to \code{files}.}
 
     \item{\code{AccidentalSuppressionMap}}{Character. Relative file path.}
 
@@ -61,7 +64,8 @@ Other Social Climate Fire helpers:
 
     \item{\code{RxSuppressionMap}}{Character. Relative file path.}
 
-    \item{\code{DynamicAccidentalSuppressionMaps}}{(Optional) \code{data.frame} with columns \code{Year} and \code{FileName}.}
+    \item{\code{DynamicAccidentalSuppressionMaps}}{(Optional) \code{data.frame} with columns \code{Year} and \code{FileName}.
+\code{FileName} is stored relative to \code{path}; \code{write()} adds each file to \code{files}.}
 
     \item{\code{GroundSlopeMap}}{Character. Relative file path.}
 

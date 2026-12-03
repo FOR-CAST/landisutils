@@ -139,3 +139,47 @@ testthat::test_that("OutputLandscapeHabitat enforces literal MapFileName placeho
 
   withr::deferred_run()
 })
+
+testthat::test_that("OutputLandscapeHabitat writes distance variables and their map names", {
+  tmp_pth <- withr::local_tempdir("test_OutputLandscapeHabitat_distance_")
+  distance <- data.frame(
+    Name = c("droad", "dwater"),
+    LocalVar = c("reclass2[Open]", "reclass2[LowlandCon]"),
+    Transform = c("none", "ln")
+  )
+
+  ext <- OutputLandscapeHabitat$new(
+    path = tmp_pth,
+    Timestep = 10L,
+    DistanceVariables = distance,
+    DistanceVarMapFileNames = "out/{distance-var-name}-{timestep}.tif",
+    SpeciesModels = list(
+      SPP1 = data.frame(
+        Parameter = c("intercept", "droad"),
+        Type = c("int", "distance"),
+        Value = c(-1, 0.5)
+      )
+    )
+  )
+  ext$write()
+
+  contents <- readLines(file.path(tmp_pth, ext$files[1]))
+  i <- match("DistanceVariables", contents)
+  testthat::expect_identical(
+    contents[i + 1:4],
+    c(
+      ">> Var Name    LocalVar    Transform",
+      ">> --------    --------    ---------",
+      "droad\treclass2[Open]\tnone",
+      "dwater\treclass2[LowlandCon]\tln"
+    )
+  )
+  testthat::expect_true(
+    "DistanceVarMapFileNames    out/{distance-var-name}-{timestep}.tif" %in% contents
+  )
+
+  ## the table can be unset, and is checked for its columns
+  ext$DistanceVariables <- NULL
+  testthat::expect_null(ext$DistanceVariables)
+  testthat::expect_error(ext$DistanceVariables <- distance[, 1:2], "Transform")
+})

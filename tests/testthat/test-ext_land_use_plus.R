@@ -167,3 +167,62 @@ testthat::test_that("LandUsePlus$InputMaps requires `{timestep}` and `.tif`", {
 
   withr::deferred_run()
 })
+
+testthat::test_that("Land Use Plus writes external hooks, establishment, planting and one-age cohorts", {
+  tmp_pth <- withr::local_tempdir("test_LandUsePlus_extras_")
+
+  urban <- landUseType(
+    name = "urban",
+    mapCode = 2L,
+    allowHarvest = "no",
+    preventEstablishment = TRUE,
+    changes = landCoverChange(
+      type = "RemoveTrees",
+      cohorts = cohortSelector("acerrubr", data.frame(low = 50, high = 50, percent = 100))
+    ),
+    plant = "querrubr"
+  )
+  forest <- landUseType(name = "forest", mapCode = 4L, changes = landCoverChange(type = "NoChange"))
+
+  ext <- LandUsePlus$new(
+    path = tmp_pth,
+    Timestep = 1L,
+    InputMaps = "landuse-{timestep}.tif",
+    ExternalScript = "update_landuse.R",
+    ExternalExecutable = "Rscript",
+    LandUses = urban
+  )
+  testthat::expect_length(ext$LandUses, 1L)
+  ext$add_land_use(forest)
+  testthat::expect_error(ext$add_land_use(list(name = "x")), "LandUseType")
+  ext$write()
+
+  contents <- readLines(file.path(tmp_pth, ext$files[1]))
+  testthat::expect_true(all(
+    c(
+      "ExternalScript    update_landuse.R",
+      "ExternalExecutable    Rscript",
+      "PreventEstablishment",
+      "    acerrubr 50(100%)",
+      "Plant            querrubr"
+    ) %in%
+      contents
+  ))
+  ## establishment and planting belong to the land use that asked for them
+  testthat::expect_lt(match("PreventEstablishment", contents), grep("\"forest\"", contents))
+  testthat::expect_equal(sum(contents == "PreventEstablishment"), 1L)
+
+  testthat::expect_error(
+    landUseType(
+      name = "x",
+      mapCode = 1L,
+      changes = landCoverChange("NoChange"),
+      plant = c("a", "b")
+    ),
+    "length(plant) == 1L",
+    fixed = TRUE
+  )
+
+  ext$LandUses <- NULL
+  testthat::expect_identical(ext$LandUses, list())
+})
