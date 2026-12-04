@@ -145,6 +145,7 @@ Collate:
     'landisutils-package.R'
     'plot_growth_curves.R'
     'plot_transitions.R'
+    'pnet_parameters.R'
     'provenance.R'
     'scenarios.R'
     'species.R'
