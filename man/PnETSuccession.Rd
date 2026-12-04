@@ -30,11 +30,13 @@ Shared scenario inputs:
 Other PnET Succession helpers:
 \code{\link[=check_pnet_parameters]{check_pnet_parameters()}},
 \code{\link[=defaultPnETDisturbanceReductions]{defaultPnETDisturbanceReductions()}},
+\code{\link[=defaultPnETSaxtonRawls]{defaultPnETSaxtonRawls()}},
 \code{\link[=prepPNEToutputsites]{prepPNEToutputsites()}},
 \code{\link[=prepPnETClimateFile]{prepPnETClimateFile()}},
 \code{\link[=prepPnETDisturbanceReductions]{prepPnETDisturbanceReductions()}},
 \code{\link[=prepPnETEcoregionParameters]{prepPnETEcoregionParameters()}},
 \code{\link[=prepPnETGenericParameters]{prepPnETGenericParameters()}},
+\code{\link[=prepPnETSaxtonRawlsParameters]{prepPnETSaxtonRawlsParameters()}},
 \code{\link[=prepPnETSpeciesParameters]{prepPnETSpeciesParameters()}},
 \code{\link[=read_pnet_parameters]{read_pnet_parameters()}}
 }

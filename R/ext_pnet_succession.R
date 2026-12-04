@@ -777,3 +777,92 @@ prepPNEToutputsites <- function(
 
   return(file)
 }
+
+#' Default PnET-Succession Saxton and Rawls soil parameters
+#'
+#' The soil texture table PnET-Succession uses to derive water-retention curves
+#' when no `SaxtonAndRawlsParameters` file is given: one row per soil code
+#' (the `SoilType` values of the ecoregion parameters file), with sand and clay
+#' fractions, percent organic matter, a density factor and the gravel fraction.
+#'
+#' @returns tibble with columns `SoilCode`, `Sand`, `Clay`, `PctOM`,
+#'   `DensFactor` and `Gravel`.
+#'
+#' @source `deploy/Defaults/SaxtonAndRawlsParameters.txt` of
+#'   <https://github.com/LANDIS-II-Foundation/Extension-PnET-Succession>, commit
+#'   `a1b02ac0f28bd1843584fa7f16512e76b26295f8`; Apache License 2.0.
+#'
+#' @family PnET Succession helpers
+#'
+#' @export
+defaultPnETSaxtonRawls <- function() {
+  tibble::tribble(
+    ~SoilCode , ~Sand , ~Clay , ~PctOM , ~DensFactor , ~Gravel ,
+    "SAND"    , 0.85  , 0.04  , 2.08   ,           1 ,       0 ,
+    "LOSA"    , 0.80  , 0.05  , 2.33   ,           1 ,       0 ,
+    "SALO"    , 0.63  , 0.10  , 2.52   ,           1 ,       0 ,
+    "LOAM"    , 0.41  , 0.19  , 3.06   ,           1 ,       0 ,
+    "SILO"    , 0.15  , 0.18  , 3.05   ,           1 ,       0 ,
+    "SILT"    , 0.05  , 0.10  , 1.89   ,           1 ,       0 ,
+    "SNCL"    , 0.53  , 0.26  , 2.29   ,           1 ,       0 ,
+    "CLLO"    , 0.29  , 0.32  , 3.51   ,           1 ,       0 ,
+    "SLCL"    , 0.09  , 0.32  , 4.06   ,           1 ,       0 ,
+    "SACL"    , 0.50  , 0.40  , 2.50   ,           1 ,       0 ,
+    "SICL"    , 0.08  , 0.47  , 3.59   ,           1 ,       0 ,
+    "CLAY"    , 0.13  , 0.55  , 2.88   ,           1 ,       0 ,
+    "BEDR"    , 0.10  , 0.10  , 1.00   ,           1 ,       1
+  )
+}
+
+#' Prepare PnET-Succession Saxton and Rawls soil parameters file
+#'
+#' Writes the soil texture table PnET-Succession reads through the main input
+#' file's `SaxtonAndRawlsParameters` keyword. Without one, the extension uses
+#' its own copy of [defaultPnETSaxtonRawls()]; write one to add soil codes or
+#' change a texture.
+#'
+#' @param df `data.frame` with columns `SoilCode`, `Sand`, `Clay`, `PctOM`,
+#'   `DensFactor` and `Gravel` (matched ignoring case), or `NULL` for
+#'   [defaultPnETSaxtonRawls()]. `Sand`, `Clay` and `Gravel` are fractions from
+#'   0 to 1, with `Sand + Clay <= 1`; soil codes must be distinct.
+#'
+#' @template param_path
+#'
+#' @template param_filename
+#'
+#' @template return_file
+#'
+#' @family PnET Succession helpers
+#'
+#' @export
+prepPnETSaxtonRawlsParameters <- function(
+  df = NULL,
+  path,
+  filename = "SaxtonAndRawlsParameters.txt"
+) {
+  df <- df %||% defaultPnETSaxtonRawls()
+  keys <- c("Sand", "Clay", "PctOM", "DensFactor", "Gravel")
+  df <- .pnetTableColumns(df, "SoilCode", keys, "SaxtonAndRawlsParameters")
+  missing_cols <- setdiff(keys, names(df))
+  if (length(missing_cols) > 0L) {
+    stop("missing SaxtonAndRawlsParameters columns: ", paste(missing_cols, collapse = ", "))
+  }
+  df <- df[c("SoilCode", keys)]
+
+  dups <- unique(df$SoilCode[duplicated(df$SoilCode)])
+  if (length(dups) > 0L) {
+    stop("SaxtonAndRawlsParameters soil codes provided twice: ", paste(dups, collapse = ", "))
+  }
+  for (k in c("Sand", "Clay", "Gravel")) {
+    bad <- !is.na(df[[k]]) & (df[[k]] < 0 | df[[k]] > 1)
+    if (any(bad)) {
+      stop(k, " must lie from 0 to 1; not so for ", paste(df$SoilCode[bad], collapse = ", "))
+    }
+  }
+  bad <- !is.na(df$Sand + df$Clay) & df$Sand + df$Clay > 1
+  if (any(bad)) {
+    stop("Sand + Clay exceeds 1 for ", paste(df$SoilCode[bad], collapse = ", "))
+  }
+
+  .pnetWriteTable(df, "SaxtonAndRawlsParameters", file.path(path, filename))
+}
