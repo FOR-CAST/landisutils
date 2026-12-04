@@ -13,7 +13,11 @@ prepPnETGenericParameters(
 \arguments{
 \item{params}{Named list (or two-column \code{data.frame} with columns \code{name} and
 \code{value}) of generic-parameter settings. Names must be drawn from the
-allowed parameter lists above. Boolean values are coerced via \code{\link[=yesno]{yesno()}}.}
+allowed parameter lists above and are written in upstream casing. Values
+for \code{PreventEstablishment}, \code{Wythers}, \code{DTemp}, \code{SoilIceDepth}, \code{InvertPest}, \code{SpinUpWaterStress}, \code{PrecipEventsWithReplacement}, \code{CohortStacking} are written \code{true} or \code{false} via
+\code{\link[=truefalse]{truefalse()}}; \code{Parallel} takes \code{TRUE}, \code{FALSE} or a whole number of
+threads >= 1. Ecoregion parameters must lie in the ranges the extension
+enforces.}
 
 \item{path}{Character. Path specifying a directory to use for the scenario runs.}
 

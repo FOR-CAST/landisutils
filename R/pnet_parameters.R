@@ -155,6 +155,154 @@
   if (anyNA(num[!is.na(x)])) x else num
 }
 
+## Ranges the parser enforces on ecoregion parameters (EcoregionData.cs, Initialize()).
+.pnetEcoregionRanges <- list(
+  RootingDepth = c(0, 1000),
+  PrecIntConst = c(0, 1),
+  PrecLossFrac = c(0, 1),
+  SnowSublimFrac = c(0, 1),
+  Latitude = c(0, 90),
+  LeakageFrostDepth = c(0, 999999),
+  PrecipEvents = c(1, 100),
+  WinterSTD = c(0, 100),
+  MossDepth = c(0, 1000),
+  EvapDepth = c(0, 9999999),
+  LeakageFrac = c(0, 1),
+  RunoffCapture = c(0, 999999),
+  FrostFactor = c(0, 999999)
+)
+
+## Error listing every value of a ranged key that is not a number or lies outside its range.
+## `x` is a named list of columns in upstream casing; `rows` labels their elements.
+.pnetCheckRanges <- function(x, rows, what) {
+  bad <- character(0)
+  for (k in intersect(names(x), names(.pnetEcoregionRanges))) {
+    r <- .pnetEcoregionRanges[[k]]
+    v <- suppressWarnings(as.numeric(x[[k]]))
+    hit <- (is.na(v) | v < r[1] | v > r[2]) & !is.na(x[[k]])
+    if (any(hit)) {
+      bad <- c(
+        bad,
+        sprintf("%s = %s for %s (allowed %s to %s)", k, x[[k]][hit], rows[hit], r[1], r[2])
+      )
+    }
+  }
+  if (length(bad) > 0L) {
+    stop(what, " values outside the range the parser accepts: ", paste(bad, collapse = "; "))
+  }
+  invisible(TRUE)
+}
+
+## Check and rename the columns of a row table: `id` (the row-label column) and `keys`
+## are matched ignoring case and renamed to their upstream casing, `id` first.
+.pnetTableColumns <- function(df, id, keys, what) {
+  stopifnot(is.data.frame(df), nrow(df) > 0L)
+  df <- as.data.frame(df)
+  matched <- .pnetKeyMatch(names(df), c(id, keys))
+  unknown <- names(df)[is.na(matched)]
+  if (length(unknown) > 0L) {
+    stop(
+      "unknown ",
+      what,
+      " columns: ",
+      paste(unknown, collapse = ", "),
+      ". Allowed: ",
+      paste(c(id, keys), collapse = ", ")
+    )
+  }
+  dups <- unique(matched[duplicated(matched)])
+  if (length(dups) > 0L) {
+    stop(what, " columns provided twice: ", paste(dups, collapse = ", "))
+  }
+  if (!id %in% matched) {
+    stop("missing required ", what, " columns: ", id)
+  }
+  names(df) <- matched
+  df[, c(id, setdiff(matched, id)), drop = FALSE]
+}
+
+## Format a row table for writing: logicals as true/false, numbers in full without
+## exponents, formatted per column. The parser counts whitespace-separated values per row,
+## so a missing value, or one containing whitespace, is an error naming its column and row
+## (the first column's value).
+.pnetFormatTable <- function(df) {
+  out <- lapply(df, function(x) {
+    if (is.logical(x)) {
+      y <- ifelse(x, "true", "false")
+    } else if (is.numeric(x)) {
+      y <- format(x, scientific = FALSE, trim = TRUE, drop0trailing = TRUE)
+      y[is.na(x)] <- NA_character_
+    } else {
+      y <- as.character(x)
+    }
+    y
+  })
+  m <- do.call(cbind, out)
+  rows <- as.character(df[[1L]])
+  cells <- function(hit) {
+    idx <- which(hit, arr.ind = TRUE)
+    paste0(colnames(m)[idx[, 2]], " for ", rows[idx[, 1]], collapse = ", ")
+  }
+  if (anyNA(m)) {
+    stop("missing values (NA): ", cells(is.na(m)))
+  }
+  ws <- matrix(grepl("\\s", m), nrow = nrow(m), dimnames = dimnames(m))
+  if (any(ws)) {
+    stop("values contain whitespace, which the parser reads as extra columns: ", cells(ws))
+  }
+  out
+}
+
+## Write a row table whose header keyword is its `LandisData` type.
+.pnetWriteTable <- function(df, type, file) {
+  out <- .pnetFormatTable(df)
+  writeLines(
+    c(
+      insertLandisData(type),
+      paste(c(type, names(df)[-1L]), collapse = "  "),
+      paste(">>", paste(rep("----------", ncol(df)), collapse = "  ")),
+      do.call(paste, c(unname(out), sep = "  ")),
+      ""
+    ),
+    file
+  )
+  file
+}
+
+## Render one generic-parameter value as the parser reads it.
+.pnetGenericValue <- function(key, value) {
+  if (length(value) != 1L || is.na(value)) {
+    stop("PnETGenericParameters ", key, " must be a single non-missing value")
+  }
+  if (key == "Parallel") {
+    if (is.logical(value) || tolower(value) %in% c("true", "false")) {
+      return(truefalse(value))
+    }
+    n <- suppressWarnings(as.numeric(value))
+    if (is.na(n) || n < 1 || n != round(n)) {
+      stop("Parallel must be true, false or a whole number of threads >= 1, not ", value)
+    }
+    return(format(n, scientific = FALSE))
+  }
+  if (key %in% .pnetBooleanKeys) {
+    if (!is.logical(value) && !is.character(value)) {
+      stop("PnETGenericParameters ", key, " must be TRUE or FALSE")
+    }
+    return(truefalse(value))
+  }
+  if (is.logical(value)) {
+    stop("PnETGenericParameters ", key, " is not a true/false parameter")
+  }
+  if (is.numeric(value)) {
+    return(format(value, scientific = FALSE, trim = TRUE, drop0trailing = TRUE))
+  }
+  value <- as.character(value)
+  if (grepl("\\s", value)) {
+    stop("PnETGenericParameters ", key, " contains whitespace: '", value, "'")
+  }
+  value
+}
+
 #' Read a PnET-Succession parameter file
 #'
 #' Reads any of the PnET-Succession input files in the format the extension
