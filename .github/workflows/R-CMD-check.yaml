@@ -1,12 +1,16 @@
 # Workflow derived from https://github.com/r-lib/actions/tree/v2/examples
 # Need help debugging build failures? Start at https://github.com/r-lib/actions#where-to-find-help
 #
-# Two deliberate departures from that example, both marked below:
+# Three deliberate departures from that example, all marked below:
 #   * `development` is a checked branch. Work lands there first and reaches `main` by pull request,
 #     so without it a push to `development` ran nothing at all and the first check of a change was
 #     the pull request that proposed merging it.
 #   * a concurrency group, because the branch above takes many small pushes and each one would
 #     otherwise queue a fresh five-platform matrix while the previous one was still running.
+#   * the R versions are not a fixed list. The `versions` job reads the floor from `Depends: R (>=
+#     x.y)` in DESCRIPTION and checks every minor release from it up to the current release, so
+#     every version the package claims to support is checked, raising the floor needs no edit
+#     here, and nothing drops out as `oldrel-N` shifts with each R release.
 on:
   push:
     branches: [main, master, development]
@@ -26,7 +30,44 @@ concurrency:
   cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 jobs:
+  # Departure: the matrix is built here from DESCRIPTION (see the header).
+  versions:
+    runs-on: ubuntu-latest
+
+    name: R versions to check
+
+    outputs:
+      config: ${{ steps.matrix.outputs.config }}
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - id: matrix
+        name: Build the matrix from the R floor in DESCRIPTION
+        run: |
+          floor=$(grep -oP 'R \(>= *\K[0-9]+\.[0-9]+' DESCRIPTION | head -1)
+          if [ -z "$floor" ]; then
+            echo "::error file=DESCRIPTION::Depends has no 'R (>= x.y)'"
+            exit 1
+          fi
+          ## minor releases from the floor up to, but not including, the current release, which
+          ## the fixed entries in `config` check on all three platforms
+          minors=$(curl -fsSL --retry 3 https://api.r-hub.io/rversions/r-versions | jq -c --arg floor "$floor" '
+            ($floor | split(".") | map(tonumber)) as $f
+            | [.[].version | select(test("^[0-9]+\\.[0-9]+(\\.[0-9]+)?$")) | split(".")[0:2] | map(tonumber)]
+            | unique | map(select(. >= $f)) | .[0:-1] | reverse | map(map(tostring) | join("."))')
+          config=$(jq -cn --argjson minors "$minors" '
+            [{os: "macos-latest", r: "release"},
+             {os: "windows-latest", r: "release"},
+             {os: "ubuntu-latest", r: "devel", "http-user-agent": "release"},
+             {os: "ubuntu-latest", r: "release"}]
+            + ($minors | map({os: "ubuntu-latest", r: .}))')
+          echo "R floor $floor; older releases checked: $minors"
+          echo "config=$config" >> "$GITHUB_OUTPUT"
+
   R-CMD-check:
+    needs: versions
+
     runs-on: ${{ matrix.config.os }}
 
     name: ${{ matrix.config.os }} (${{ matrix.config.r }})
@@ -34,12 +75,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        config:
-          - {os: macos-latest,   r: 'release'}
-          - {os: windows-latest, r: 'release'}
-          - {os: ubuntu-latest,   r: 'devel', http-user-agent: 'release'}
-          - {os: ubuntu-latest,   r: 'release'}
-          - {os: ubuntu-latest,   r: 'oldrel-1'}
+        config: ${{ fromJSON(needs.versions.outputs.config) }}
 
     env:
       GITHUB_PAT: ${{ secrets.GITHUB_TOKEN }}
