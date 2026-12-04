@@ -729,3 +729,101 @@ testthat::test_that("PnETSuccession$write() refuses a file path containing white
     "InitialCommunities.*whitespace|whitespace.*InitialCommunities"
   )
 })
+
+testthat::test_that("prepPnETSpeciesParameters rejects repeated and missing id columns", {
+  tmp_pth <- withr::local_tempdir("test_PnETSpecies_cols_")
+
+  testthat::expect_error(
+    prepPnETSpeciesParameters(data.frame(SpeciesCode = "a", FolN = 1, foln = 2), path = tmp_pth),
+    "provided twice: FolN"
+  )
+  testthat::expect_error(
+    prepPnETSpeciesParameters(data.frame(FolN = 1), path = tmp_pth),
+    "missing required PnETSpeciesParameters columns: SpeciesCode"
+  )
+})
+
+testthat::test_that("prepPnETSpeciesParameters writes a logical column as true/false", {
+  tmp_pth <- withr::local_tempdir("test_PnETSpecies_logical_")
+  spp <- data.frame(SpeciesCode = c("abiebals", "acerrubr"), PreventEstablishment = c(TRUE, FALSE))
+
+  written <- readLines(prepPnETSpeciesParameters(spp, path = tmp_pth))
+  testthat::expect_match(written, "abiebals  true", fixed = TRUE, all = FALSE)
+  testthat::expect_match(written, "acerrubr  false", fixed = TRUE, all = FALSE)
+})
+
+testthat::test_that("prepPnETGenericParameters rejects values the parser cannot read", {
+  tmp_pth <- withr::local_tempdir("test_PnETGeneric_bad_")
+  gen <- function(...) prepPnETGenericParameters(list(...), path = tmp_pth)
+
+  testthat::expect_error(gen(MaintResp = NA), "MaintResp must be a single non-missing value")
+  testthat::expect_error(gen(Wythers = 1), "Wythers must be TRUE or FALSE")
+  testthat::expect_error(gen(MaintResp = TRUE), "MaintResp is not a true/false parameter")
+  testthat::expect_error(gen(ClimateFileName = "my climate.txt"), "contains whitespace")
+  testthat::expect_error(gen(MaintResp = 1, maintresp = 2), "provided twice: MaintResp")
+})
+
+testthat::test_that("prepPnETDisturbanceReductions rejects repeated columns and unknown pools", {
+  tmp_pth <- withr::local_tempdir("test_PnETDistRed_bad_")
+  dr <- defaultPnETDisturbanceReductions()
+
+  dup <- dr
+  dup$Fire <- dup$fire
+  testthat::expect_error(prepPnETDisturbanceReductions(dup, path = tmp_pth), "provided twice")
+
+  bad <- dr
+  bad$Pool[1L] <- "LeafReduction"
+  testthat::expect_error(prepPnETDisturbanceReductions(bad, path = tmp_pth), "Pool values")
+})
+
+testthat::test_that("prepPnETClimateFile rejects repeated, missing and out-of-range columns", {
+  tmp_pth <- withr::local_tempdir("test_PnETClimate_bad_")
+  clim <- pnet_climate_rows()
+
+  dup <- clim
+  dup$tmax <- dup$TMax
+  testthat::expect_error(prepPnETClimateFile(dup, path = tmp_pth), "provided twice: TMax")
+  testthat::expect_error(
+    prepPnETClimateFile(clim[names(clim) != "CO2"], path = tmp_pth),
+    "missing climate columns: CO2"
+  )
+  hot <- clim
+  hot$TMax[1L] <- 90
+  testthat::expect_error(prepPnETClimateFile(hot, path = tmp_pth), "TMax must lie from -80 to 80")
+})
+
+testthat::test_that("prepPnETSaxtonRawlsParameters rejects missing columns and bad fractions", {
+  tmp_pth <- withr::local_tempdir("test_PnETSaxton_bad_")
+  sr <- defaultPnETSaxtonRawls()
+
+  testthat::expect_error(
+    prepPnETSaxtonRawlsParameters(sr[names(sr) != "Gravel"], path = tmp_pth),
+    "missing SaxtonAndRawlsParameters columns: Gravel"
+  )
+  sr$Gravel[1L] <- 1.5
+  testthat::expect_error(
+    prepPnETSaxtonRawlsParameters(sr, path = tmp_pth),
+    "Gravel must lie from 0 to 1; not so for SAND"
+  )
+})
+
+testthat::test_that("PnETSuccession$write() names a file it needs that does not exist", {
+  tmp_pth <- withr::local_tempdir("test_PnETSuccession_absent_")
+  stub <- function(name) {
+    f <- file.path(tmp_pth, name)
+    writeLines("", f)
+    f
+  }
+  ext_pnet <- PnETSuccession$new(
+    path = tmp_pth,
+    StartYear = 2000L,
+    Latitude = 42,
+    InitialCommunities = stub("ic.csv"),
+    InitialCommunitiesMap = stub("ic.tif"),
+    PnETSpeciesParameters = stub("spp.txt"),
+    EcoregionParameters = file.path(tmp_pth, "EcoregionParameters.txt")
+  )
+
+  testthat::expect_error(ext_pnet$write(), "not found: EcoregionParameters")
+  testthat::expect_false(file.exists(file.path(tmp_pth, ext_pnet$files[1])))
+})
