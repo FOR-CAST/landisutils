@@ -1,6 +1,6 @@
 Package: landisutils
 Title: Utilities for Running LANDIS-II Simulations
-Version: 0.0.190
+Version: 0.0.191
 Authors@R: 
     person(c("Alex", "M"), "Chubaty", , "achubaty@for-cast.ca", role = c("aut", "cre"),
            comment = c(ORCID = "0000-0001-7146-8135"))
@@ -9,7 +9,7 @@ Description: Tools and utilities for preparing data for and running
 License: Apache License (>= 2)
 URL: https://for-cast.github.io/landisutils/
 Depends: 
-    R (>= 4.2)
+    R (>= 4.4)
 Imports:
     callr,
     data.table,

@@ -1,3 +1,7 @@
+# landisutils 0.0.191
+
+* landisutils now requires R 4.4 or later. Several functions use `%||%`, which base R provides only from 4.4.0, so on R 4.2 and 4.3 they failed with "could not find function". R CMD check now runs on every R version from that minimum up to the current release.
+
 # landisutils 0.0.190
 
 ## Extension inputs
