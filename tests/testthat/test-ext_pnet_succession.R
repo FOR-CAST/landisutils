@@ -577,3 +577,71 @@ testthat::test_that("prepPnETDisturbanceReductions accepts a subset of pools", {
     c("WoodReduction  0.33  0  0.7  0", "FolReduction  1  0  0  0")
   )
 })
+
+testthat::test_that("defaultPnETSaxtonRawls matches upstream", {
+  ## NOTE: reference values from upstream deploy/Defaults/SaxtonAndRawlsParameters.txt
+  ## <https://github.com/LANDIS-II-Foundation/Extension-PnET-Succession/blob/a1b02ac0f28bd1843584fa7f16512e76b26295f8/deploy/Defaults/SaxtonAndRawlsParameters.txt>
+  sr <- defaultPnETSaxtonRawls()
+
+  testthat::expect_identical(
+    names(sr),
+    c("SoilCode", "Sand", "Clay", "PctOM", "DensFactor", "Gravel")
+  )
+  testthat::expect_identical(
+    sr$SoilCode,
+    c(
+      "SAND",
+      "LOSA",
+      "SALO",
+      "LOAM",
+      "SILO",
+      "SILT",
+      "SNCL",
+      "CLLO",
+      "SLCL",
+      "SACL",
+      "SICL",
+      "CLAY",
+      "BEDR"
+    )
+  )
+  testthat::expect_identical(
+    unlist(sr[sr$SoilCode == "SILO", -1], use.names = FALSE),
+    c(0.15, 0.18, 3.05, 1, 0)
+  )
+  testthat::expect_identical(
+    unlist(sr[sr$SoilCode == "BEDR", -1], use.names = FALSE),
+    c(0.1, 0.1, 1, 1, 1)
+  )
+})
+
+testthat::test_that("prepPnETSaxtonRawlsParameters round-trips", {
+  tmp_pth <- withr::local_tempdir("test_PnETSaxtonRawls_")
+
+  f <- prepPnETSaxtonRawlsParameters(path = tmp_pth)
+  testthat::expect_identical(basename(f), "SaxtonAndRawlsParameters.txt")
+  testthat::expect_match(
+    readLines(f),
+    "^SaxtonAndRawlsParameters\\s+Sand\\s+Clay\\s+PctOM\\s+DensFactor\\s+Gravel$",
+    all = FALSE
+  )
+  x <- read_pnet_parameters(f)
+  testthat::expect_identical(x$type, "SaxtonAndRawlsParameters")
+  testthat::expect_equal(x$table, defaultPnETSaxtonRawls())
+})
+
+testthat::test_that("prepPnETSaxtonRawlsParameters rejects Sand + Clay > 1", {
+  tmp_pth <- withr::local_tempdir("test_PnETSaxtonRawls_bad_")
+  sr <- defaultPnETSaxtonRawls()
+  sr$Clay[1] <- 0.5
+
+  testthat::expect_error(prepPnETSaxtonRawlsParameters(sr, path = tmp_pth), "SAND")
+})
+
+testthat::test_that("prepPnETSaxtonRawlsParameters rejects duplicate soil codes", {
+  tmp_pth <- withr::local_tempdir("test_PnETSaxtonRawls_dup_")
+  sr <- defaultPnETSaxtonRawls()
+  sr$SoilCode[2] <- "SAND"
+
+  testthat::expect_error(prepPnETSaxtonRawlsParameters(sr, path = tmp_pth), "SAND")
+})
