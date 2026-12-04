@@ -1,3 +1,12 @@
+# landisutils 0.0.192
+
+## Reading outputs
+
+* `list_pnet_output_maps()` lists the maps Output-PnET wrote in a run directory, with their output keyword, species, time step and month, by matching the file templates in the extension's input file against the files present. Open them with `read_landis_raster()`.
+* `pnet_output_units()` gives the units in the headers of PnET-Succession's site and cohort tables, which the readers drop from column names.
+* `read_pnet_cohort_output()`, `read_pnet_establishment()` and `read_pnet_site_output()` read the monthly cohort and site tables and the yearly establishment tables PnET-Succession writes for the sites named in `PNEToutputsites`. They look in `Output/<site>/`, where the LANDIS-II v8 images write them, and in `Output/PNEToutputsites/<site>/`. Column names are snake_case without units; cohort rows carry the species and birth year from the file name.
+* `read_pnet_output_tables()` reads the Output-PnET tables (`CohortBalance`, `EstablishmentTable`, `MortalityTable`) and the landscape means by species and by ecoregion written beside each map output, the last three in long form.
+
 # landisutils 0.0.191
 
 * landisutils now requires R 4.4 or later. Several functions use `%||%`, which base R provides only from 4.4.0, so on R 4.2 and 4.3 they failed with "could not find function". R CMD check now runs on every R version from that minimum up to the current release.
