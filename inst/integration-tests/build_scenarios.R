@@ -905,8 +905,18 @@ build_pnet_all_extension <- function(scen_dir, allowed_classes) {
 
   ## ---- PnET-Succession ---------------------------------------------------
   ## Upstream provides EcoregionParameters.txt, SpeciesParameters.txt,
-  ## PnETGenericParameters.txt, disturbance_reductions.txt -- reference
-  ## those verbatim from the PnETSuccession config.
+  ## PnETGenericParameters.txt, disturbance_reductions.txt. The three parameter
+  ## files are read and written again by the package, so the run tests what the
+  ## writers produce from real inputs.
+  pnet_files <- c(
+    SpeciesParameters.txt = "prepPnETSpeciesParameters",
+    PnETGenericParameters.txt = "prepPnETGenericParameters",
+    EcoregionParameters.txt = "prepPnETEcoregionParameters"
+  )
+  for (f in names(pnet_files)) {
+    tab <- read_pnet_parameters(file.path(scen_dir, f))$table
+    do.call(pnet_files[[f]], list(tab, path = scen_dir, filename = f))
+  }
   ext_pnet <- PnETSuccession$new(
     path = scen_dir,
     Timestep = 1L,
@@ -1447,6 +1457,197 @@ build_pnet_all_extension <- function(scen_dir, allowed_classes) {
 }
 
 ## ---------------------------------------------------------------------------
+## Scenario: PnET test cells
+##
+## A 3x3 landscape assembled only by the package's writers. Codes 1-8 are active cells, each
+## its own ecoregion (odd codes on SILO, even on SAND) and initial community (one age-1 cohort
+## of acerrubr in codes 1-4, of pinustro in codes 5-8); code 9 is inactive. Every active cell
+## is a PnET output site, and `.expect_outputs` fails the run if the site tables or the cohort
+## table are not written. Species parameters come from the upstream PnET-Succession v8 example
+## at PNET_REF (_pins.R).
+## ---------------------------------------------------------------------------
+
+build_pnet_test_cells <- function(scen_dir, allowed_classes) {
+  if (!"PnETSuccession" %in% allowed_classes) {
+    return(NULL)
+  }
+  scen_name <- basename(scen_dir)
+  spp <- c("acerrubr", "pinustro")
+
+  ref_dir <- tempfile("pnet-v8-example-")
+  download_refs(
+    sprintf(
+      "https://raw.githubusercontent.com/%s/%s/deploy/examples/biomass-Pnet-succession-example-v8",
+      PNET_REPO,
+      PNET_REF
+    ),
+    ref_dir,
+    c("PnETSpeciesParameters.txt", "species.txt")
+  )
+
+  ## one 3x3 map of codes 1-9 serves as both the initial-communities and the ecoregion map
+  codes <- terra::rast(
+    nrows = 3,
+    ncols = 3,
+    xmin = 0,
+    xmax = 90,
+    ymin = 0,
+    ymax = 90,
+    crs = "EPSG:32617"
+  )
+  terra::values(codes) <- 1:9
+
+  ic_files <- prepInitialCommunities(
+    cohortData = data.table::data.table(
+      pixelGroup = 1:8,
+      speciesCode = rep(spp, each = 4),
+      age = 1L,
+      B = 10L
+    ),
+    pixelGroupMap = codes,
+    path = scen_dir
+  )
+  eco_files <- prepEcoregionsFiles(
+    ecoregion = data.frame(ecoregionGroup = 1:9, active = c(rep("yes", 8), "no")),
+    ecoregionMap = codes,
+    path = scen_dir
+  )
+
+  ## core species rows from the example's species.txt (which writes thousands with commas)
+  core_rows <- grep(
+    paste0("^\\s*(", paste(spp, collapse = "|"), ")\\s"),
+    readLines(file.path(ref_dir, "species.txt")),
+    value = TRUE
+  )
+  core <- utils::read.table(
+    text = gsub(",", "", core_rows),
+    col.names = c(
+      "species",
+      "longevity",
+      "sexualmature",
+      "seeddistance_eff",
+      "seeddistance_max",
+      "resproutprob",
+      "resproutage_min",
+      "resproutage_max",
+      "postfireregen"
+    )
+  )
+  species_file <- prepSpeciesData(core, type = "core", path = scen_dir, filename = "species.txt")
+
+  pnet_spp <- read_pnet_parameters(file.path(ref_dir, "PnETSpeciesParameters.txt"))$table
+  spp_file <- prepPnETSpeciesParameters(pnet_spp[pnet_spp$SpeciesCode %in% spp, ], path = scen_dir)
+  generic_file <- prepPnETGenericParameters(
+    list(PreventEstablishment = TRUE, MaintResp = 0.002),
+    path = scen_dir
+  )
+  eco_file <- prepPnETEcoregionParameters(
+    data.frame(
+      EcoregionName = as.character(1:8),
+      SoilType = rep(c("SILO", "SAND"), 4),
+      RootingDepth = 1000,
+      LeakageFrac = 1,
+      PrecLossFrac = 0,
+      SnowSublimFrac = 0.15,
+      ClimateFileName = "climate.txt"
+    ),
+    path = scen_dir
+  )
+
+  ## the 1700-1979 rows of the example in section 6.1.1 of the PnET-Succession v6.0 user guide,
+  ## stretched to cover the run
+  prepPnETClimateFile(
+    data.frame(
+      Year = "1700-2300",
+      Month = 1:12,
+      TMax = c(1.57, 3.46, 8.54, 15.50, 20.37, 24.39, 26.28, 25.64, 22.07, 16.06, 9.83, 3.77),
+      TMin = c(-7.86, -6.94, -3.16, 2.34, 7.69, 12.38, 14.81, 14.00, 10.13, 4.03, -0.88, -5.33),
+      PAR = c(
+        493.10,
+        671.21,
+        852.52,
+        925.71,
+        873.77,
+        872.04,
+        847.05,
+        842.81,
+        760.33,
+        624.86,
+        463.20,
+        411.67
+      ),
+      Prec = c(
+        96.59,
+        87.36,
+        110.79,
+        110.38,
+        133.10,
+        123.72,
+        135.81,
+        109.89,
+        100.57,
+        89.03,
+        101.25,
+        100.48
+      ),
+      CO2 = 335
+    ),
+    path = scen_dir,
+    filename = "climate.txt"
+  )
+
+  sites_file <- prepPNEToutputsites(
+    data.frame(
+      Site = paste0("cell", 1:8),
+      Row = rep(1:3, each = 3)[1:8],
+      Column = rep(1:3, 3)[1:8]
+    ),
+    path = scen_dir
+  )
+
+  ext_pnet <- PnETSuccession$new(
+    path = scen_dir,
+    Timestep = 1L,
+    StartYear = 2000L,
+    SeedingAlgorithm = "NoDispersal",
+    Latitude = 45,
+    PNEToutputsites = sites_file,
+    InitialCommunities = ic_files[1],
+    InitialCommunitiesMap = ic_files[2],
+    PnETGenericParameters = generic_file,
+    PnETSpeciesParameters = spp_file,
+    EcoregionParameters = eco_file
+  )
+  ext_out <- OutputBiomassPnET$new(path = scen_dir, Timestep = 1L, Species = "all")
+  exts <- filter_extensions_for_image(list(ext_pnet, ext_out), allowed_classes)
+  for (e in exts) {
+    e$write()
+  }
+
+  scenario(
+    name = scen_name,
+    extensions = exts,
+    climate_config = LandisClimateConfig$new(path = scen_dir),
+    path = scen_dir,
+    Duration = 5,
+    EcoregionsFiles = eco_files,
+    SpeciesInputFile = species_file,
+    CellLength = 30,
+    DisturbancesRandomOrder = FALSE,
+    RandomNumberSeed = 1111
+  )
+
+  ## run_in_docker.sh fails the run unless each glob matches a file
+  expect <- c("Output/*/Site.csv", "Output/*/Cohort_*.csv")
+  if (any(vapply(exts, inherits, logical(1), "OutputBiomassPnET"))) {
+    expect <- c(expect, "output/TotalCohorts.csv")
+  }
+  writeLines(expect, file.path(scen_dir, ".expect_outputs"))
+
+  scen_dir
+}
+
+## ---------------------------------------------------------------------------
 ## Scenario: NECN Succession + Social Climate Fire + biomass output extensions
 ##
 ## More targeted than `build_necn_all_extension`: validates that NECN Succession
@@ -1954,6 +2155,7 @@ for (image_id in names(IMAGES)) {
   for (sb in list(
     list(name = "necn_all_extension", builder = build_necn_all_extension),
     list(name = "pnet_all_extension", builder = build_pnet_all_extension),
+    list(name = "pnet_test_cells", builder = build_pnet_test_cells),
     list(name = "necn_scrpple", builder = build_necn_scrpple),
     list(name = "necn_dynamic_fire", builder = build_necn_dynamic_fire),
     list(name = "forcs", builder = build_forcs)

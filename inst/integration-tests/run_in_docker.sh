@@ -23,6 +23,9 @@
 ##
 ## The image's CMD is /bin/bash, so we override the entrypoint to `dotnet`
 ## and pass the console DLL + scenario file as plain arguments.
+##
+## If <scenario_dir>/.expect_outputs exists, each of its lines is a glob that must
+## match at least one file after the run, or the script exits 1.
 
 set -euo pipefail
 
@@ -53,7 +56,7 @@ if [ ! -f "${scen_dir}/${scen_file}" ]; then
   exit 66
 fi
 
-exec docker run --rm \
+docker run --rm \
   --entrypoint dotnet \
   --user "$(id -u):$(id -g)" \
   -v "${scen_dir}:/sim" \
@@ -61,3 +64,16 @@ exec docker run --rm \
   "${image}" \
   "${console}" \
   "${scen_file}"
+
+## A clean exit is not enough for a scenario that lists the outputs it must write: each line of
+## <scenario_dir>/.expect_outputs is a glob, relative to the scenario directory, that must match at
+## least one file.
+if [ -f "${scen_dir}/.expect_outputs" ]; then
+  while IFS= read -r glob || [ -n "${glob}" ]; do
+    [ -z "${glob//[[:space:]]/}" ] && continue
+    if ! (cd "${scen_dir}" && compgen -G "${glob}" > /dev/null); then
+      echo "error: expected output ${glob} not found" >&2
+      exit 1
+    fi
+  done < "${scen_dir}/.expect_outputs"
+fi

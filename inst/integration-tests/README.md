@@ -47,8 +47,8 @@ name ..." or schema-mismatch error fails the run.
 
 ## Scenarios produced
 
-At `TDA_REF` 84741b5 the script produces twelve scenario directories: two
-image-agnostic ones, and five more built once per image (`__release`,
+At `TDA_REF` 84741b5 the script produces fourteen scenario directories: two
+image-agnostic ones, and six more built once per image (`__release`,
 `__uclv2`).
 
 | Directory | Image | Extensions | Source |
@@ -57,6 +57,7 @@ image-agnostic ones, and five more built once per image (`__release`,
 | `biomass_succession_plus_extras` | release (default) | Biomass Succession + the extensions installed in the image | bespoke (Biomass-Succession Core8) |
 | `necn_all_extension__<image>` | each | NECN + disturbance/output extensions | mirrors upstream `tests/TestNECN_AllExtension/` |
 | `pnet_all_extension__<image>` | each | PnET-Succession + disturbance/output extensions | mirrors upstream `tests/TestPnET_AllExtension/` |
+| `pnet_test_cells__<image>` | each | PnET-Succession + PnET output, every input written by the package | bespoke (PnET-Succession v8 example species at `PNET_REF`) |
 | `necn_scrpple__<image>` | each | NECN + Social Climate Fire + biomass outputs | bespoke |
 | `necn_dynamic_fire__<image>` | each | NECN + Dynamic Fire System + Dynamic Biomass Fuels | bespoke |
 | `forcs__<image>` | each | ForC Succession | upstream Extension-ForCS-Succession v8 test |
@@ -67,6 +68,13 @@ outputs from `pnet_all_extension__uclv2`. When the succession extension
 itself is missing from an image, `build_scenarios.R` logs a
 `skipping ... (incompatible with this image)` message and writes no
 directory.
+
+A scenario may also carry an `.expect_outputs` file: one glob per line,
+relative to the scenario directory. After LANDIS-II exits 0,
+`run_in_docker.sh` fails the run unless each glob matches at least one
+file. `pnet_test_cells__<image>` uses it to require the PnET site and
+cohort tables, so a run that ends cleanly without writing them still
+fails.
 
 ## Image selection
 
