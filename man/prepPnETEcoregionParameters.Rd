@@ -25,10 +25,10 @@ created as a side effect of the function.
 }
 \description{
 Writes the PnET ecoregion parameters file (§9 of the user guide).
-One row per active ecoregion. Required columns are listed in
-\link{.pnetEcoregionRequiredCols}; allowed optional columns are listed in
-\link{.pnetEcoregionOptionalCols}. \code{ClimateFileName} is required when the
-top-level \code{ClimateConfigFile} is not in use.
+One row per active ecoregion. Required columns: \code{EcoregionName},
+\code{SoilType}, \code{RootingDepth}, \code{PrecLossFrac}. Other allowed columns, matched
+ignoring case: \code{SoilType}, \code{RootingDepth}, \code{PrecLossFrac}, \code{Latitude}, \code{ClimateFileName}, \code{LeakageFrac}, \code{RunoffCapture}, \code{PrecIntConst}, \code{SnowSublimFrac}, \code{PrecipEvents}, \code{WinterSTD}, \code{MossDepth}, \code{EvapDepth}, \code{FrostFactor}, \code{LeakageFrostDepth}. \code{ClimateFileName} is
+required when the top-level \code{ClimateConfigFile} is not in use.
 }
 \seealso{
 Other PnET Succession helpers:
@@ -38,6 +38,7 @@ Other PnET Succession helpers:
 \code{\link[=prepPnETClimateFile]{prepPnETClimateFile()}},
 \code{\link[=prepPnETDisturbanceReductions]{prepPnETDisturbanceReductions()}},
 \code{\link[=prepPnETGenericParameters]{prepPnETGenericParameters()}},
-\code{\link[=prepPnETSpeciesParameters]{prepPnETSpeciesParameters()}}
+\code{\link[=prepPnETSpeciesParameters]{prepPnETSpeciesParameters()}},
+\code{\link[=read_pnet_parameters]{read_pnet_parameters()}}
 }
 \concept{PnET Succession helpers}

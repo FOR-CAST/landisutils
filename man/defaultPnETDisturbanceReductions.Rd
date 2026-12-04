@@ -25,6 +25,7 @@ Other PnET Succession helpers:
 \code{\link[=prepPnETDisturbanceReductions]{prepPnETDisturbanceReductions()}},
 \code{\link[=prepPnETEcoregionParameters]{prepPnETEcoregionParameters()}},
 \code{\link[=prepPnETGenericParameters]{prepPnETGenericParameters()}},
-\code{\link[=prepPnETSpeciesParameters]{prepPnETSpeciesParameters()}}
+\code{\link[=prepPnETSpeciesParameters]{prepPnETSpeciesParameters()}},
+\code{\link[=read_pnet_parameters]{read_pnet_parameters()}}
 }
 \concept{PnET Succession helpers}

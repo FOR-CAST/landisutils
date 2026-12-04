@@ -1,140 +1,3 @@
-#' Allowed `PnETGenericParameters` keys
-#'
-#' Names of generic PnET parameters that may appear in a `PnETGenericParameters`
-#' input file (see §7 of the LANDIS-II PnET-Succession v6.0 user guide).
-#' Any parameter listed here may instead be set in the
-#' `PnETGenericDefaultParameters.txt` file shipped with the extension; values
-#' supplied here override the defaults.
-#'
-#' @keywords internal
-.pnetGenericParameterKeys <- c(
-  "MaxCanopyLayers",
-  "LayerThreshRatio",
-  "PARunits",
-  "IMAX",
-  "DVPD1",
-  "DVPD2",
-  "BFolResp",
-  "MaintResp",
-  "TOroot",
-  "TOwood",
-  "Q10",
-  "FolLignin",
-  "KWdLit",
-  "InitialNSC",
-  "CFracBiomass",
-  "PrecipEvents",
-  "PrecipEventsWithReplacement",
-  "ETExtCoeff",
-  "RETCropCoeff",
-  "PreventEstablishment",
-  "Wythers",
-  "DTEMP",
-  "MaxPest",
-  "AmaxFrac",
-  "InvertPest",
-  "SoilIceDepth",
-  "LeakageFrostDepth",
-  "FrostFactor",
-  "InitialCommunitiesSpinup",
-  "SpinupWaterStress",
-  "Parallel",
-  "CohortStacking",
-  "CanopySumScale",
-  "CO2HalfSatEff"
-)
-
-#' Required `PnETSpeciesParameters` columns
-#'
-#' Required columns of the `PnETSpeciesParameters` input file (§8 of the
-#' user guide). The first column gives the species name; remaining columns are
-#' physiological parameters that vary by species.
-#'
-#' @keywords internal
-.pnetSpeciesRequiredCols <- c(
-  "SpeciesCode",
-  "FolN",
-  "SLWmax",
-  "SLWDel",
-  "TOfol",
-  "AmaxA",
-  "AmaxB",
-  "HalfSat",
-  "H3",
-  "H4",
-  "PsnAgeRed",
-  "PsnTMin",
-  "PsnTOpt",
-  "k",
-  "FracFol",
-  "FrActWd"
-)
-
-#' Optional `PnETSpeciesParameters` columns
-#'
-#' Optional columns of the `PnETSpeciesParameters` input file (§8).
-#' Many of these parameters can alternatively be supplied as generic values
-#' in the `PnETGenericParameters` file; species-level values always take
-#' precedence.
-#'
-#' @keywords internal
-.pnetSpeciesOptionalCols <- c(
-  "MaxLAI",
-  "TORoot",
-  "TOWood",
-  "H1",
-  "H2",
-  "LeafOnMinT",
-  "PsnTMax",
-  "ColdTol",
-  "DNSC",
-  "FracBelowG",
-  "EstMoist",
-  "EstRad",
-  "CO2HalfSatEff",
-  "CO2AMaxBEff",
-  "O3StomataSens",
-  "O3GrowthSens",
-  "MaxFolN",
-  "FolNShape",
-  "MaxFracFol",
-  "FracFolShape",
-  "LifeForm",
-  "MossScalar"
-)
-
-#' Required `EcoregionParameters` columns (PnET-Succession)
-#'
-#' Required columns of the PnET-Succession ecoregion-parameters input file
-#' (§9 of the user guide). The first column gives the ecoregion name.
-#' `ClimateFileName` may be omitted if the climate library is used (i.e., when
-#' `ClimateConfigFile` is supplied at the top level).
-#'
-#' @keywords internal
-.pnetEcoregionRequiredCols <- c(
-  "EcoregionName",
-  "SoilType",
-  "RootingDepth",
-  "PrecLossFrac",
-  "EvapDepth",
-  "LeakageFrac",
-  "PrecIntConst",
-  "SnowSublimFrac"
-)
-
-#' Optional `EcoregionParameters` columns (PnET-Succession)
-#'
-#' Optional columns of the PnET-Succession ecoregion-parameters input file.
-#'
-#' @keywords internal
-.pnetEcoregionOptionalCols <- c(
-  "Latitude",
-  "ClimateFileName",
-  "RunoffCapture",
-  "MossDepth",
-  "WinterSTD"
-)
-
 #' Disturbance pool reductions used in `DisturbanceReductions`
 #'
 #' Rows of the PnET-Succession `DisturbanceReductions` table (§10 of the
@@ -528,12 +391,15 @@ PnETSuccession <- R6Class(
 #'
 #' Writes a `PnETGenericParameters`-format text file (§7 of the
 #' user guide). Any parameter omitted falls back to the defaults provided in
-#' `PnETGenericDefaultParameters.txt` shipped with the extension. Allowed
-#' parameter names: `r .fmtKeys(.pnetGenericParameterKeys)`.
+#' `PnETGenericDefaultParameters.txt` shipped with the extension. Names are
+#' matched ignoring case. A species parameter set here applies to every
+#' species: `r .fmtKeys(.pnetSpeciesKeys)`. These are set only here:
+#' `r .fmtKeys(.pnetGenericOnlyKeys)`. An ecoregion parameter set here applies
+#' to every ecoregion: `r .fmtKeys(.pnetEcoregionKeys)`.
 #'
 #' @param params Named list (or two-column `data.frame` with columns `name` and
 #'   `value`) of generic-parameter settings. Names must be drawn from the
-#'   allowed parameter list above. Boolean values are coerced via [yesno()].
+#'   allowed parameter lists above. Boolean values are coerced via [yesno()].
 #'
 #' @template param_path
 #'
@@ -553,13 +419,14 @@ prepPnETGenericParameters <- function(params = NULL, path, filename = "PnETGener
   }
 
   stopifnot(is.list(params), !is.null(names(params)))
-  unknown <- setdiff(names(params), .pnetGenericParameterKeys)
+  keys <- c(.pnetSpeciesKeys, .pnetGenericOnlyKeys, .pnetEcoregionKeys)
+  unknown <- names(params)[is.na(.pnetKeyMatch(names(params), keys))]
   if (length(unknown) > 0L) {
     stop(
       "unknown PnETGenericParameters: ",
       paste(unknown, collapse = ", "),
       ". Allowed: ",
-      paste(.pnetGenericParameterKeys, collapse = ", ")
+      paste(keys, collapse = ", ")
     )
   }
 
@@ -594,9 +461,9 @@ prepPnETGenericParameters <- function(params = NULL, path, filename = "PnETGener
 #' Prepare PnET-Succession Species Parameters file
 #'
 #' Writes the PnET species parameters file (§8 of the user guide). One
-#' row per species. Required columns are listed in
-#' [.pnetSpeciesRequiredCols]; allowed optional columns are listed in
-#' [.pnetSpeciesOptionalCols]. Unknown columns trigger an error.
+#' row per species. Required columns: `SpeciesCode`,
+#' `r .fmtKeys(.pnetRequiredKeys)`. Other allowed columns, matched ignoring
+#' case: `r .fmtKeys(.pnetSpeciesKeys)`. Unknown columns trigger an error.
 #'
 #' @param df `data.frame` with one row per species. The first column must be
 #'   `SpeciesCode` (species name as it appears in the LANDIS-II species file).
@@ -614,20 +481,21 @@ prepPnETSpeciesParameters <- function(df = NULL, path, filename = "PnETSpeciesPa
   stopifnot(is.data.frame(df), nrow(df) > 0L)
 
   cols <- colnames(df)
-  missing_required <- setdiff(.pnetSpeciesRequiredCols, cols)
+  keys <- c("SpeciesCode", .pnetSpeciesKeys)
+  missing_required <- setdiff(c("SpeciesCode", .pnetRequiredKeys), .pnetKeyMatch(cols, keys))
   if (length(missing_required) > 0L) {
     stop(
       "missing required PnETSpeciesParameters columns: ",
       paste(missing_required, collapse = ", ")
     )
   }
-  unknown <- setdiff(cols, c(.pnetSpeciesRequiredCols, .pnetSpeciesOptionalCols))
+  unknown <- cols[is.na(.pnetKeyMatch(cols, keys))]
   if (length(unknown) > 0L) {
     stop(
       "unknown PnETSpeciesParameters columns: ",
       paste(unknown, collapse = ", "),
       ". Allowed: ",
-      paste(c(.pnetSpeciesRequiredCols, .pnetSpeciesOptionalCols), collapse = ", ")
+      paste(keys, collapse = ", ")
     )
   }
 
@@ -653,10 +521,10 @@ prepPnETSpeciesParameters <- function(df = NULL, path, filename = "PnETSpeciesPa
 #' Prepare PnET-Succession Ecoregion Parameters file
 #'
 #' Writes the PnET ecoregion parameters file (§9 of the user guide).
-#' One row per active ecoregion. Required columns are listed in
-#' [.pnetEcoregionRequiredCols]; allowed optional columns are listed in
-#' [.pnetEcoregionOptionalCols]. `ClimateFileName` is required when the
-#' top-level `ClimateConfigFile` is not in use.
+#' One row per active ecoregion. Required columns: `EcoregionName`,
+#' `r .fmtKeys(.pnetEcoregionRequired)`. Other allowed columns, matched
+#' ignoring case: `r .fmtKeys(.pnetEcoregionKeys)`. `ClimateFileName` is
+#' required when the top-level `ClimateConfigFile` is not in use.
 #'
 #' @param df `data.frame` with one row per ecoregion. The first column must be
 #'   `EcoregionName` (matching the ecoregion names in the LANDIS-II ecoregion
@@ -675,17 +543,18 @@ prepPnETEcoregionParameters <- function(df = NULL, path, filename = "EcoregionPa
   stopifnot(is.data.frame(df), nrow(df) > 0L)
 
   cols <- colnames(df)
-  missing_required <- setdiff(.pnetEcoregionRequiredCols, cols)
+  keys <- c("EcoregionName", .pnetEcoregionKeys)
+  missing_required <- setdiff(c("EcoregionName", .pnetEcoregionRequired), .pnetKeyMatch(cols, keys))
   if (length(missing_required) > 0L) {
     stop("missing required EcoregionParameters columns: ", paste(missing_required, collapse = ", "))
   }
-  unknown <- setdiff(cols, c(.pnetEcoregionRequiredCols, .pnetEcoregionOptionalCols))
+  unknown <- cols[is.na(.pnetKeyMatch(cols, keys))]
   if (length(unknown) > 0L) {
     stop(
       "unknown EcoregionParameters columns: ",
       paste(unknown, collapse = ", "),
       ". Allowed: ",
-      paste(c(.pnetEcoregionRequiredCols, .pnetEcoregionOptionalCols), collapse = ", ")
+      paste(keys, collapse = ", ")
     )
   }
 
