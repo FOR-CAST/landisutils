@@ -554,7 +554,9 @@ test_that(".biosim_generate_weather staggers the first request", {
 
   elapsed <- system.time(res <- .biosim_generate_weather(modelNames = "X"))[["elapsed"]]
   expect_equal(res, list(ok = TRUE))
-  expect_gte(elapsed, 0.29)
+  ## The 0.3 s stagger has measured as just under 0.29 s on Windows, whose timer is coarser than
+  ## the 10 ms margin this once allowed. 0.25 s still separates a stagger from none (~0 s).
+  expect_gte(elapsed, 0.25)
 })
 
 test_that(".biosim_generate_weather with a timeout retries a failed child and reports its error", {
