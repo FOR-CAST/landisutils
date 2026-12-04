@@ -2,9 +2,11 @@
 #'
 #' Companion output extension to [PnETSuccession]; both share the same user
 #' guide. §11 of the v6.0 guide documents the `LandisData "Output-PnET"`
-#' input file format and the supported output keywords (e.g. `Biomass`,
+#' input file format and the supported output keywords (e.g. `WoodBiomass`,
 #' `LeafAreaIndex`, the `Monthly*` keywords, etc.); §11.5 covers the
 #' output-file-name templates and the `{species}` / `{timestep}` placeholders.
+#' The keywords and template rules here follow the extension's parser
+#' (Output-PnET 6.1), which differs from the guide in places.
 #'
 #' @include ext_utils.R
 #'
@@ -28,8 +30,12 @@ OutputBiomassPnET <- R6Class(
     #' @param Species Character vector of species codes, or `"all"` / `"none"`.
     #' @param Outputs Named list mapping LANDIS-II output keywords (any of
     #'   `r paste0("\\code{", .pnetOutputKeywords, "}", collapse = ", ")`) to character file
-    #'   patterns. Each pattern may contain `{timestep}`, `{species}`,
-    #'   `{month}`, or `{year}` placeholders depending on the keyword.
+    #'   templates. The only placeholders are `{species}` and `{timestep}`.
+    #'   Tables (`r .fmtKeys(.pnetOutputTableKeywords)`) end in `.csv` or
+    #'   `.txt`; every other output is a map ending in `.img`, and
+    #'   `r .fmtKeys(.pnetOutputTimestepEndingKeywords)` must end in
+    #'   `-{timestep}.img` or `_{timestep}.img`, from which the extension
+    #'   derives the name of its summary CSV. No whitespace.
     #'   Use `defaultPnETOutputFiles()` for a sensible default set.
     initialize = function(path, Timestep = NULL, Species = "all", Outputs = NULL) {
       stopifnot(!is.null(path))
@@ -51,10 +57,12 @@ OutputBiomassPnET <- R6Class(
     write = function() {
       stopifnot(!is.null(self$Timestep), !is.null(self$Species))
 
-      species_line <- if (length(self$Species) == 1L && self$Species %in% c("all", "none")) {
-        glue::glue("Species {toupper(self$Species)}")
+      ## the parser reads the first species on the Species line, then one per line
+      sp <- self$Species
+      species_lines <- if (length(sp) == 1L && tolower(sp) %in% c("all", "none")) {
+        paste("Species", toupper(sp))
       } else {
-        glue::glue("Species {paste(self$Species, collapse = ' ')}")
+        c(paste("Species", sp[1L]), sp[-1L])
       }
 
       output_lines <- unlist(lapply(names(self$Outputs), function(nm) {
@@ -65,7 +73,7 @@ OutputBiomassPnET <- R6Class(
         c(
           insertLandisData(private$.LandisData),
           insertValue("Timestep", self$Timestep),
-          species_line,
+          species_lines,
           glue::glue(""),
           output_lines
         ),
@@ -85,7 +93,14 @@ OutputBiomassPnET <- R6Class(
         return(private$.Species)
       } else {
         if (!is.null(value)) {
-          stopifnot(is.character(value), length(value) >= 1L, all(nzchar(value)))
+          stopifnot(
+            is.character(value),
+            length(value) >= 1L,
+            all(nzchar(value)),
+            !anyNA(value),
+            !anyDuplicated(value),
+            !any(grepl("\\s", value))
+          )
         }
         private$.Species <- value
       }
@@ -101,14 +116,7 @@ OutputBiomassPnET <- R6Class(
           private$.Outputs <- list()
           return(invisible())
         }
-        stopifnot(
-          is.list(value),
-          !is.null(names(value)),
-          all(nzchar(names(value))),
-          all(names(value) %in% .pnetOutputKeywords),
-          all(vapply(value, function(v) is.character(v) && length(v) == 1L, logical(1)))
-        )
-        private$.Outputs <- value
+        private$.Outputs <- .pnetCheckOutputs(value)
       }
     }
   )
@@ -121,55 +129,71 @@ OutputBiomassPnET <- R6Class(
 #'
 #' @keywords internal
 .pnetOutputKeywords <- c(
-  "Biomass",
-  "BelowgroundBiomass",
+  "Wood-RootBiomass",
+  "Wood-FoliageBiomass",
   "WoodBiomass",
-  "FoliageBiomass",
-  "RootBiomass",
   "WoodySenescence",
   "FoliageSenescence",
-  "AgeDistribution",
-  "CohortsPerSpecies",
-  "CohortBalance",
-  "LeafAreaIndex",
-  "MonthlyAvgLAI",
-  "Water",
-  "MonthlyAvgWater",
-  "MonthlyEvap",
-  "MonthlyInterception",
-  "MonthlyActualTrans",
-  "MonthlyPotentialTrans",
-  "MonthlyPotentialEvap",
-  "MonthlyLeakage",
-  "MonthlyRunoff",
-  "MonthlyAET",
   "AET",
   "AETAvg",
-  "PET",
-  "AnnualPsn",
+  "LeafAreaIndex",
+  "Establishment",
+  "EstablishmentProbability",
   "MonthlyNetPsn",
-  "MonthlyGrossPsn",
   "MonthlyFolResp",
+  "MonthlyGrossPsn",
   "MonthlyMaintResp",
-  "NSC",
-  "WoodyDebris",
-  "Litter",
-  "SubCanopyPAR",
   "Albedo",
   "MonthlyActiveLayerDepth",
   "MonthlyFrostDepth",
   "MonthlyAvgSnowPack",
+  "MonthlyAvgWater",
+  "MonthlyAvgLAI",
+  "MonthlyEvap",
+  "MonthlyInterception",
+  "MonthlyActualTrans",
+  "MonthlyLeakage",
+  "MonthlyRunoff",
+  "MonthlyAET",
+  "MonthlyPotentialEvap",
+  "MonthlyPotentialTrans",
+  "Water",
+  "SubCanopyPAR",
+  "RootBiomass",
+  "FoliageBiomass",
+  "CohortsPerSpecies",
+  "AnnualPsn",
+  "WoodyDebris",
+  "Litter",
+  "AgeDistribution",
+  "CohortBalance",
   "EstablishmentTable",
-  "EstablishmentProbability",
-  "Establishment",
   "MortalityTable",
+  "NSC",
+  "PET",
   "SiteMossDepth"
+)
+
+## Output-PnET keywords that write tables rather than maps.
+.pnetOutputTableKeywords <- c("CohortBalance", "EstablishmentTable", "MortalityTable")
+
+## Map keywords whose summary CSV name the extension derives by replacing `-{timestep}.img` or
+## `_{timestep}.img` with `.csv` (PlugIn.cs); any other ending leaves the CSV unnamed.
+.pnetOutputTimestepEndingKeywords <- c(
+  "PET",
+  "AETAvg",
+  "AnnualPsn",
+  "MonthlyNetPsn",
+  "Albedo",
+  "MonthlyActiveLayerDepth",
+  "MonthlyFrostDepth"
 )
 
 #' Default `Outputs` list for the PnET Biomass Output extension
 #'
-#' Covers the most commonly enabled outputs (matches the example in the
-#' upstream `OneCellSimulation/biomass.output.txt`).
+#' Covers the most commonly enabled outputs, with the file templates of the
+#' upstream PnET-Succession v8 example
+#' (`deploy/examples/biomass-Pnet-succession-example-v8/biomass.outputPnET.txt`).
 #'
 #' @returns Named list mapping output keywords to relative file patterns.
 #'
@@ -178,13 +202,76 @@ OutputBiomassPnET <- R6Class(
 #' @export
 defaultPnETOutputFiles <- function() {
   list(
-    Biomass = "output/biomass/{species}/biomass-{timestep}.img",
-    LeafAreaIndex = "output/leaf-area-index/lai-{timestep}.img",
-    Water = "output/soil-water/water-{timestep}.img",
-    SubCanopyPAR = "output/sub-canopy-par/scpar-{timestep}.img",
-    AgeDistribution = "output/age-distribution/age-{timestep}.img",
-    CohortBalance = "output/cohort-balance.txt",
-    FoliageSenescence = "output/senescence/foliage-{timestep}.img",
-    WoodySenescence = "output/senescence/woody-{timestep}.img"
+    WoodBiomass = "output/WoodBiomass/WoodBiomass-{species}-{timestep}.img",
+    LeafAreaIndex = "output/LeafAreaIndex/lai{timestep}.img",
+    Water = "output/SoilWater/water{timestep}.img",
+    SubCanopyPAR = "output/SubCanopyPar/SCpar-{timestep}.img",
+    AgeDistribution = "output/AgeDist/Age{timestep}.img",
+    CohortBalance = "output/TotalCohorts.csv"
   )
+}
+
+## Check an `Outputs` list against the Output-PnET parser's rules; returns it unchanged.
+.pnetCheckOutputs <- function(x) {
+  stopifnot(
+    is.list(x),
+    !is.null(names(x)),
+    all(nzchar(names(x))),
+    all(vapply(x, function(v) is.character(v) && length(v) == 1L && !is.na(v), logical(1)))
+  )
+  unknown <- setdiff(names(x), .pnetOutputKeywords)
+  if (length(unknown) > 0L) {
+    stop(
+      "unknown Output-PnET keywords: ",
+      paste(unknown, collapse = ", "),
+      ". Allowed: ",
+      paste(.pnetOutputKeywords, collapse = ", ")
+    )
+  }
+  if (anyDuplicated(names(x))) {
+    stop(
+      "Output-PnET keywords given twice: ",
+      paste(unique(names(x)[duplicated(names(x))]), collapse = ", ")
+    )
+  }
+
+  problems <- character(0)
+  for (k in names(x)) {
+    v <- x[[k]]
+    if (grepl("\\s", v)) {
+      problems <- c(problems, sprintf("%s: '%s' contains whitespace", k, v))
+    }
+    ph <- setdiff(regmatches(v, gregexpr("\\{[^}]*\\}", v))[[1L]], c("{species}", "{timestep}"))
+    if (length(ph) > 0L) {
+      problems <- c(
+        problems,
+        sprintf(
+          "%s: %s is not replaced; use only {species} and {timestep}",
+          k,
+          paste(ph, collapse = ", ")
+        )
+      )
+    }
+    if (k %in% .pnetOutputTableKeywords) {
+      if (!grepl("\\.(csv|txt)$", v)) {
+        problems <- c(problems, sprintf("%s: a table, so its file must end in .csv or .txt", k))
+      }
+    } else if (k %in% .pnetOutputTimestepEndingKeywords) {
+      if (!grepl("[-_]\\{timestep\\}\\.img$", v)) {
+        problems <- c(
+          problems,
+          sprintf(
+            "%s: must end in -{timestep}.img or _{timestep}.img, from which its CSV is named",
+            k
+          )
+        )
+      }
+    } else if (!grepl("\\.img$", v)) {
+      problems <- c(problems, sprintf("%s: a map, so its file must end in .img", k))
+    }
+  }
+  if (length(problems) > 0L) {
+    stop("Output-PnET file templates:\n", paste0("  - ", problems, collapse = "\n"))
+  }
+  x
 }
