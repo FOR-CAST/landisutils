@@ -137,6 +137,31 @@ PnETSuccession <- R6Class(
         !is.null(self$EcoregionParameters)
       )
 
+      ## the extension counts the tokens on each line of its main file, ignoring quotes
+      path_fields <- c(
+        "PNEToutputsites",
+        "InitialCommunities",
+        "InitialCommunitiesMap",
+        "LitterMap",
+        "WoodyDebrisMap",
+        "PnETGenericParameters",
+        "PnETSpeciesParameters",
+        "EcoregionParameters",
+        "DisturbanceReductions",
+        "ClimateConfigFile",
+        "SaxtonAndRawlsParameters"
+      )
+      paths <- unlist(lapply(path_fields, function(f) {
+        if (!is.null(self[[f]])) stats::setNames(self[[f]], f)
+      }))
+      ws <- paths[grepl("\\s", paths)]
+      if (length(ws) > 0L) {
+        stop(
+          "PnET-Succession cannot read a file path containing whitespace: ",
+          paste0(names(ws), " = '", ws, "'", collapse = ", ")
+        )
+      }
+
       writeLines(
         c(
           insertLandisData(private$.LandisData),
@@ -760,22 +785,7 @@ prepPNEToutputsites <- function(
   }
   df <- df[, expected, drop = FALSE]
 
-  header <- paste("PNEToutputsites", paste(expected[-1L], collapse = "  "))
-  rule <- paste(">>", paste(rep("----------", length(expected)), collapse = "  "))
-
-  file <- file.path(path, filename)
-  writeLines(
-    c(
-      insertLandisData("PNEToutputsites"),
-      header,
-      rule,
-      apply(df, 1L, function(x) paste(x, collapse = "  ")),
-      ""
-    ),
-    file
-  )
-
-  return(file)
+  .pnetWriteTable(df, "PNEToutputsites", file.path(path, filename))
 }
 
 #' Default PnET-Succession Saxton and Rawls soil parameters

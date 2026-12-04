@@ -38,9 +38,12 @@ in neither the species nor the generic file (checked when \code{species} is
 given);
 \item \code{Latitude} set in none of the main, ecoregion and generic files (checked
 when \code{main} is given);
-\item no \code{ClimateFileName} column in the ecoregion file while \code{climate_config}
-is \code{FALSE} (checked when \code{ecoregion} is given).
+\item \code{ClimateFileName} set in none of the main, ecoregion and generic files
+while \code{climate_config} is \code{FALSE} (checked when \code{ecoregion} is given).
 }
+
+The last two are skipped when \code{main} names a generic or ecoregion file that
+is not given, since that file could set the parameter.
 }
 \seealso{
 Other PnET Succession helpers:

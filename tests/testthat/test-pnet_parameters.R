@@ -99,7 +99,11 @@ testthat::test_that("check_pnet_parameters requires Latitude exactly once", {
 
   testthat::expect_error(check_pnet_parameters(main = main, ecoregion = fe), "Latitude")
   testthat::expect_error(
-    check_pnet_parameters(main = main0, ecoregion = pnet_fixture("EcoregionParameters.txt")),
+    check_pnet_parameters(
+      main = main0,
+      generic = pnet_fixture("GenericPnETParameters.txt"),
+      ecoregion = pnet_fixture("EcoregionParameters.txt")
+    ),
     "Latitude"
   )
   testthat::expect_identical(
@@ -120,4 +124,49 @@ testthat::test_that("check_pnet_parameters requires ClimateFileName unless clima
 
   testthat::expect_error(check_pnet_parameters(ecoregion = fe), "ClimateFileName")
   testthat::expect_identical(check_pnet_parameters(ecoregion = fe, climate_config = TRUE), TRUE)
+})
+
+testthat::test_that("read_pnet_parameters keeps row names as written", {
+  tmp <- withr::local_tempdir("test_read_pnet_names_")
+  f <- file.path(tmp, "eco.txt")
+  writeLines(
+    c(
+      "LandisData  EcoregionParameters",
+      "EcoregionParameters  RootingDepth  SoilType  PrecLossFrac",
+      "01  1000  CLAY  0.0",
+      "02  800  SAND  0.0"
+    ),
+    f
+  )
+  testthat::expect_identical(read_pnet_parameters(f)$table$EcoregionName, c("01", "02"))
+})
+
+testthat::test_that("check_pnet_parameters finds ClimateFileName in the generic file", {
+  tmp <- withr::local_tempdir("test_check_pnet_climate_generic_")
+  eco <- read_pnet_parameters(pnet_fixture("EcoregionParameters.txt"))$table
+  fe <- prepPnETEcoregionParameters(eco[names(eco) != "ClimateFileName"], path = tmp)
+  fg <- prepPnETGenericParameters(list(ClimateFileName = "climate.txt"), path = tmp)
+
+  testthat::expect_identical(check_pnet_parameters(generic = fg, ecoregion = fe), TRUE)
+})
+
+testthat::test_that("check_pnet_parameters skips set-nowhere checks when a named file is not given", {
+  tmp <- withr::local_tempdir("test_check_pnet_unseen_")
+  main0 <- file.path(tmp, "main0.txt")
+  writeLines(
+    grep(
+      "^Latitude",
+      readLines(pnet_fixture("PnET-succession.txt"), warn = FALSE),
+      value = TRUE,
+      invert = TRUE
+    ),
+    main0
+  )
+
+  ## the main file names generic and ecoregion files, either of which could set Latitude
+  testthat::expect_identical(check_pnet_parameters(main = main0), TRUE)
+  testthat::expect_identical(
+    check_pnet_parameters(main = main0, generic = pnet_fixture("GenericPnETParameters.txt")),
+    TRUE
+  )
 })
