@@ -100,3 +100,122 @@ testthat::test_that("read_pnet_establishment skips a site without the table", {
 
   testthat::expect_identical(unique(read_pnet_establishment(run)$site), "cell1")
 })
+
+testthat::test_that("read_pnet_output_tables reads CohortBalance", {
+  x <- read_pnet_output_tables(pnet_output_run())
+
+  testthat::expect_named(
+    x,
+    c("cohort_balance", "establishment", "mortality", "all_years", "all_years_eco")
+  )
+  testthat::expect_identical(names(x$cohort_balance)[1:3], c("time", "n_cohorts", "average_age"))
+  testthat::expect_contains(names(x$cohort_balance), c("average_wood_root", "sub_canopy_par"))
+  testthat::expect_identical(x$cohort_balance$time, 0:5)
+})
+
+testthat::test_that("read_pnet_output_tables reshapes AllYears to long", {
+  x <- read_pnet_output_tables(pnet_output_run())
+
+  a <- x$all_years
+  testthat::expect_named(a, c("keyword", "time", "species", "value", "units"))
+  testthat::expect_identical(unique(a$keyword), "WoodBiomass")
+  testthat::expect_setequal(a$species, c("acerrubr", "pinustro", "AllSpp"))
+  testthat::expect_identical(unique(a$units), "g/m2")
+  testthat::expect_equal(a$value[a$time == 5L & a$species == "AllSpp"], 48.375)
+
+  e <- x$all_years_eco
+  testthat::expect_named(e, c("keyword", "time", "ecoregion", "value"))
+  testthat::expect_identical(unique(e$keyword), "WoodBiomass")
+  testthat::expect_setequal(e$ecoregion, c(as.character(1:9), "none"))
+  testthat::expect_equal(e$value[e$time == 5L & e$ecoregion == "1"], 43.10548)
+})
+
+testthat::test_that("read_pnet_output_tables reshapes the establishment and mortality tables", {
+  x <- read_pnet_output_tables(pnet_output_run())
+
+  testthat::expect_named(x$establishment, c("time", "method", "species", "n"))
+  testthat::expect_setequal(x$establishment$species, c("acerrubr", "pinustro"))
+  testthat::expect_named(x$mortality, c("time", "cause", "species", "n"))
+  testthat::expect_setequal(
+    x$mortality$cause,
+    c("Succession", "Cold", "Harvest", "Fire", "Wind", "Other")
+  )
+  testthat::expect_type(x$mortality$n, "integer")
+})
+
+testthat::test_that("read_pnet_output_tables takes the config as a path or an object", {
+  run <- pnet_output_run()
+  x <- read_pnet_output_tables(run)
+
+  y <- read_pnet_output_tables(run, config = file.path(run, "output-biomass-pnet.txt"))
+  testthat::expect_identical(y, x)
+
+  cfg <- OutputBiomassPnET$new(
+    path = withr::local_tempdir(),
+    Timestep = 1L,
+    Outputs = list(LeafAreaIndex = "output/LeafAreaIndex/lai{timestep}.img")
+  )
+  z <- read_pnet_output_tables(run, config = cfg)
+  testthat::expect_null(z$cohort_balance)
+  testthat::expect_null(z$mortality)
+  testthat::expect_identical(nrow(z$all_years), 0L)
+})
+
+testthat::test_that("read_pnet_output_tables names a configured table that is missing", {
+  run <- pnet_output_copy()
+  file.remove(file.path(run, "output", "MortalityTable.csv"))
+
+  testthat::expect_error(read_pnet_output_tables(run), "MortalityTable.csv")
+})
+
+testthat::test_that("read_pnet_output_tables needs the Output-PnET input file", {
+  testthat::expect_error(read_pnet_output_tables(withr::local_tempdir()), "output-biomass-pnet.txt")
+  testthat::expect_error(
+    read_pnet_output_tables(pnet_output_run(), config = 1),
+    "OutputBiomassPnET"
+  )
+})
+
+testthat::test_that("list_pnet_output_maps indexes the fixture map", {
+  m <- list_pnet_output_maps(pnet_output_run())
+  testthat::expect_named(m, c("keyword", "species", "timestep", "month", "path"))
+
+  w <- m[m$keyword == "WoodBiomass", ]
+  testthat::expect_identical(nrow(w), 1L)
+  testthat::expect_identical(w$species, "AllSpecies")
+  testthat::expect_identical(w$timestep, 5L)
+  testthat::expect_identical(w$month, NA_integer_)
+  testthat::expect_identical(file.exists(w$path), TRUE)
+
+  n <- m[m$keyword == "MonthlyNetPsn", ]
+  testthat::expect_identical(n$species, NA_character_)
+  testthat::expect_identical(n$timestep, 5L)
+  testthat::expect_identical(n$month, 7L)
+})
+
+testthat::test_that("read_landis_raster reads the listed map", {
+  m <- list_pnet_output_maps(pnet_output_run())
+  r <- read_landis_raster(m$path[m$keyword == "WoodBiomass"])
+
+  testthat::expect_equal(terra::nlyr(r), 1)
+  testthat::expect_equal(dim(r)[1:2], c(3, 3))
+})
+
+testthat::test_that("list_pnet_output_maps matches template text literally", {
+  run <- withr::local_tempdir()
+  map <- file.path(pnet_output_run(), "output", "WoodBiomass", "WoodBiomass-AllSpecies-5.img")
+  dir.create(file.path(run, "out"))
+  file.copy(map, file.path(run, "out", c("lai-3.v.img", "lai-4xv.img")))
+  cfg <- OutputBiomassPnET$new(
+    path = run,
+    Timestep = 1L,
+    Outputs = list(LeafAreaIndex = "out/lai-{timestep}.v.img")
+  )
+
+  m <- list_pnet_output_maps(run, config = cfg)
+  testthat::expect_identical(m$path, file.path(run, "out/lai-3.v.img"))
+  testthat::expect_identical(m$timestep, 3L)
+
+  cfg$Outputs <- list(LeafAreaIndex = "none/lai-{timestep}.img")
+  testthat::expect_identical(nrow(list_pnet_output_maps(run, config = cfg)), 0L)
+})

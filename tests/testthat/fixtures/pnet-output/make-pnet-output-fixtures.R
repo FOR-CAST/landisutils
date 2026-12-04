@@ -9,8 +9,9 @@
 ##        <scen_root>/pnet_test_cells__uclv2 tests/testthat/fixtures/pnet-output/run
 ##
 ## Kept: two output sites (cell1, red maple on SILO; cell6, white pine on SAND) with their
-## Site.csv, Establishment.csv and every Cohort_<species>_<year>.csv; output/TotalCohorts.csv;
-## the WoodBiomass summary tables; and the last WoodBiomass map for all species. Both images
+## Site.csv, Establishment.csv and every Cohort_<species>_<year>.csv; the Output-PnET input file;
+## output/TotalCohorts.csv, EstablishmentTable.csv and MortalityTable.csv; the WoodBiomass
+## summary tables; the last WoodBiomass map for all species; and one monthly NetPsn map. Both images
 ## write site tables to Output/<site>/, not to the Output/PNEToutputsites/<site>/ that the
 ## PnET-Succession source builds, so that is the layout kept here.
 ##
@@ -24,13 +25,19 @@ out_dir <- args[2L]
 
 keep <- c(
   list.files(file.path(run_dir, "Output", c("cell1", "cell6")), full.names = TRUE),
-  file.path(run_dir, "output", "TotalCohorts.csv"),
+  file.path(run_dir, "output-biomass-pnet.txt"),
+  file.path(
+    run_dir,
+    "output",
+    c("TotalCohorts.csv", "EstablishmentTable.csv", "MortalityTable.csv")
+  ),
   list.files(
     file.path(run_dir, "output", "WoodBiomass"),
     pattern = "AllYears.*\\.csv$",
     full.names = TRUE
   ),
-  file.path(run_dir, "output", "WoodBiomass", "WoodBiomass-AllSpecies-5.img")
+  file.path(run_dir, "output", "WoodBiomass", "WoodBiomass-AllSpecies-5.img"),
+  file.path(run_dir, "output", "MonthlyNetPsn", "netpsn-5jul.img")
 )
 stopifnot(all(file.exists(keep)))
 

@@ -22,7 +22,9 @@ covers the Output-PnET input file)
 fields here consume PnET-specific cohort state).
 
 Other PnET Output helpers:
-\code{\link[=defaultPnETOutputFiles]{defaultPnETOutputFiles()}}
+\code{\link[=defaultPnETOutputFiles]{defaultPnETOutputFiles()}},
+\code{\link[=list_pnet_output_maps]{list_pnet_output_maps()}},
+\code{\link[=read_pnet_output_tables]{read_pnet_output_tables()}}
 }
 \concept{PnET Output helpers}
 \section{Super class}{
