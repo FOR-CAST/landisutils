@@ -50,8 +50,9 @@ PnETSuccession <- R6Class(
     #' @param Timestep Integer. Succession timestep in years (recommended <= 10).
     #' @param StartYear Integer. Climate year in which the simulation begins.
     #' @template param_SeedingAlgorithm
-    #' @param Latitude (Optional) Numeric. Global study-site latitude in degrees.
-    #'   Can alternatively be set per-ecoregion in the `EcoregionParameters` file.
+    #' @param Latitude (Optional) Numeric. Global study-site latitude in degrees,
+    #'   0 to 90. Can instead be set per ecoregion in the `EcoregionParameters`
+    #'   file, or in the generic parameters file, but in only one of the three.
     #' @param PNEToutputsites (Optional) Character. Relative file path to the
     #'   `PNEToutputsites` input file (see §12 of the user guide).
     #' @param InitialCommunities Character. Relative file path to the
@@ -124,7 +125,8 @@ PnETSuccession <- R6Class(
       self$CohortBinSize <- CohortBinSize
     },
 
-    #' @description Write extension inputs to disk
+    #' @description Write extension inputs to disk, then check the parameter
+    #'   files it names against each other with [check_pnet_parameters()].
     write = function() {
       stopifnot(
         !is.null(self$StartYear),
@@ -178,6 +180,22 @@ PnETSuccession <- R6Class(
           }
         ),
         file.path(self$path, self$files[1])
+      )
+
+      ## the extension reads these files into one parameter set: check them together
+      existing <- function(f) {
+        if (is.null(f)) {
+          return(NULL)
+        }
+        f <- file.path(self$path, f)
+        if (file.exists(f)) f else NULL
+      }
+      check_pnet_parameters(
+        main = file.path(self$path, self$files[1]),
+        species = existing(self$PnETSpeciesParameters),
+        generic = existing(self$PnETGenericParameters),
+        ecoregion = existing(self$EcoregionParameters),
+        climate_config = !is.null(self$ClimateConfigFile)
       )
 
       ## register input files so the scenario can collect them
@@ -254,7 +272,7 @@ PnETSuccession <- R6Class(
       }
     },
 
-    #' @field Latitude Numeric (optional). Degrees.
+    #' @field Latitude Numeric (optional). Degrees, 0 to 90.
     Latitude = function(value) {
       if (missing(value)) {
         return(private$.Latitude)
@@ -263,7 +281,9 @@ PnETSuccession <- R6Class(
           private$.Latitude <- NULL
           return(invisible())
         }
-        stopifnot(is.numeric(value), value >= -90, value <= 90)
+        if (!is.numeric(value) || length(value) != 1L || is.na(value) || value < 0 || value > 90) {
+          stop("Latitude must be a number from 0 to 90; PnET-Succession rejects southern latitudes")
+        }
         private$.Latitude <- value
       }
     },

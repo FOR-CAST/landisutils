@@ -29,6 +29,7 @@ observations in chronological order. Ozone (\code{O3}) is optional.
 \seealso{
 Other PnET Succession helpers:
 \code{\link{PnETSuccession}},
+\code{\link[=check_pnet_parameters]{check_pnet_parameters()}},
 \code{\link[=defaultPnETDisturbanceReductions]{defaultPnETDisturbanceReductions()}},
 \code{\link[=prepPNEToutputsites]{prepPNEToutputsites()}},
 \code{\link[=prepPnETDisturbanceReductions]{prepPnETDisturbanceReductions()}},

@@ -42,6 +42,7 @@ requested. Two coordinate forms are supported:
 \seealso{
 Other PnET Succession helpers:
 \code{\link{PnETSuccession}},
+\code{\link[=check_pnet_parameters]{check_pnet_parameters()}},
 \code{\link[=defaultPnETDisturbanceReductions]{defaultPnETDisturbanceReductions()}},
 \code{\link[=prepPnETClimateFile]{prepPnETClimateFile()}},
 \code{\link[=prepPnETDisturbanceReductions]{prepPnETDisturbanceReductions()}},

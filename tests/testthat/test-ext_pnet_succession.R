@@ -5,8 +5,8 @@ testthat::test_that("PnET-Succession inputs are properly created", {
 
   tmp_pth <- withr::local_tempdir("test_PnETSuccession_")
 
-  ## stub input files in a temp directory -- the scaffolding only checks that
-  ## referenced paths exist, not that their contents are valid LANDIS-II files.
+  ## stub map and community files in a temp directory -- only their paths are checked.
+  ## The parameter files are the upstream example's, since $write() checks them together.
   ## NOTE: upstream reference uses ".gis" for raster inputs; we use ".tif" here.
   init_comm_csv <- file.path(tmp_pth, "initial-communities.csv")
   init_comm_map <- file.path(tmp_pth, "initial-communities.tif")
@@ -15,8 +15,9 @@ testthat::test_that("PnET-Succession inputs are properly created", {
   generic_params <- file.path(tmp_pth, "GenericPnETParameters.txt")
   outsites <- file.path(tmp_pth, "PNEToutputsites.txt")
 
-  stub_files <- c(init_comm_csv, init_comm_map, spp_params, eco_params, generic_params, outsites)
+  stub_files <- c(init_comm_csv, init_comm_map, outsites)
   purrr::walk2(.x = rep("", length(stub_files)), .y = stub_files, .f = writeLines)
+  file.copy(pnet_fixture(basename(c(spp_params, eco_params, generic_params))), tmp_pth)
 
   ext_pnet <- PnETSuccession$new(
     path = tmp_pth,
@@ -244,6 +245,11 @@ testthat::test_that("PnET-Succession writes and registers its optional inputs", 
     writeLines("", f)
     f
   }
+  ## $write() checks the parameter files together; Latitude is set per ecoregion here
+  file.copy(pnet_fixture("PnETSpeciesParameters.txt"), file.path(tmp_pth, "spp.txt"))
+  eco <- read_pnet_parameters(pnet_fixture("EcoregionParameters.txt"))$table
+  eco$Latitude <- 42
+  prepPnETEcoregionParameters(eco, path = tmp_pth, filename = "eco.txt")
 
   ext_pnet <- PnETSuccession$new(
     path = tmp_pth,
@@ -253,8 +259,8 @@ testthat::test_that("PnET-Succession writes and registers its optional inputs", 
     InitialCommunitiesMap = stub("ic.tif"),
     LitterMap = stub("litter.tif"),
     WoodyDebrisMap = stub("woody.tif"),
-    PnETSpeciesParameters = stub("spp.txt"),
-    EcoregionParameters = stub("eco.txt"),
+    PnETSpeciesParameters = file.path(tmp_pth, "spp.txt"),
+    EcoregionParameters = file.path(tmp_pth, "eco.txt"),
     DisturbanceReductions = stub("dist.txt"),
     ClimateConfigFile = stub("climate.txt"),
     SaxtonAndRawlsParameters = stub("saxton.txt"),
@@ -460,4 +466,38 @@ testthat::test_that("prepPnETEcoregionParameters enforces upstream ranges", {
     x[[k]] <- bad[[k]]
     testthat::expect_error(prepPnETEcoregionParameters(x, path = tmp_pth), k)
   }
+})
+
+testthat::test_that("PnETSuccession Latitude rejects southern values", {
+  tmp_pth <- withr::local_tempdir("test_PnETSuccession_lat_")
+
+  testthat::expect_error(PnETSuccession$new(path = tmp_pth, Latitude = -10))
+})
+
+testthat::test_that("PnETSuccession$write() runs the cross-file check", {
+  tmp_pth <- withr::local_tempdir("test_PnETSuccession_check_")
+  stub <- function(name) {
+    f <- file.path(tmp_pth, name)
+    writeLines("", f)
+    f
+  }
+  spp <- read_pnet_parameters(pnet_fixture("PnETSpeciesParameters.txt"))$table
+  spp$FracBelowG <- 0.3
+  fs <- prepPnETSpeciesParameters(spp, path = tmp_pth)
+  fg <- file.path(tmp_pth, "GenericPnETParameters.txt")
+  fe <- file.path(tmp_pth, "EcoregionParameters.txt")
+  file.copy(pnet_fixture("GenericPnETParameters.txt"), fg)
+  file.copy(pnet_fixture("EcoregionParameters.txt"), fe)
+
+  ext_pnet <- PnETSuccession$new(
+    path = tmp_pth,
+    StartYear = 2000L,
+    Latitude = 42,
+    InitialCommunities = stub("ic.csv"),
+    InitialCommunitiesMap = stub("ic.tif"),
+    PnETGenericParameters = fg,
+    PnETSpeciesParameters = fs,
+    EcoregionParameters = fe
+  )
+  testthat::expect_error(ext_pnet$write(), "FracBelowG")
 })

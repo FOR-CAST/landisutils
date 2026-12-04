@@ -49,3 +49,75 @@ testthat::test_that(".pnetKeyMatch is case-insensitive", {
     c("CO2AMaxBEff", "FrActWd", NA)
   )
 })
+
+testthat::test_that("check_pnet_parameters flags a key in both species and generic", {
+  tmp <- withr::local_tempdir("test_check_pnet_dup_")
+  spp <- read_pnet_parameters(pnet_fixture("PnETSpeciesParameters.txt"))$table
+  spp$MaintResp <- 0.002
+  fs <- prepPnETSpeciesParameters(spp, path = tmp, filename = "spp.txt")
+  fg <- prepPnETGenericParameters(list(MaintResp = 0.002), path = tmp, filename = "gen.txt")
+
+  err <- testthat::expect_error(check_pnet_parameters(species = fs, generic = fg))
+  testthat::expect_match(conditionMessage(err), "MaintResp")
+  testthat::expect_match(conditionMessage(err), "spp.txt", fixed = TRUE)
+  testthat::expect_match(conditionMessage(err), "gen.txt", fixed = TRUE)
+})
+
+testthat::test_that("check_pnet_parameters is case-insensitive", {
+  tmp <- withr::local_tempdir("test_check_pnet_case_")
+  spp <- read_pnet_parameters(pnet_fixture("PnETSpeciesParameters.txt"))$table
+  spp$MaintResp <- 0.002
+  fs <- prepPnETSpeciesParameters(spp, path = tmp, filename = "spp.txt")
+  fg <- file.path(tmp, "gen.txt")
+  writeLines(
+    c("LandisData  PnETGenericParameters", "PnETGenericParameters  Value", "maintresp  0.002"),
+    fg
+  )
+
+  testthat::expect_error(check_pnet_parameters(species = fs, generic = fg), "MaintResp|maintresp")
+})
+
+testthat::test_that("check_pnet_parameters requires the no-default keys across files", {
+  tmp <- withr::local_tempdir("test_check_pnet_required_")
+  spp <- read_pnet_parameters(pnet_fixture("PnETSpeciesParameters.txt"))$table
+  fs <- prepPnETSpeciesParameters(spp[names(spp) != "k"], path = tmp, filename = "spp.txt")
+  fg <- prepPnETGenericParameters(list(K = 0.5), path = tmp, filename = "gen.txt")
+  fg0 <- prepPnETGenericParameters(list(MaintResp = 0.002), path = tmp, filename = "gen0.txt")
+
+  testthat::expect_identical(check_pnet_parameters(species = fs, generic = fg), TRUE)
+  testthat::expect_error(check_pnet_parameters(species = fs, generic = fg0), "\\bK\\b")
+})
+
+testthat::test_that("check_pnet_parameters requires Latitude exactly once", {
+  tmp <- withr::local_tempdir("test_check_pnet_latitude_")
+  main <- pnet_fixture("PnET-succession.txt")
+  eco <- read_pnet_parameters(pnet_fixture("EcoregionParameters.txt"))$table
+  eco$Latitude <- 42
+  fe <- prepPnETEcoregionParameters(eco, path = tmp, filename = "eco.txt")
+  main0 <- file.path(tmp, "main0.txt")
+  writeLines(grep("^Latitude", readLines(main, warn = FALSE), value = TRUE, invert = TRUE), main0)
+
+  testthat::expect_error(check_pnet_parameters(main = main, ecoregion = fe), "Latitude")
+  testthat::expect_error(
+    check_pnet_parameters(main = main0, ecoregion = pnet_fixture("EcoregionParameters.txt")),
+    "Latitude"
+  )
+  testthat::expect_identical(
+    check_pnet_parameters(
+      main = main,
+      species = pnet_fixture("PnETSpeciesParameters.txt"),
+      generic = pnet_fixture("GenericPnETParameters.txt"),
+      ecoregion = pnet_fixture("EcoregionParameters.txt")
+    ),
+    TRUE
+  )
+})
+
+testthat::test_that("check_pnet_parameters requires ClimateFileName unless climate_config", {
+  tmp <- withr::local_tempdir("test_check_pnet_climate_")
+  eco <- read_pnet_parameters(pnet_fixture("EcoregionParameters.txt"))$table
+  fe <- prepPnETEcoregionParameters(eco[names(eco) != "ClimateFileName"], path = tmp)
+
+  testthat::expect_error(check_pnet_parameters(ecoregion = fe), "ClimateFileName")
+  testthat::expect_identical(check_pnet_parameters(ecoregion = fe, climate_config = TRUE), TRUE)
+})

@@ -409,3 +409,110 @@ read_pnet_parameters <- function(file) {
 
   list(type = type, table = table)
 }
+
+#' Check PnET-Succession parameter files against each other
+#'
+#' PnET-Succession reads its main input file and its species, generic and
+#' ecoregion parameter files into one set of parameters, with names compared
+#' ignoring case. This makes the checks the extension makes across those files,
+#' so a problem shows before a run rather than a few seconds into one:
+#'
+#' - a parameter set in more than one file (the extension stops with
+#'   "provided twice");
+#' - a parameter with no shipped default, `r .fmtKeys(.pnetRequiredKeys)`, set
+#'   in neither the species nor the generic file (checked when `species` is
+#'   given);
+#' - `Latitude` set in none of the main, ecoregion and generic files (checked
+#'   when `main` is given);
+#' - no `ClimateFileName` column in the ecoregion file while `climate_config`
+#'   is `FALSE` (checked when `ecoregion` is given).
+#'
+#' @param main,species,generic,ecoregion Each a path to that file, a value
+#'   returned by [read_pnet_parameters()], or `NULL` to leave the file out.
+#'
+#' @param climate_config Logical. `TRUE` when the main file sets
+#'   `ClimateConfigFile`, so the ecoregion file need not name climate files.
+#'
+#' @returns `invisible(TRUE)` if every check passes; otherwise an error listing
+#'   every problem found.
+#'
+#' @family PnET Succession helpers
+#'
+#' @export
+check_pnet_parameters <- function(
+  main = NULL,
+  species = NULL,
+  generic = NULL,
+  ecoregion = NULL,
+  climate_config = FALSE
+) {
+  files <- list(main = main, species = species, generic = generic, ecoregion = ecoregion)
+  files <- files[!vapply(files, is.null, logical(1))]
+  labels <- vapply(
+    names(files),
+    function(nm) if (is.character(files[[nm]])) basename(files[[nm]]) else paste(nm, "file"),
+    character(1)
+  )
+  files <- lapply(files, function(x) if (is.character(x)) read_pnet_parameters(x) else x)
+  keys <- lapply(files, function(x) {
+    if (tolower(x$type) %in% tolower(names(.pnetRowTableKeys))) {
+      names(x$table)[-1L]
+    } else {
+      x$table$name
+    }
+  })
+
+  problems <- character(0)
+
+  ## a key set in more than one file
+  long <- data.frame(
+    key = as.character(unlist(keys, use.names = FALSE)),
+    file = rep(labels, lengths(keys))
+  )
+  long <- long[!duplicated(data.frame(tolower(long$key), long$file)), , drop = FALSE]
+  by_key <- split(long, tolower(long$key))
+  for (d in by_key[vapply(by_key, nrow, integer(1)) > 1L]) {
+    problems <- c(
+      problems,
+      paste0(d$key[1L], " is set in more than one file: ", paste(d$file, collapse = ", "))
+    )
+  }
+
+  ## no-default keys
+  if (!is.null(files$species)) {
+    set <- c(keys$species, keys$generic)
+    absent <- .pnetRequiredKeys[is.na(.pnetKeyMatch(.pnetRequiredKeys, set))]
+    if (length(absent) > 0L) {
+      problems <- c(
+        problems,
+        paste0(
+          "no default, and set in neither the species nor the generic file: ",
+          paste(absent, collapse = ", ")
+        )
+      )
+    }
+  }
+
+  ## Latitude
+  if (!is.null(files$main)) {
+    lat <- unlist(keys[intersect(names(keys), c("main", "ecoregion", "generic"))])
+    if (!any(tolower(lat) == "latitude")) {
+      problems <- c(problems, "Latitude is set in none of the main, ecoregion and generic files")
+    }
+  }
+
+  ## ClimateFileName
+  if (!is.null(files$ecoregion) && !isTRUE(climate_config)) {
+    if (!any(tolower(keys$ecoregion) == "climatefilename")) {
+      problems <- c(
+        problems,
+        "the ecoregion file has no ClimateFileName column and no ClimateConfigFile is used"
+      )
+    }
+  }
+
+  if (length(problems) > 0L) {
+    stop("PnET-Succession parameter files:\n", paste0("  - ", problems, collapse = "\n"))
+  }
+  invisible(TRUE)
+}
