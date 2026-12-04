@@ -1352,9 +1352,6 @@ build_pnet_all_extension <- function(scen_dir, allowed_classes) {
     SiteAgeStats = list(stats = c("MAX")),
     SiteSpeciesStats = list(stats = c("RICH"))
   )
-  ## NOTE: keyword `Biomass` appears in the package's `.pnetOutputKeywords`
-  ## but the v8-release parser only registers extensions like WoodBiomass,
-  ## FoliageBiomass, RootBiomass etc. Use parser-valid keys here.
   ext_obp <- OutputBiomassPnET$new(
     path = scen_dir,
     Timestep = 10L,

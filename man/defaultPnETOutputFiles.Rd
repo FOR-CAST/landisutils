@@ -10,8 +10,9 @@ defaultPnETOutputFiles()
 Named list mapping output keywords to relative file patterns.
 }
 \description{
-Covers the most commonly enabled outputs (matches the example in the
-upstream \code{OneCellSimulation/biomass.output.txt}).
+Covers the most commonly enabled outputs, with the file templates of the
+upstream PnET-Succession v8 example
+(\code{deploy/examples/biomass-Pnet-succession-example-v8/biomass.outputPnET.txt}).
 }
 \seealso{
 Other PnET Output helpers:
