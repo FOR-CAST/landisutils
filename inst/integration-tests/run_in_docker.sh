@@ -14,7 +14,8 @@
 ##   1. <scenario_dir>/.landis_image  -- per-scenario marker file (one image
 ##                                       reference, on the first non-empty line)
 ##   2. LANDIS_IMAGE                  -- environment variable
-##   3. Built-in default              -- ghcr.io/.../landis-ii-v8-release:main
+##   3. Default                       -- LANDIS_IMAGE_RELEASE in _pins.R, the
+##                                       release image pinned by digest
 ##
 ## Other environment overrides:
 ##   LANDIS_CONSOLE_DLL  Path inside the image to Landis.Console.dll.
@@ -35,8 +36,15 @@ scen_file=${2:-"$(basename -- "$scen_dir").txt"}
 
 if [ -f "${scen_dir}/.landis_image" ]; then
   image=$(grep -m1 -v '^[[:space:]]*$' "${scen_dir}/.landis_image" | tr -d '[:space:]')
+elif [ -n "${LANDIS_IMAGE:-}" ]; then
+  image=${LANDIS_IMAGE}
 else
-  image=${LANDIS_IMAGE:-ghcr.io/landis-ii-foundation/landis-ii-v8-release:main}
+  pins="$(dirname -- "$(realpath -- "$0")")/_pins.R"
+  image=$(sed -n 's/^LANDIS_IMAGE_RELEASE <- "\(.*\)"$/\1/p' "${pins}")
+  if [ -z "${image}" ]; then
+    echo "error: no LANDIS_IMAGE_RELEASE found in ${pins}" >&2
+    exit 70
+  fi
 fi
 console=${LANDIS_CONSOLE_DLL:-/opt/landis-ii/Core-Model-v8-LINUX/build/Release/Landis.Console.dll}
 
