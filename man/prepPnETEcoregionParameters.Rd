@@ -28,7 +28,9 @@ Writes the PnET ecoregion parameters file (§9 of the user guide).
 One row per active ecoregion. Required columns: \code{EcoregionName},
 \code{SoilType}, \code{RootingDepth}, \code{PrecLossFrac}. Other allowed columns, matched
 ignoring case: \code{SoilType}, \code{RootingDepth}, \code{PrecLossFrac}, \code{Latitude}, \code{ClimateFileName}, \code{LeakageFrac}, \code{RunoffCapture}, \code{PrecIntConst}, \code{SnowSublimFrac}, \code{PrecipEvents}, \code{WinterSTD}, \code{MossDepth}, \code{EvapDepth}, \code{FrostFactor}, \code{LeakageFrostDepth}. \code{ClimateFileName} is
-required when the top-level \code{ClimateConfigFile} is not in use.
+required when the top-level \code{ClimateConfigFile} is not in use. Values must
+lie in the ranges the extension enforces, e.g. \code{RootingDepth} 0 to 1000 and
+\code{Latitude} 0 to 90.
 }
 \seealso{
 Other PnET Succession helpers:

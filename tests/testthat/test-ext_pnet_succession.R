@@ -85,7 +85,7 @@ testthat::test_that("prepPnETGenericParameters writes a valid file", {
   written <- readLines(f)
   testthat::expect_true(any(grepl('LandisData.*"PnETGenericParameters"', written)))
   testthat::expect_true(any(grepl("^MaxCanopyLayers\\s+4", written)))
-  testthat::expect_true(any(grepl("^Wythers\\s+yes", written)))
+  testthat::expect_true(any(grepl("^Wythers\\s+true$", written)))
   testthat::expect_true(any(grepl("^MaxPest\\s+0\\.3", written)))
 
   testthat::expect_error(
@@ -127,10 +127,6 @@ testthat::test_that("prepPnETSpeciesParameters validates columns", {
   bad$WUEConst <- 0.1
   testthat::expect_error(prepPnETSpeciesParameters(bad, path = tmp_pth), regexp = "WUEConst")
 
-  ## reject missing required column
-  missing <- spp[, setdiff(colnames(spp), "FolN")]
-  testthat::expect_error(prepPnETSpeciesParameters(missing, path = tmp_pth), regexp = "FolN")
-
   withr::deferred_run()
 })
 
@@ -140,7 +136,7 @@ testthat::test_that("prepPnETEcoregionParameters validates columns", {
   eco <- data.frame(
     EcoregionName = c("eco1", "eco2"),
     SoilType = c("CLAY", "LOAM"),
-    RootingDepth = c(1000L, 1200L),
+    RootingDepth = c(1000L, 800L),
     PrecLossFrac = c(0.0, 0.1),
     EvapDepth = c(100L, 100L),
     LeakageFrac = c(1.0, 1.0),
@@ -345,4 +341,123 @@ testthat::test_that("prepPnETEcoregionParameters names a column it does not know
     prepPnETEcoregionParameters(eco, path = tmp_pth),
     "unknown EcoregionParameters columns: SoilDepth"
   )
+})
+
+testthat::test_that("prepPnETGenericParameters writes booleans as true/false", {
+  tmp_pth <- withr::local_tempdir("test_PnETGeneric_bool_")
+
+  written <- readLines(prepPnETGenericParameters(list(Wythers = TRUE), path = tmp_pth))
+  testthat::expect_match(written, "^Wythers\\s+true$", all = FALSE)
+})
+
+testthat::test_that("prepPnETGenericParameters writes keys in upstream casing", {
+  tmp_pth <- withr::local_tempdir("test_PnETGeneric_case_")
+
+  written <- readLines(prepPnETGenericParameters(list(dtemp = FALSE), path = tmp_pth))
+  testthat::expect_match(written, "^DTemp\\s+false$", all = FALSE)
+})
+
+testthat::test_that("prepPnETGenericParameters accepts any species key and generic-only key", {
+  tmp_pth <- withr::local_tempdir("test_PnETGeneric_keys_")
+  params <- list(DNSC = 0.05, FracBelowG = 0.33, CO2AMaxBEff = 1, MaxCanopyLayers = 2L)
+
+  f <- prepPnETGenericParameters(params, path = tmp_pth)
+  testthat::expect_identical(read_pnet_parameters(f)$table$name, names(params))
+})
+
+testthat::test_that("prepPnETGenericParameters validates Parallel", {
+  tmp_pth <- withr::local_tempdir("test_PnETGeneric_parallel_")
+
+  testthat::expect_error(prepPnETGenericParameters(list(Parallel = 0), path = tmp_pth), "Parallel")
+  for (v in list("true", "false", 4L)) {
+    written <- readLines(prepPnETGenericParameters(list(Parallel = v), path = tmp_pth))
+    testthat::expect_match(written, paste0("^Parallel\\s+", v, "$"), all = FALSE)
+  }
+})
+
+testthat::test_that("PnET species and ecoregion writers round-trip the upstream v8 example", {
+  tmp_pth <- withr::local_tempdir("test_PnET_roundtrip_")
+
+  spp <- read_pnet_parameters(pnet_fixture("PnETSpeciesParameters.txt"))$table
+  eco <- read_pnet_parameters(pnet_fixture("EcoregionParameters.txt"))$table
+
+  spp2 <- read_pnet_parameters(prepPnETSpeciesParameters(spp, path = tmp_pth))$table
+  eco2 <- read_pnet_parameters(prepPnETEcoregionParameters(eco, path = tmp_pth))$table
+
+  ## the upstream file writes `k`; the writer uses the parser's own casing, `K`
+  names(spp)[-1] <- .pnetKeyMatch(names(spp)[-1], .pnetSpeciesKeys)
+  testthat::expect_equal(spp2, spp)
+  testthat::expect_equal(eco2, eco)
+  testthat::expect_identical(spp2$FrActWd[spp2$SpeciesCode == "thujocci"], 0.00006)
+})
+
+testthat::test_that("prepPnETSpeciesParameters writes small values in full", {
+  tmp_pth <- withr::local_tempdir("test_PnETSpecies_small_")
+  spp <- data.frame(SpeciesCode = "abiebals", FolN = 1.1, FrActWd = 0.000025)
+
+  written <- readLines(prepPnETSpeciesParameters(spp, path = tmp_pth))
+  testthat::expect_match(written, " 0.000025", fixed = TRUE, all = FALSE)
+  testthat::expect_no_match(written, "e-", fixed = TRUE)
+})
+
+testthat::test_that("prepPnETSpeciesParameters errors on NA naming the cell", {
+  tmp_pth <- withr::local_tempdir("test_PnETSpecies_na_")
+  spp <- data.frame(SpeciesCode = c("abiebals", "acerrubr"), FolN = c(1.1, NA))
+
+  testthat::expect_error(
+    prepPnETSpeciesParameters(spp, path = tmp_pth),
+    "FolN.*acerrubr|acerrubr.*FolN"
+  )
+})
+
+testthat::test_that("prepPnETSpeciesParameters errors on whitespace in a value", {
+  tmp_pth <- withr::local_tempdir("test_PnETSpecies_ws_")
+  spp <- data.frame(SpeciesCode = "abiebals", FolN = 1.1, Lifeform = "tall tree")
+
+  testthat::expect_error(prepPnETSpeciesParameters(spp, path = tmp_pth), "whitespace")
+})
+
+testthat::test_that("prepPnETSpeciesParameters accepts KWdLit and FolLignin; no longer requires H3", {
+  tmp_pth <- withr::local_tempdir("test_PnETSpecies_cols_")
+  spp <- data.frame(SpeciesCode = "abiebals", FolN = 1.1, KWdLit = 0.023, FolLignin = 0.2)
+
+  testthat::expect_no_error(prepPnETSpeciesParameters(spp, path = tmp_pth))
+})
+
+testthat::test_that("prepPnETEcoregionParameters requires only SoilType, RootingDepth, PrecLossFrac", {
+  tmp_pth <- withr::local_tempdir("test_PnETEcoregion_req_")
+  eco <- data.frame(
+    EcoregionName = "eco1",
+    SoilType = "CLAY",
+    RootingDepth = 1000,
+    PrecLossFrac = 0
+  )
+
+  testthat::expect_no_error(prepPnETEcoregionParameters(eco, path = tmp_pth))
+  testthat::expect_error(prepPnETEcoregionParameters(eco[, -4], path = tmp_pth), "PrecLossFrac")
+})
+
+testthat::test_that("prepPnETEcoregionParameters enforces upstream ranges", {
+  tmp_pth <- withr::local_tempdir("test_PnETEcoregion_range_")
+  eco <- data.frame(
+    EcoregionName = "eco1",
+    SoilType = "CLAY",
+    RootingDepth = 1000,
+    PrecLossFrac = 0
+  )
+
+  bad <- list(
+    RootingDepth = 1001,
+    PrecLossFrac = 1.2,
+    Latitude = -5,
+    PrecIntConst = 1.5,
+    SnowSublimFrac = -0.1,
+    LeakageFrac = 2,
+    PrecipEvents = 0
+  )
+  for (k in names(bad)) {
+    x <- eco
+    x[[k]] <- bad[[k]]
+    testthat::expect_error(prepPnETEcoregionParameters(x, path = tmp_pth), k)
+  }
 })

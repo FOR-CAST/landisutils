@@ -399,7 +399,11 @@ PnETSuccession <- R6Class(
 #'
 #' @param params Named list (or two-column `data.frame` with columns `name` and
 #'   `value`) of generic-parameter settings. Names must be drawn from the
-#'   allowed parameter lists above. Boolean values are coerced via [yesno()].
+#'   allowed parameter lists above and are written in upstream casing. Values
+#'   for `r .fmtKeys(.pnetBooleanKeys)` are written `true` or `false` via
+#'   [truefalse()]; `Parallel` takes `TRUE`, `FALSE` or a whole number of
+#'   threads >= 1. Ecoregion parameters must lie in the ranges the extension
+#'   enforces.
 #'
 #' @template param_path
 #'
@@ -420,7 +424,8 @@ prepPnETGenericParameters <- function(params = NULL, path, filename = "PnETGener
 
   stopifnot(is.list(params), !is.null(names(params)))
   keys <- c(.pnetSpeciesKeys, .pnetGenericOnlyKeys, .pnetEcoregionKeys)
-  unknown <- names(params)[is.na(.pnetKeyMatch(names(params), keys))]
+  matched <- .pnetKeyMatch(names(params), keys)
+  unknown <- names(params)[is.na(matched)]
   if (length(unknown) > 0L) {
     stop(
       "unknown PnETGenericParameters: ",
@@ -429,19 +434,15 @@ prepPnETGenericParameters <- function(params = NULL, path, filename = "PnETGener
       paste(keys, collapse = ", ")
     )
   }
+  dups <- unique(matched[duplicated(matched)])
+  if (length(dups) > 0L) {
+    stop("PnETGenericParameters provided twice: ", paste(dups, collapse = ", "))
+  }
+  names(params) <- matched
+  .pnetCheckRanges(params, rep("the generic file", length(params)), "PnETGenericParameters")
 
-  rendered <- vapply(
-    names(params),
-    function(k) {
-      v <- params[[k]]
-      if (is.logical(v)) {
-        v <- yesno(v)
-      }
-      paste0(k, "  ", format(v, scientific = FALSE))
-    },
-    character(1),
-    USE.NAMES = FALSE
-  )
+  values <- vapply(matched, function(k) .pnetGenericValue(k, params[[k]]), character(1))
+  rendered <- paste0(matched, "  ", values)
 
   file <- file.path(path, filename)
   writeLines(
@@ -461,9 +462,12 @@ prepPnETGenericParameters <- function(params = NULL, path, filename = "PnETGener
 #' Prepare PnET-Succession Species Parameters file
 #'
 #' Writes the PnET species parameters file (§8 of the user guide). One
-#' row per species. Required columns: `SpeciesCode`,
-#' `r .fmtKeys(.pnetRequiredKeys)`. Other allowed columns, matched ignoring
-#' case: `r .fmtKeys(.pnetSpeciesKeys)`. Unknown columns trigger an error.
+#' row per species, keyed by `SpeciesCode`. Allowed columns, matched ignoring
+#' case and written in upstream casing: `r .fmtKeys(.pnetSpeciesKeys)`.
+#' Unknown columns trigger an error, as do missing values and values containing
+#' whitespace. Columns may be left out when the generic parameters file sets
+#' them; `r .fmtKeys(.pnetRequiredKeys)` have no default and must be set in one
+#' of the two files.
 #'
 #' @param df `data.frame` with one row per species. The first column must be
 #'   `SpeciesCode` (species name as it appears in the LANDIS-II species file).
@@ -478,44 +482,8 @@ prepPnETGenericParameters <- function(params = NULL, path, filename = "PnETGener
 #'
 #' @export
 prepPnETSpeciesParameters <- function(df = NULL, path, filename = "PnETSpeciesParameters.txt") {
-  stopifnot(is.data.frame(df), nrow(df) > 0L)
-
-  cols <- colnames(df)
-  keys <- c("SpeciesCode", .pnetSpeciesKeys)
-  missing_required <- setdiff(c("SpeciesCode", .pnetRequiredKeys), .pnetKeyMatch(cols, keys))
-  if (length(missing_required) > 0L) {
-    stop(
-      "missing required PnETSpeciesParameters columns: ",
-      paste(missing_required, collapse = ", ")
-    )
-  }
-  unknown <- cols[is.na(.pnetKeyMatch(cols, keys))]
-  if (length(unknown) > 0L) {
-    stop(
-      "unknown PnETSpeciesParameters columns: ",
-      paste(unknown, collapse = ", "),
-      ". Allowed: ",
-      paste(keys, collapse = ", ")
-    )
-  }
-
-  ## SpeciesCode first; remaining columns in df-supplied order
-  cols <- c("SpeciesCode", setdiff(cols, "SpeciesCode"))
-  df <- df[, cols, drop = FALSE]
-
-  file <- file.path(path, filename)
-  writeLines(
-    c(
-      insertLandisData("PnETSpeciesParameters"),
-      paste("PnETSpeciesParameters", paste(cols[-1L], collapse = "  ")),
-      paste(">>", paste(rep("----------", length(cols)), collapse = "  ")),
-      apply(df, 1L, function(x) paste(x, collapse = "  ")),
-      ""
-    ),
-    file
-  )
-
-  return(file)
+  df <- .pnetTableColumns(df, "SpeciesCode", .pnetSpeciesKeys, "PnETSpeciesParameters")
+  .pnetWriteTable(df, "PnETSpeciesParameters", file.path(path, filename))
 }
 
 #' Prepare PnET-Succession Ecoregion Parameters file
@@ -524,7 +492,9 @@ prepPnETSpeciesParameters <- function(df = NULL, path, filename = "PnETSpeciesPa
 #' One row per active ecoregion. Required columns: `EcoregionName`,
 #' `r .fmtKeys(.pnetEcoregionRequired)`. Other allowed columns, matched
 #' ignoring case: `r .fmtKeys(.pnetEcoregionKeys)`. `ClimateFileName` is
-#' required when the top-level `ClimateConfigFile` is not in use.
+#' required when the top-level `ClimateConfigFile` is not in use. Values must
+#' lie in the ranges the extension enforces, e.g. `RootingDepth` 0 to 1000 and
+#' `Latitude` 0 to 90.
 #'
 #' @param df `data.frame` with one row per ecoregion. The first column must be
 #'   `EcoregionName` (matching the ecoregion names in the LANDIS-II ecoregion
@@ -540,40 +510,13 @@ prepPnETSpeciesParameters <- function(df = NULL, path, filename = "PnETSpeciesPa
 #'
 #' @export
 prepPnETEcoregionParameters <- function(df = NULL, path, filename = "EcoregionParameters.txt") {
-  stopifnot(is.data.frame(df), nrow(df) > 0L)
-
-  cols <- colnames(df)
-  keys <- c("EcoregionName", .pnetEcoregionKeys)
-  missing_required <- setdiff(c("EcoregionName", .pnetEcoregionRequired), .pnetKeyMatch(cols, keys))
+  df <- .pnetTableColumns(df, "EcoregionName", .pnetEcoregionKeys, "EcoregionParameters")
+  missing_required <- setdiff(.pnetEcoregionRequired, names(df))
   if (length(missing_required) > 0L) {
     stop("missing required EcoregionParameters columns: ", paste(missing_required, collapse = ", "))
   }
-  unknown <- cols[is.na(.pnetKeyMatch(cols, keys))]
-  if (length(unknown) > 0L) {
-    stop(
-      "unknown EcoregionParameters columns: ",
-      paste(unknown, collapse = ", "),
-      ". Allowed: ",
-      paste(keys, collapse = ", ")
-    )
-  }
-
-  cols <- c("EcoregionName", setdiff(cols, "EcoregionName"))
-  df <- df[, cols, drop = FALSE]
-
-  file <- file.path(path, filename)
-  writeLines(
-    c(
-      insertLandisData("EcoregionParameters"),
-      paste("EcoregionParameters", paste(cols[-1L], collapse = "  ")),
-      paste(">>", paste(rep("----------", length(cols)), collapse = "  ")),
-      apply(df, 1L, function(x) paste(x, collapse = "  ")),
-      ""
-    ),
-    file
-  )
-
-  return(file)
+  .pnetCheckRanges(df[-1L], as.character(df[[1L]]), "EcoregionParameters")
+  .pnetWriteTable(df, "EcoregionParameters", file.path(path, filename))
 }
 
 #' Default PnET-Succession `DisturbanceReductions` table

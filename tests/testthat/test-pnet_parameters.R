@@ -3,10 +3,6 @@
 ## deploy/examples/biomass-Pnet-succession-example-v8/
 ## <https://github.com/LANDIS-II-Foundation/Extension-PnET-Succession/tree/master/deploy/examples/biomass-Pnet-succession-example-v8>
 
-pnet_fixture <- function(file) {
-  testthat::test_path("fixtures", "pnet-v8-example", file)
-}
-
 testthat::test_that("read_pnet_parameters reads the upstream v8 species file", {
   x <- read_pnet_parameters(pnet_fixture("PnETSpeciesParameters.txt"))
 
