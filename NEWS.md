@@ -3,9 +3,9 @@
 ## Reading outputs
 
 * `list_pnet_output_maps()` lists the maps Output-PnET wrote in a run directory, with their output keyword, species, time step and month, by matching the file templates in the extension's input file against the files present. Open them with `read_landis_raster()`.
-* `pnet_output_units()` gives the units in the headers of PnET-Succession's site and cohort tables, which the readers drop from column names.
-* `read_pnet_cohort_output()`, `read_pnet_establishment()` and `read_pnet_site_output()` read the monthly cohort and site tables and the yearly establishment tables PnET-Succession writes for the sites named in `PNEToutputsites`. They look in `Output/<site>/`, where the LANDIS-II v8 images write them, and in `Output/PNEToutputsites/<site>/`. Column names are snake_case without units; cohort rows carry the species and birth year from the file name.
-* `read_pnet_output_tables()` reads the Output-PnET tables (`CohortBalance`, `EstablishmentTable`, `MortalityTable`) and the landscape means by species and by ecoregion written beside each map output, the last three in long form.
+* `pnet_output_units()` gives the units in the headers of PnET-Succession's site and cohort tables and of Output-PnET's `CohortBalance` table, which the readers drop from column names. A name can have different units in different tables.
+* `read_pnet_cohort_output()`, `read_pnet_establishment()` and `read_pnet_site_output()` read the monthly cohort and site tables, and the establishment tables (one row per succession time step and species), that PnET-Succession writes for the sites named in `PNEToutputsites`. They look in `Output/<site>/`, where the LANDIS-II v8 images write them, and in `Output/PNEToutputsites/<site>/`. Column names are snake_case without units; cohort rows carry the species and birth year from the file name.
+* `read_pnet_output_tables()` reads the Output-PnET tables (`CohortBalance`, `EstablishmentTable`, `MortalityTable`) and the landscape summaries by species and means by ecoregion that some map outputs write beside their maps. All but `CohortBalance` are returned in long form.
 
 # landisutils 0.0.191
 

@@ -14,14 +14,16 @@ them all. Naming a site with no output is an error that lists the sites
 present.}
 }
 \value{
-A tibble with columns \code{site}, \code{year} (the simulation year, counted
-from 1, not the calendar year that the site tables carry), \code{species},
+A tibble with columns \code{site}, \code{year} (the LANDIS-II time of the
+succession time step, in years from the start of the run: with a 10-year
+time step it runs 10, 20, ...; not the calendar year the site tables
+carry), \code{species},
 \code{pest}, \code{fwater_avg}, \code{frad_avg}, \code{active_months} and \code{est} (logical:
 whether the species established).
 }
 \description{
 Reads the establishment tables (\code{Establishment.csv}) PnET-Succession writes
-at each output site: for each year and species, the probability of
+at each output site: for each succession time step and species, the probability of
 establishment and the water and light terms it was computed from. Sites are
 found as for \code{\link[=read_pnet_site_output]{read_pnet_site_output()}}; a site without the table is skipped.
 }

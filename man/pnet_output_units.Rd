@@ -2,24 +2,30 @@
 % Please edit documentation in R/pnet_output.R
 \name{pnet_output_units}
 \alias{pnet_output_units}
-\title{Units of PnET-Succession site and cohort output}
+\title{Units of PnET-Succession and Output-PnET table columns}
 \source{
-The headers as PnET-Succession v8 (PnETCohorts 2.4.2) writes them;
-their text is defined in \code{Library-PnET-Cohort/src/OutputHeaders.cs}
-(\url{https://github.com/LANDIS-II-Foundation/Library-PnET-Cohort}).
+The headers as PnET-Succession v8 (PnETCohorts 2.4.2) writes them,
+defined in \code{Library-PnET-Cohort/src/OutputHeaders.cs}
+(\url{https://github.com/LANDIS-II-Foundation/Library-PnET-Cohort}), and the
+\code{CohortBalance} header Output-PnET writes, defined in
+\code{Extension-Output-Biomass-PnET/src/OutputAggregatedTable.cs}
+(\url{https://github.com/LANDIS-II-Foundation/Extension-Output-Biomass-PnET}).
 }
 \usage{
 pnet_output_units()
 }
 \value{
-A tibble with columns \code{file} (\code{"Site.csv"} or \code{"Cohort_*.csv"}),
-\code{column} (the cleaned column name) and \code{units}.
+A tibble with columns \code{file} (\code{"Site.csv"}, \code{"Cohort_*.csv"} or
+\code{"CohortBalance"}), \code{column} (the cleaned column name) and \code{units}.
 }
 \description{
 The units PnET-Succession gives in the column headers of its site and
-cohort tables, which \code{\link[=read_pnet_site_output]{read_pnet_site_output()}} and
-\code{\link[=read_pnet_cohort_output]{read_pnet_cohort_output()}} remove from the column names. Columns marked
-unitless (\verb{(-)}) or with no units in their header are not listed.
+cohort tables, and Output-PnET in the header of its \code{CohortBalance} table,
+which \code{\link[=read_pnet_site_output]{read_pnet_site_output()}}, \code{\link[=read_pnet_cohort_output]{read_pnet_cohort_output()}} and
+\code{\link[=read_pnet_output_tables]{read_pnet_output_tables()}} remove from the column names. A name can have
+different units in different tables: \code{litter} is in gDW_m2 in \code{Site.csv}
+and in kgDW/m2 in \code{CohortBalance}. Columns marked unitless (\verb{(-)}) or with
+no units in their header are not listed.
 }
 \examples{
 u <- pnet_output_units()
@@ -42,5 +48,12 @@ Other PnET Succession helpers:
 \code{\link[=read_pnet_establishment]{read_pnet_establishment()}},
 \code{\link[=read_pnet_parameters]{read_pnet_parameters()}},
 \code{\link[=read_pnet_site_output]{read_pnet_site_output()}}
+
+Other PnET Output helpers:
+\code{\link{OutputBiomassPnET}},
+\code{\link[=defaultPnETOutputFiles]{defaultPnETOutputFiles()}},
+\code{\link[=list_pnet_output_maps]{list_pnet_output_maps()}},
+\code{\link[=read_pnet_output_tables]{read_pnet_output_tables()}}
 }
+\concept{PnET Output helpers}
 \concept{PnET Succession helpers}

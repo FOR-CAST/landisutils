@@ -87,6 +87,21 @@ testthat::test_that("pnet_output_units maps cleaned names to units", {
   testthat::expect_false(any(u$units == "-"))
 })
 
+testthat::test_that("pnet_output_units gives the CohortBalance units", {
+  u <- pnet_output_units()
+  cb <- u[u$file == "CohortBalance", ]
+
+  testthat::expect_identical(cb$units[cb$column == "litter"], "kgDW/m2")
+  testthat::expect_identical(cb$units[cb$column == "average_water"], "mm/m")
+  testthat::expect_setequal(
+    cb$column,
+    setdiff(
+      names(read_pnet_output_tables(pnet_output_run())$cohort_balance),
+      c("time", "n_cohorts", "average_age")
+    )
+  )
+})
+
 testthat::test_that("read_pnet_cohort_output names the species present", {
   testthat::expect_error(
     read_pnet_cohort_output(pnet_output_run(), species = "abiebals"),

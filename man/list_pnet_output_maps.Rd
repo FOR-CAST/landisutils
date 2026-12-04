@@ -31,6 +31,7 @@ not \code{\link[terra:rast]{terra::rast()}}, which mirrors it vertically.
 Other PnET Output helpers:
 \code{\link{OutputBiomassPnET}},
 \code{\link[=defaultPnETOutputFiles]{defaultPnETOutputFiles()}},
+\code{\link[=pnet_output_units]{pnet_output_units()}},
 \code{\link[=read_pnet_output_tables]{read_pnet_output_tables()}}
 }
 \concept{PnET Output helpers}
