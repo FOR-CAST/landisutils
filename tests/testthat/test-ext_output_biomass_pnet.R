@@ -162,3 +162,18 @@ testthat::test_that("OutputBiomassPnET requires -{timestep}.img for PET", {
     Outputs = list(PET = "output/pet-{timestep}.img")
   ))
 })
+
+testthat::test_that("OutputBiomassPnET rejects repeated keywords, spaces and non-table files", {
+  tmp_pth <- withr::local_tempdir("test_OutputBiomassPnET_bad_")
+  out <- function(outputs) OutputBiomassPnET$new(path = tmp_pth, Timestep = 1L, Outputs = outputs)
+
+  testthat::expect_error(
+    out(list(Water = "w-{timestep}.img", Water = "x-{timestep}.img")),
+    "given twice: Water"
+  )
+  testthat::expect_error(out(list(Water = "soil water-{timestep}.img")), "contains whitespace")
+  testthat::expect_error(
+    out(list(CohortBalance = "output/TotalCohorts.img")),
+    "CohortBalance: a table"
+  )
+})

@@ -170,3 +170,57 @@ testthat::test_that("check_pnet_parameters skips set-nowhere checks when a named
     TRUE
   )
 })
+
+testthat::test_that("read_pnet_parameters rejects malformed files", {
+  tmp <- withr::local_tempdir("test_read_pnet_bad_")
+  write <- function(name, lines) {
+    f <- file.path(tmp, name)
+    writeLines(lines, f)
+    f
+  }
+
+  testthat::expect_error(
+    read_pnet_parameters(write("nolandis.txt", "EcoregionParameters  RootingDepth")),
+    "LandisData"
+  )
+  testthat::expect_error(
+    read_pnet_parameters(write("noheader.txt", c("LandisData  EcoregionParameters", "eco1  1000"))),
+    "no header line"
+  )
+  testthat::expect_error(
+    read_pnet_parameters(write(
+      "dups.txt",
+      c(
+        "LandisData  EcoregionParameters",
+        "EcoregionParameters  RootingDepth  rootingdepth",
+        "eco1  1000  1000"
+      )
+    )),
+    "provided twice: rootingdepth"
+  )
+  testthat::expect_error(
+    read_pnet_parameters(write(
+      "short.txt",
+      c(
+        "LandisData  EcoregionParameters",
+        "EcoregionParameters  RootingDepth  SoilType",
+        "eco1  1000"
+      )
+    )),
+    "line\\(s\\) 3 do not"
+  )
+})
+
+testthat::test_that("check_pnet_parameters takes values from read_pnet_parameters", {
+  tmp <- withr::local_tempdir("test_check_pnet_read_")
+  species <- read_pnet_parameters(pnet_fixture("PnETSpeciesParameters.txt"))
+  generic <- read_pnet_parameters(prepPnETGenericParameters(
+    list(MaintResp = 0.002, FolN = 1.5),
+    path = tmp
+  ))
+
+  testthat::expect_error(
+    check_pnet_parameters(species = species, generic = generic),
+    "FolN is set in more than one file: species file, generic file"
+  )
+})

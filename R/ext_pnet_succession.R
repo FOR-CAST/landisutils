@@ -161,6 +161,14 @@ PnETSuccession <- R6Class(
           paste0(names(ws), " = '", ws, "'", collapse = ", ")
         )
       }
+      ## every named file is registered below, so each must exist; check before writing
+      absent <- paths[!file.exists(file.path(self$path, paths))]
+      if (length(absent) > 0L) {
+        stop(
+          "PnET-Succession input files not found: ",
+          paste0(names(absent), " = '", absent, "'", collapse = ", ")
+        )
+      }
 
       writeLines(
         c(
@@ -208,18 +216,12 @@ PnETSuccession <- R6Class(
       )
 
       ## the extension reads these files into one parameter set: check them together
-      existing <- function(f) {
-        if (is.null(f)) {
-          return(NULL)
-        }
-        f <- file.path(self$path, f)
-        if (file.exists(f)) f else NULL
-      }
+      in_path <- function(f) if (!is.null(f)) file.path(self$path, f)
       check_pnet_parameters(
         main = file.path(self$path, self$files[1]),
-        species = existing(self$PnETSpeciesParameters),
-        generic = existing(self$PnETGenericParameters),
-        ecoregion = existing(self$EcoregionParameters),
+        species = in_path(self$PnETSpeciesParameters),
+        generic = in_path(self$PnETGenericParameters),
+        ecoregion = in_path(self$EcoregionParameters),
         climate_config = !is.null(self$ClimateConfigFile)
       )
 
