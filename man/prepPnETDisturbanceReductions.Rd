@@ -27,9 +27,10 @@ created as a side effect of the function.
 \description{
 Writes the disturbance reductions file (§10 of the user guide),
 which specifies how each disturbance partitions biomass into / out of the
-dead pools. Rows correspond to the five reductions in
-\link{.pnetDisturbancePools}; remaining columns are the disturbance types
-active in the scenario (e.g. \code{fire}, \code{wind}, \code{harvest}, \code{bda}).
+dead pools. Rows are any of the five reductions in
+\link{.pnetDisturbancePools}, written in that order; the other columns are any
+of the disturbance types the extension reads: \code{fire}, \code{wind}, \code{bda},
+\code{harvest} (matched ignoring case).
 }
 \seealso{
 Other PnET Succession helpers:

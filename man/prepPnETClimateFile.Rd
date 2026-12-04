@@ -8,8 +8,10 @@ prepPnETClimateFile(df = NULL, path, filename = "PnET_climate.txt")
 }
 \arguments{
 \item{df}{\code{data.frame} with columns \code{Year}, \code{Month}, \code{TMax}, \code{TMin}, \code{PAR},
-\code{Prec}, \code{CO2}, and optionally \code{O3}. \code{Year} may be a 4-digit integer or a
-range string of the form \code{"1700-1979"} (see §6.3.1).}
+\code{Prec}, \code{CO2}, and optionally \code{O3}, matched ignoring case; other columns
+are dropped with a message. \code{Year} may be a 4-digit integer or a range
+string of the form \code{"1700-1979"} (see §6.3.1). As the extension requires,
+\code{TMax} must lie from -80 to 80 and \code{TMin} from -80 to \code{TMax}.}
 
 \item{path}{Character. Path specifying a directory to use for the scenario runs.}
 

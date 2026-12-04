@@ -129,6 +129,9 @@
   "CohortStacking"
 )
 
+## Disturbance columns the DisturbanceReductions table may have (Allocation.cs).
+.pnetDisturbanceTypes <- c("fire", "wind", "bda", "harvest")
+
 ## Name given to the first column of each row-table file, by its `LandisData` type. The
 ## table keyword in the header line is the type itself.
 .pnetRowTableKeys <- c(

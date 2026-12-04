@@ -186,15 +186,16 @@ testthat::test_that("prepPnETDisturbanceReductions defaults match user-guide exa
 testthat::test_that("prepPnETClimateFile writes header and rows", {
   tmp_pth <- withr::local_tempdir("test_PnETClimate_")
 
+  ## NOTE: rows 1980-1 and 1980-2 of the example in section 6.1.1 of the PnET-Succession
+  ## v6.0 user guide (deploy/docs/ in the upstream repository)
   clim <- data.frame(
-    Year = 1980L:1981L,
-    Month = c(1L, 1L),
-    TMax = c(-0.4, 1.6),
-    TMin = c(-10, -7.2),
-    PAR = c(47.78, 53.32),
-    Prec = c(697.67, 496.07),
-    CO2 = c(338, 338),
-    stringsAsFactors = FALSE
+    Year = 1980L,
+    Month = 1:2,
+    TMax = c(1.57, -0.37),
+    TMin = c(-7.21, -9.99),
+    PAR = c(496.07, 697.67),
+    Prec = c(53.32, 47.78),
+    CO2 = 338
   )
 
   f <- prepPnETClimateFile(clim, path = tmp_pth)
@@ -202,6 +203,7 @@ testthat::test_that("prepPnETClimateFile writes header and rows", {
   written <- readLines(f)
   testthat::expect_match(written[1L], "^Year Month TMax TMin PAR Prec CO2$")
   testthat::expect_length(written, 3L) ## header + 2 obs
+  testthat::expect_identical(written[3L], "1980 2 -0.37 -9.99 697.67 47.78 338")
 
   ## with optional O3
   clim$O3 <- c(0, 1.2)
@@ -500,4 +502,78 @@ testthat::test_that("PnETSuccession$write() runs the cross-file check", {
     EcoregionParameters = fe
   )
   testthat::expect_error(ext_pnet$write(), "FracBelowG")
+})
+
+pnet_climate_rows <- function() {
+  data.frame(
+    Year = 1980L,
+    Month = 1:2,
+    TMax = c(1.57, -0.37),
+    TMin = c(-7.21, -9.99),
+    PAR = c(496.07, 697.67),
+    Prec = c(53.32, 47.78),
+    CO2 = 338
+  )
+}
+
+testthat::test_that("prepPnETClimateFile accepts lower-case column names", {
+  tmp_pth <- withr::local_tempdir("test_PnETClimate_case_")
+  clim <- pnet_climate_rows()
+  names(clim) <- tolower(names(clim))
+
+  written <- readLines(prepPnETClimateFile(clim, path = tmp_pth))
+  testthat::expect_identical(written[1L], "Year Month TMax TMin PAR Prec CO2")
+})
+
+testthat::test_that("prepPnETClimateFile drops extra columns with a message", {
+  tmp_pth <- withr::local_tempdir("test_PnETClimate_extra_")
+  clim <- pnet_climate_rows()
+  clim$station <- "a"
+
+  testthat::expect_message(f <- prepPnETClimateFile(clim, path = tmp_pth), "station")
+  testthat::expect_identical(readLines(f)[1L], "Year Month TMax TMin PAR Prec CO2")
+})
+
+testthat::test_that("prepPnETClimateFile rejects TMin > TMax", {
+  tmp_pth <- withr::local_tempdir("test_PnETClimate_tmin_")
+  clim <- pnet_climate_rows()
+  clim$TMin[2] <- 5
+
+  testthat::expect_error(prepPnETClimateFile(clim, path = tmp_pth), "TMin")
+})
+
+testthat::test_that("prepPnETClimateFile accepts a year range", {
+  tmp_pth <- withr::local_tempdir("test_PnETClimate_range_")
+  clim <- pnet_climate_rows()
+  clim$Year <- "1700-1979"
+
+  written <- readLines(prepPnETClimateFile(clim, path = tmp_pth))
+  testthat::expect_match(written[2L], "^1700-1979 1 ")
+
+  clim$Year <- "1700 to 1979"
+  testthat::expect_error(prepPnETClimateFile(clim, path = tmp_pth), "Year")
+})
+
+testthat::test_that("prepPnETDisturbanceReductions rejects an unknown disturbance column", {
+  tmp_pth <- withr::local_tempdir("test_PnETDistRed_cols_")
+  bad <- defaultPnETDisturbanceReductions()
+  bad$insects <- 0
+
+  testthat::expect_error(
+    prepPnETDisturbanceReductions(bad, path = tmp_pth),
+    "fire, wind, bda, harvest",
+    fixed = TRUE
+  )
+})
+
+testthat::test_that("prepPnETDisturbanceReductions accepts a subset of pools", {
+  tmp_pth <- withr::local_tempdir("test_PnETDistRed_pools_")
+  df <- defaultPnETDisturbanceReductions()
+  df <- df[df$Pool %in% c("FolReduction", "WoodReduction"), ]
+
+  written <- readLines(prepPnETDisturbanceReductions(df, path = tmp_pth))
+  testthat::expect_identical(
+    grep("Reduction\\s", written, value = TRUE),
+    c("WoodReduction  0.33  0  0.7  0", "FolReduction  1  0  0  0")
+  )
 })
