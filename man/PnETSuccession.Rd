@@ -28,6 +28,7 @@ Shared scenario inputs:
 \code{\link[=prepInitialCommunities]{prepInitialCommunities()}}.
 
 Other PnET Succession helpers:
+\code{\link[=check_pnet_parameters]{check_pnet_parameters()}},
 \code{\link[=defaultPnETDisturbanceReductions]{defaultPnETDisturbanceReductions()}},
 \code{\link[=prepPNEToutputsites]{prepPNEToutputsites()}},
 \code{\link[=prepPnETClimateFile]{prepPnETClimateFile()}},
@@ -49,7 +50,7 @@ Other PnET Succession helpers:
     \item{\code{SeedingAlgorithm}}{Character. Dispersal algorithm to use.
 One of \code{"WardSeedDispersal"}, \code{"NoDispersal"}, \code{"UniversalDispersal"}.}
 
-    \item{\code{Latitude}}{Numeric (optional). Degrees.}
+    \item{\code{Latitude}}{Numeric (optional). Degrees, 0 to 90.}
 
     \item{\code{PNEToutputsites}}{Character (optional). Relative file path.}
 
@@ -125,8 +126,9 @@ One of \code{"WardSeedDispersal"}, \code{"NoDispersal"}, \code{"UniversalDispers
       \item{\code{StartYear}}{Integer. Climate year in which the simulation begins.}
       \item{\code{SeedingAlgorithm}}{Character. Dispersal algorithm to use.
 One of \code{"WardSeedDispersal"}, \code{"NoDispersal"}, \code{"UniversalDispersal"}.}
-      \item{\code{Latitude}}{(Optional) Numeric. Global study-site latitude in degrees.
-Can alternatively be set per-ecoregion in the \code{EcoregionParameters} file.}
+      \item{\code{Latitude}}{(Optional) Numeric. Global study-site latitude in degrees,
+0 to 90. Can instead be set per ecoregion in the \code{EcoregionParameters}
+file, or in the generic parameters file, but in only one of the three.}
       \item{\code{PNEToutputsites}}{(Optional) Character. Relative file path to the
 \code{PNEToutputsites} input file (see §12 of the user guide).}
       \item{\code{InitialCommunities}}{Character. Relative file path to the
@@ -161,7 +163,8 @@ by an age cohort; must be \verb{>= Timestep}.}
 \if{html}{\out{<a id="method-PnETSuccession-write"></a>}}
 \if{latex}{\out{\hypertarget{method-PnETSuccession-write}{}}}
 \subsection{\code{PnETSuccession$write()}}{
-  Write extension inputs to disk
+  Write extension inputs to disk, then check the parameter
+files it names against each other with \code{\link[=check_pnet_parameters]{check_pnet_parameters()}}.
   \subsection{Usage}{
     \if{html}{\out{<div class="r">}}
     \preformatted{PnETSuccession$write()}
