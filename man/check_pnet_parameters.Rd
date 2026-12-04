@@ -50,6 +50,7 @@ Other PnET Succession helpers:
 \code{\link{PnETSuccession}},
 \code{\link[=defaultPnETDisturbanceReductions]{defaultPnETDisturbanceReductions()}},
 \code{\link[=defaultPnETSaxtonRawls]{defaultPnETSaxtonRawls()}},
+\code{\link[=pnet_output_units]{pnet_output_units()}},
 \code{\link[=prepPNEToutputsites]{prepPNEToutputsites()}},
 \code{\link[=prepPnETClimateFile]{prepPnETClimateFile()}},
 \code{\link[=prepPnETDisturbanceReductions]{prepPnETDisturbanceReductions()}},
@@ -57,6 +58,9 @@ Other PnET Succession helpers:
 \code{\link[=prepPnETGenericParameters]{prepPnETGenericParameters()}},
 \code{\link[=prepPnETSaxtonRawlsParameters]{prepPnETSaxtonRawlsParameters()}},
 \code{\link[=prepPnETSpeciesParameters]{prepPnETSpeciesParameters()}},
-\code{\link[=read_pnet_parameters]{read_pnet_parameters()}}
+\code{\link[=read_pnet_cohort_output]{read_pnet_cohort_output()}},
+\code{\link[=read_pnet_establishment]{read_pnet_establishment()}},
+\code{\link[=read_pnet_parameters]{read_pnet_parameters()}},
+\code{\link[=read_pnet_site_output]{read_pnet_site_output()}}
 }
 \concept{PnET Succession helpers}
