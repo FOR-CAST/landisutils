@@ -101,14 +101,16 @@ read_pnet_cohort_output <- function(run_dir, sites = NULL, species = NULL) {
 #' Read PnET-Succession establishment output
 #'
 #' Reads the establishment tables (`Establishment.csv`) PnET-Succession writes
-#' at each output site: for each year and species, the probability of
+#' at each output site: for each succession time step and species, the probability of
 #' establishment and the water and light terms it was computed from. Sites are
 #' found as for [read_pnet_site_output()]; a site without the table is skipped.
 #'
 #' @inheritParams read_pnet_site_output
 #'
-#' @returns A tibble with columns `site`, `year` (the simulation year, counted
-#'   from 1, not the calendar year that the site tables carry), `species`,
+#' @returns A tibble with columns `site`, `year` (the LANDIS-II time of the
+#'   succession time step, in years from the start of the run: with a 10-year
+#'   time step it runs 10, 20, ...; not the calendar year the site tables
+#'   carry), `species`,
 #'   `pest`, `fwater_avg`, `frad_avg`, `active_months` and `est` (logical:
 #'   whether the species established).
 #'
@@ -128,21 +130,28 @@ read_pnet_establishment <- function(run_dir, sites = NULL) {
   tibble::as_tibble(data.table::rbindlist(out, fill = TRUE))
 }
 
-#' Units of PnET-Succession site and cohort output
+#' Units of PnET-Succession and Output-PnET table columns
 #'
 #' The units PnET-Succession gives in the column headers of its site and
-#' cohort tables, which [read_pnet_site_output()] and
-#' [read_pnet_cohort_output()] remove from the column names. Columns marked
-#' unitless (`(-)`) or with no units in their header are not listed.
+#' cohort tables, and Output-PnET in the header of its `CohortBalance` table,
+#' which [read_pnet_site_output()], [read_pnet_cohort_output()] and
+#' [read_pnet_output_tables()] remove from the column names. A name can have
+#' different units in different tables: `litter` is in gDW_m2 in `Site.csv`
+#' and in kgDW/m2 in `CohortBalance`. Columns marked unitless (`(-)`) or with
+#' no units in their header are not listed.
 #'
-#' @returns A tibble with columns `file` (`"Site.csv"` or `"Cohort_*.csv"`),
-#'   `column` (the cleaned column name) and `units`.
+#' @returns A tibble with columns `file` (`"Site.csv"`, `"Cohort_*.csv"` or
+#'   `"CohortBalance"`), `column` (the cleaned column name) and `units`.
 #'
-#' @source The headers as PnET-Succession v8 (PnETCohorts 2.4.2) writes them;
-#'   their text is defined in `Library-PnET-Cohort/src/OutputHeaders.cs`
-#'   (<https://github.com/LANDIS-II-Foundation/Library-PnET-Cohort>).
+#' @source The headers as PnET-Succession v8 (PnETCohorts 2.4.2) writes them,
+#'   defined in `Library-PnET-Cohort/src/OutputHeaders.cs`
+#'   (<https://github.com/LANDIS-II-Foundation/Library-PnET-Cohort>), and the
+#'   `CohortBalance` header Output-PnET writes, defined in
+#'   `Extension-Output-Biomass-PnET/src/OutputAggregatedTable.cs`
+#'   (<https://github.com/LANDIS-II-Foundation/Extension-Output-Biomass-PnET>).
 #'
 #' @family PnET Succession helpers
+#' @family PnET Output helpers
 #'
 #' @export
 #'
@@ -150,7 +159,11 @@ read_pnet_establishment <- function(run_dir, sites = NULL) {
 #' u <- pnet_output_units()
 #' u[u$column == "wood", ]
 pnet_output_units <- function() {
-  tables <- list(`Site.csv` = .pnetSiteHeader, `Cohort_*.csv` = .pnetCohortHeader)
+  tables <- list(
+    `Site.csv` = .pnetSiteHeader,
+    `Cohort_*.csv` = .pnetCohortHeader,
+    CohortBalance = .pnetCohortBalanceHeader
+  )
   out <- lapply(names(tables), function(f) {
     h <- tables[[f]]
     units <- .pnetHeaderUnits(h)
@@ -164,10 +177,17 @@ pnet_output_units <- function() {
 #'
 #' Reads the tables the Output-PnET extension writes over a run: the landscape
 #' summary named by `CohortBalance`; the `EstablishmentTable` and
-#' `MortalityTable` counts; and, for each map output, the landscape means by
-#' species (`<name>AllYears.csv`) and by ecoregion (`<name>AllYears-eco.csv`)
-#' it writes beside the maps. File names are worked out from the templates in
-#' the extension's input file, as the extension does.
+#' `MortalityTable` counts; and the landscape summaries by species
+#' (`<name>AllYears.csv`) and means by ecoregion (`<name>AllYears-eco.csv`)
+#' that some map outputs write beside their maps. File names are worked out
+#' from the templates in the extension's input file, as the extension does.
+#'
+#' Only some map outputs write these summaries: the biomass, senescence, NSC,
+#' leaf area, cohort count and establishment outputs write the species file,
+#' and the biomass, senescence, AET, leaf area and water outputs the
+#' ecoregion file. The other summary files Output-PnET writes (for `PET`,
+#' `AETAvg`, `AnnualPsn`, `AgeDistribution` and the monthly outputs) are not
+#' read.
 #'
 #' @inheritParams read_pnet_site_output
 #'
@@ -177,22 +197,27 @@ pnet_output_units <- function() {
 #'
 #' @returns A named list of tibbles:
 #'   - `cohort_balance`: one row per output time, with columns `time`,
-#'     `n_cohorts`, `average_age` and the landscape means, named as in
-#'     [read_pnet_site_output()];
+#'     `n_cohorts`, `average_age` and landscape means, named by the rules of
+#'     [read_pnet_site_output()]. Their units are in [pnet_output_units()]
+#'     and differ from the site table's for some names;
 #'   - `establishment`: `time`, `method` (`Plant`, `Serotiny`, `Resprout` or
 #'     `Seed`), `species` and `n`, the number of sites where the species
 #'     established that way since the previous output time;
 #'   - `mortality`: `time`, `cause` (`Succession`, `Cold`, `Harvest`, `Fire`,
 #'     `Wind` or `Other`), `species` and `n`, the number of cohorts that died
 #'     of that cause since the previous output time;
-#'   - `all_years`: `keyword`, `time`, `species` (`"AllSpp"` is the sum over
-#'     species), `value` and `units`;
-#'   - `all_years_eco`: `keyword`, `time`, `ecoregion` and `value`.
+#'   - `all_years`: `keyword`, `time`, `species`, `value` and `units`: a
+#'     landscape summary for each species, and in `"AllSpp"` the sum over
+#'     species. Most are means over the active sites, but `CohortsPerSpecies`
+#'     is a sum, `LeafAreaIndex` is a mean over the sites where the species
+#'     has leaf area, and `EstablishmentProbability` is a percentage, with no
+#'     units in its file;
+#'   - `all_years_eco`: `keyword`, `time`, `ecoregion` and `value`, the mean
+#'     over the active sites in each ecoregion.
 #'
 #'   A table the input file does not ask for is `NULL`; one it asks for that
 #'   is not in `run_dir` is an error. `all_years` and `all_years_eco` hold the
-#'   map outputs whose summary files are present: not every map output writes
-#'   them.
+#'   map outputs whose summary files are present.
 #'
 #' @family PnET Output helpers
 #'
@@ -594,3 +619,23 @@ list_pnet_output_maps <- function(run_dir, config = NULL) {
     path = file.path(run_dir, rel[hit])
   )
 }
+
+## Column header of the CohortBalance table, as Output-PnET writes it (OutputAggregatedTable.cs);
+## pnet_output_units() reads the units from it.
+.pnetCohortBalanceHeader <- c(
+  "Time",
+  "#Cohorts",
+  "AverageAge",
+  "AverageWoodRoot(g/m2)",
+  "AverageLAI(m2)",
+  "AverageWater(mm/m)",
+  "SubCanopyPAR(W/m2_or_mmol/m2/s)",
+  "Litter(kgDW/m2)",
+  "WoodyDebris(kgDW/m2)",
+  "AverageWoodFoliage(g/m2)",
+  "AverageRoot(g/m2)",
+  "AverageWood(g/m2)",
+  "AverageFoliage(g/m2)",
+  "AverageNSC(gC/m2)",
+  "AverageAET(mm)"
+)

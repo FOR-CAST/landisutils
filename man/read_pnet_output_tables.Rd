@@ -17,36 +17,50 @@ in \code{run_dir}.}
 A named list of tibbles:
 \itemize{
 \item \code{cohort_balance}: one row per output time, with columns \code{time},
-\code{n_cohorts}, \code{average_age} and the landscape means, named as in
-\code{\link[=read_pnet_site_output]{read_pnet_site_output()}};
+\code{n_cohorts}, \code{average_age} and landscape means, named by the rules of
+\code{\link[=read_pnet_site_output]{read_pnet_site_output()}}. Their units are in \code{\link[=pnet_output_units]{pnet_output_units()}}
+and differ from the site table's for some names;
 \item \code{establishment}: \code{time}, \code{method} (\code{Plant}, \code{Serotiny}, \code{Resprout} or
 \code{Seed}), \code{species} and \code{n}, the number of sites where the species
 established that way since the previous output time;
 \item \code{mortality}: \code{time}, \code{cause} (\code{Succession}, \code{Cold}, \code{Harvest}, \code{Fire},
 \code{Wind} or \code{Other}), \code{species} and \code{n}, the number of cohorts that died
 of that cause since the previous output time;
-\item \code{all_years}: \code{keyword}, \code{time}, \code{species} (\code{"AllSpp"} is the sum over
-species), \code{value} and \code{units};
-\item \code{all_years_eco}: \code{keyword}, \code{time}, \code{ecoregion} and \code{value}.
+\item \code{all_years}: \code{keyword}, \code{time}, \code{species}, \code{value} and \code{units}: a
+landscape summary for each species, and in \code{"AllSpp"} the sum over
+species. Most are means over the active sites, but \code{CohortsPerSpecies}
+is a sum, \code{LeafAreaIndex} is a mean over the sites where the species
+has leaf area, and \code{EstablishmentProbability} is a percentage, with no
+units in its file;
+\item \code{all_years_eco}: \code{keyword}, \code{time}, \code{ecoregion} and \code{value}, the mean
+over the active sites in each ecoregion.
 }
 
 A table the input file does not ask for is \code{NULL}; one it asks for that
 is not in \code{run_dir} is an error. \code{all_years} and \code{all_years_eco} hold the
-map outputs whose summary files are present: not every map output writes
-them.
+map outputs whose summary files are present.
 }
 \description{
 Reads the tables the Output-PnET extension writes over a run: the landscape
 summary named by \code{CohortBalance}; the \code{EstablishmentTable} and
-\code{MortalityTable} counts; and, for each map output, the landscape means by
-species (\verb{<name>AllYears.csv}) and by ecoregion (\verb{<name>AllYears-eco.csv})
-it writes beside the maps. File names are worked out from the templates in
-the extension's input file, as the extension does.
+\code{MortalityTable} counts; and the landscape summaries by species
+(\verb{<name>AllYears.csv}) and means by ecoregion (\verb{<name>AllYears-eco.csv})
+that some map outputs write beside their maps. File names are worked out
+from the templates in the extension's input file, as the extension does.
+}
+\details{
+Only some map outputs write these summaries: the biomass, senescence, NSC,
+leaf area, cohort count and establishment outputs write the species file,
+and the biomass, senescence, AET, leaf area and water outputs the
+ecoregion file. The other summary files Output-PnET writes (for \code{PET},
+\code{AETAvg}, \code{AnnualPsn}, \code{AgeDistribution} and the monthly outputs) are not
+read.
 }
 \seealso{
 Other PnET Output helpers:
 \code{\link{OutputBiomassPnET}},
 \code{\link[=defaultPnETOutputFiles]{defaultPnETOutputFiles()}},
-\code{\link[=list_pnet_output_maps]{list_pnet_output_maps()}}
+\code{\link[=list_pnet_output_maps]{list_pnet_output_maps()}},
+\code{\link[=pnet_output_units]{pnet_output_units()}}
 }
 \concept{PnET Output helpers}
