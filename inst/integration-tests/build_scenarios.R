@@ -1624,7 +1624,18 @@ build_pnet_test_cells <- function(scen_dir, allowed_classes) {
     DisturbanceReductions = dr_file,
     SaxtonAndRawlsParameters = sr_file
   )
-  ext_out <- OutputBiomassPnET$new(path = scen_dir, Timestep = 1L, Species = "all")
+  ## the two tables and a monthly map, beyond the defaults, give the output readers real files
+  ext_out <- OutputBiomassPnET$new(
+    path = scen_dir,
+    Timestep = 1L,
+    Species = "all",
+    Outputs = c(
+      defaultPnETOutputFiles(),
+      EstablishmentTable = "output/EstablishmentTable.csv",
+      MortalityTable = "output/MortalityTable.csv",
+      MonthlyNetPsn = "output/MonthlyNetPsn/netpsn-{timestep}.img"
+    )
+  )
   exts <- filter_extensions_for_image(list(ext_pnet, ext_out), allowed_classes)
   for (e in exts) {
     e$write()
@@ -1646,7 +1657,13 @@ build_pnet_test_cells <- function(scen_dir, allowed_classes) {
   ## run_in_docker.sh fails the run unless each glob matches a file
   expect <- c("Output/*/Site.csv", "Output/*/Cohort_*.csv")
   if (any(vapply(exts, inherits, logical(1), "OutputBiomassPnET"))) {
-    expect <- c(expect, "output/TotalCohorts.csv")
+    expect <- c(
+      expect,
+      "output/TotalCohorts.csv",
+      "output/EstablishmentTable.csv",
+      "output/MortalityTable.csv",
+      "output/MonthlyNetPsn/netpsn-5jan.img"
+    )
   }
   writeLines(expect, file.path(scen_dir, ".expect_outputs"))
 

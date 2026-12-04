@@ -16,6 +16,8 @@ upstream PnET-Succession v8 example
 }
 \seealso{
 Other PnET Output helpers:
-\code{\link{OutputBiomassPnET}}
+\code{\link{OutputBiomassPnET}},
+\code{\link[=list_pnet_output_maps]{list_pnet_output_maps()}},
+\code{\link[=read_pnet_output_tables]{read_pnet_output_tables()}}
 }
 \concept{PnET Output helpers}

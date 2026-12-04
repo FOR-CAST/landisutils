@@ -160,6 +160,135 @@ pnet_output_units <- function() {
   do.call(rbind, out)
 }
 
+#' Read Output-PnET summary tables
+#'
+#' Reads the tables the Output-PnET extension writes over a run: the landscape
+#' summary named by `CohortBalance`; the `EstablishmentTable` and
+#' `MortalityTable` counts; and, for each map output, the landscape means by
+#' species (`<name>AllYears.csv`) and by ecoregion (`<name>AllYears-eco.csv`)
+#' it writes beside the maps. File names are worked out from the templates in
+#' the extension's input file, as the extension does.
+#'
+#' @inheritParams read_pnet_site_output
+#'
+#' @param config The Output-PnET input file: an [OutputBiomassPnET] object, or
+#'   the path to its file. `NULL` (the default) reads `output-biomass-pnet.txt`
+#'   in `run_dir`.
+#'
+#' @returns A named list of tibbles:
+#'   - `cohort_balance`: one row per output time, with columns `time`,
+#'     `n_cohorts`, `average_age` and the landscape means, named as in
+#'     [read_pnet_site_output()];
+#'   - `establishment`: `time`, `method` (`Plant`, `Serotiny`, `Resprout` or
+#'     `Seed`), `species` and `n`, the number of sites where the species
+#'     established that way since the previous output time;
+#'   - `mortality`: `time`, `cause` (`Succession`, `Cold`, `Harvest`, `Fire`,
+#'     `Wind` or `Other`), `species` and `n`, the number of cohorts that died
+#'     of that cause since the previous output time;
+#'   - `all_years`: `keyword`, `time`, `species` (`"AllSpp"` is the sum over
+#'     species), `value` and `units`;
+#'   - `all_years_eco`: `keyword`, `time`, `ecoregion` and `value`.
+#'
+#'   A table the input file does not ask for is `NULL`; one it asks for that
+#'   is not in `run_dir` is an error. `all_years` and `all_years_eco` hold the
+#'   map outputs whose summary files are present: not every map output writes
+#'   them.
+#'
+#' @family PnET Output helpers
+#'
+#' @export
+read_pnet_output_tables <- function(run_dir, config = NULL) {
+  outputs <- .pnetOutputTemplates(run_dir, config)
+
+  table_file <- function(key, file) {
+    if (is.null(file)) {
+      return(NULL)
+    }
+    f <- file.path(run_dir, file)
+    if (!file.exists(f)) {
+      stop("Output-PnET ", key, " table not found: ", f)
+    }
+    f
+  }
+
+  ## CohortBalance is named as a map's species "Overall" at time 0 (OutputAggregatedTable.cs)
+  cb <- outputs[["CohortBalance"]]
+  if (!is.null(cb)) {
+    cb <- gsub("{species}", "Overall", cb, fixed = TRUE)
+    cb <- gsub("{timestep}", "0", cb, fixed = TRUE)
+    cb <- sub("\\.(img|txt)$", ".csv", cb)
+  }
+  cb <- table_file("CohortBalance", cb)
+  est <- table_file("EstablishmentTable", outputs[["EstablishmentTable"]])
+  mort <- table_file("MortalityTable", outputs[["MortalityTable"]])
+
+  maps <- outputs[!names(outputs) %in% .pnetOutputTableKeywords]
+  all_years <- lapply(names(maps), function(k) .pnetReadAllYears(run_dir, k, maps[[k]], FALSE))
+  all_years_eco <- lapply(names(maps), function(k) .pnetReadAllYears(run_dir, k, maps[[k]], TRUE))
+
+  list(
+    cohort_balance = if (!is.null(cb)) tibble::as_tibble(.pnetReadCsv(cb)),
+    establishment = if (!is.null(est)) .pnetReadCountTable(est, "method"),
+    mortality = if (!is.null(mort)) .pnetReadCountTable(mort, "cause"),
+    all_years = tibble::as_tibble(data.table::rbindlist(c(
+      list(data.table::data.table(
+        keyword = character(),
+        time = integer(),
+        species = character(),
+        value = numeric(),
+        units = character()
+      )),
+      all_years
+    ))),
+    all_years_eco = tibble::as_tibble(data.table::rbindlist(c(
+      list(data.table::data.table(
+        keyword = character(),
+        time = integer(),
+        ecoregion = character(),
+        value = numeric()
+      )),
+      all_years_eco
+    )))
+  )
+}
+
+#' List Output-PnET maps
+#'
+#' Finds the maps the Output-PnET extension wrote, by matching each map
+#' template in its input file against the files in `run_dir`. A template's
+#' `{species}` is the species name, or `AllSpecies` for the total over
+#' species; its `{timestep}` is the output time. The `Monthly*` outputs and
+#' `Albedo` write one map per month, with the month's abbreviation (`jan` to
+#' `dec`) added before `.img`. Open a listed map with [read_landis_raster()],
+#' not [terra::rast()], which mirrors it vertically.
+#'
+#' @inheritParams read_pnet_output_tables
+#'
+#' @returns A tibble with one row per map: `keyword` (the output it belongs
+#'   to), `species` (`NA` where the template has no `{species}`), `timestep`
+#'   (integer), `month` (integer, 1 to 12; `NA` for an annual map) and `path`.
+#'
+#' @family PnET Output helpers
+#'
+#' @export
+list_pnet_output_maps <- function(run_dir, config = NULL) {
+  outputs <- .pnetOutputTemplates(run_dir, config)
+  maps <- outputs[!names(outputs) %in% .pnetOutputTableKeywords]
+  out <- lapply(names(maps), function(k) .pnetMatchMaps(run_dir, k, maps[[k]]))
+  out <- data.table::rbindlist(c(
+    list(data.table::data.table(
+      keyword = character(),
+      species = character(),
+      timestep = integer(),
+      month = integer(),
+      path = character()
+    )),
+    out
+  ))
+  o <- order(match(out$keyword, names(maps)), out$species, out$timestep, out$month)
+  tibble::as_tibble(out[o])
+}
+
 ## Internal helpers below the exported functions (see CLAUDE.md on roxygen block placement).
 
 ## Site output directories, named by site: Output/PNEToutputsites/<site>/ as the PnET-Succession
@@ -203,17 +332,18 @@ pnet_output_units <- function() {
 ## Read one PnET output table. Cohort tables end every line with a comma, which a csv reader
 ## takes for an extra, empty column: keep only the columns the header names.
 .pnetReadCsv <- function(file) {
-  header <- trimws(strsplit(readLines(file, n = 1L, warn = FALSE), ",", fixed = TRUE)[[1L]])
+  header <- .pnetHeader(file)
   x <- data.table::fread(file, header = TRUE, fill = TRUE, sep = ",", showProgress = FALSE)
   x <- x[, seq_along(header), with = FALSE]
   data.table::setnames(x, .pnetCleanNames(header))
   x
 }
 
-## Clean PnET column names: drop the units in parentheses, then snake_case at each lower-case
-## letter or digit followed by a capital (Tday(C) -> tday, FWater_Avg -> fwater_avg).
+## Clean PnET column names: drop the units in parentheses, read a leading # as n_, then snake_case
+## at each lower-case letter or digit followed by a capital (Tday(C) -> tday, FWater_Avg ->
+## fwater_avg, #Cohorts -> n_cohorts).
 .pnetCleanNames <- function(x) {
-  x <- trimws(gsub("\\([^)]*\\)", "", x))
+  x <- sub("^#", "n_", trimws(gsub("\\([^)]*\\)", "", x)))
   tolower(gsub("([a-z0-9])([A-Z])", "\\1_\\2", x))
 }
 
@@ -336,3 +466,131 @@ pnet_output_units <- function() {
   "AdjHalfSat",
   "LimitingFactor"
 )
+
+## The Output-PnET output keywords and their file templates: from an OutputBiomassPnET object, or
+## read from its input file (`keyword  template` lines; `>>` starts a comment).
+.pnetOutputTemplates <- function(run_dir, config = NULL) {
+  if (is.null(config)) {
+    config <- file.path(run_dir, "output-biomass-pnet.txt")
+  }
+  if (inherits(config, "OutputBiomassPnET")) {
+    return(config$Outputs)
+  }
+  if (!is.character(config) || length(config) != 1L) {
+    stop("config must be an OutputBiomassPnET object or the path to its input file")
+  }
+  if (!file.exists(config)) {
+    stop(
+      "Output-PnET input file not found: ",
+      config,
+      ". Give its path, or the OutputBiomassPnET object, as config."
+    )
+  }
+  lines <- trimws(sub(">>.*$", "", readLines(config, warn = FALSE)))
+  tok <- strsplit(lines, "\\s+")
+  key <- vapply(tok, `[`, character(1), 1L)
+  value <- gsub('^"|"$', "", vapply(tok, `[`, character(1), 2L))
+  keep <- key %in% .pnetOutputKeywords & !is.na(value)
+  out <- as.list(value[keep])
+  names(out) <- key[keep]
+  out
+}
+
+## The trimmed fields of a csv file's first line.
+.pnetHeader <- function(file) {
+  trimws(strsplit(readLines(file, n = 1L, warn = FALSE), ",", fixed = TRUE)[[1L]])
+}
+
+## Read a wide table and stack the columns after its `id` columns, renamed to `names` and
+## converted by `type`: one row per row and column, the column name in `variable` and the cell in
+## `value`. Converting first keeps melt() from warning when a column of zeros was read as integer.
+.pnetMelt <- function(file, id, names, variable, value, type = as.numeric) {
+  x <- data.table::fread(file, header = TRUE, sep = ",", showProgress = FALSE)
+  data.table::setnames(x, c(id, names))
+  for (j in names) {
+    data.table::set(x, j = j, value = type(x[[j]]))
+  }
+  data.table::melt(
+    x,
+    id.vars = id,
+    variable.name = variable,
+    value.name = value,
+    variable.factor = FALSE
+  )
+}
+
+## EstablishmentTable and MortalityTable: `Time, <by>, <species>...`, with a space after each
+## comma (OutputEstablishmentTable.cs, OutputMortalityTable.cs).
+.pnetReadCountTable <- function(file, by) {
+  tibble::as_tibble(.pnetMelt(
+    file,
+    c("time", by),
+    .pnetHeader(file)[-(1:2)],
+    "species",
+    "n",
+    as.integer
+  ))
+}
+
+## Summary file of a map output: the template with `{species}` empty and `{timestep}` replaced by
+## AllYears; `.img` becomes `.csv`, or `-eco.csv` for the ecoregion means
+## (OutputFilePerTStepPerSpecies.cs, OutputTableEcoregions.cs).
+.pnetAllYearsFile <- function(template, eco) {
+  f <- gsub("{species}", "", template, fixed = TRUE)
+  f <- gsub(".img", if (eco) "-eco.csv" else ".csv", f, fixed = TRUE)
+  gsub("{timestep}", "AllYears", f, fixed = TRUE)
+}
+
+## Read one map output's summary file, if present, in long form. The species file's header is
+## `Time,<species>_<units>...,AllSpp_<units>`; units come from the last column because some
+## contain an underscore (ratio_W/m2). The ecoregion file's header is `Time,<ecoregion>...`.
+.pnetReadAllYears <- function(run_dir, keyword, template, eco) {
+  f <- file.path(run_dir, .pnetAllYearsFile(template, eco))
+  if (!file.exists(f)) {
+    return(NULL)
+  }
+  h <- .pnetHeader(f)[-1L]
+  if (eco) {
+    x <- .pnetMelt(f, "time", h, "ecoregion", "value")
+  } else {
+    units <- sub("^AllSpp_", "", h[length(h)])
+    x <- .pnetMelt(f, "time", substr(h, 1L, nchar(h) - nchar(units) - 1L), "species", "value")
+    x$units <- rep(units, nrow(x))
+  }
+  cbind(data.table::data.table(keyword = rep(keyword, nrow(x))), x)
+}
+
+## Maps written for one output keyword, found by matching its template against the files under
+## the template's fixed leading directory. Monthly outputs insert the month before `.img`
+## (WriteMonthlyOutput in PlugIn.cs). An empty `{species}` (as monthly maps write it) is NA.
+.pnetMatchMaps <- function(run_dir, keyword, template) {
+  months <- c("jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec")
+  if (keyword == "Albedo" || startsWith(keyword, "Monthly")) {
+    template <- sub("\\.img$", "{month}.img", template)
+  }
+  ph <- regmatches(template, gregexpr("\\{(species|timestep|month)\\}", template))[[1L]]
+  rx <- gsub("([.\\\\+*?^$()|{}\\[\\]])", "\\\\\\1", template, perl = TRUE)
+  rx <- gsub("\\{species\\}", "(.*)", rx, fixed = TRUE)
+  rx <- gsub("\\{timestep\\}", "([0-9]+)", rx, fixed = TRUE)
+  rx <- gsub("\\{month\\}", paste0("(", paste(months, collapse = "|"), ")"), rx, fixed = TRUE)
+
+  dir <- dirname(paste0(sub("\\{.*$", "", template), "x"))
+  files <- list.files(file.path(run_dir, dir), recursive = TRUE)
+  rel <- if (dir == ".") files else file.path(dir, files)
+  m <- regmatches(rel, regexec(paste0("^", rx, "$"), rel, perl = TRUE))
+  hit <- lengths(m) > 0L
+  m <- m[hit]
+  part <- function(name) {
+    i <- match(paste0("{", name, "}"), ph)
+    if (is.na(i)) rep(NA_character_, length(m)) else vapply(m, `[`, character(1), i + 1L)
+  }
+  species <- part("species")
+  species[!is.na(species) & !nzchar(species)] <- NA_character_
+  data.table::data.table(
+    keyword = rep(keyword, length(m)),
+    species = species,
+    timestep = as.integer(part("timestep")),
+    month = match(part("month"), months),
+    path = file.path(run_dir, rel[hit])
+  )
+}
