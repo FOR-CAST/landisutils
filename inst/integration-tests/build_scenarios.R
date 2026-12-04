@@ -273,13 +273,15 @@ repos_to_classes <- function(repos, mapping = EXT_REPO_TO_CLASS) {
 EXTS_IN_RELEASE_IMAGE <- repos_to_classes(fetch_image_extensions("extensions-v8-release.yaml"))
 EXTS_IN_UCLV2_IMAGE <- repos_to_classes(fetch_image_extensions("extensions-v8-UCL2-release.yaml"))
 
+## Pinned in `_pins.R`. The environment variables let a local run try a newer image without editing
+## the pins; the extension lists still come from `TDA_REF`.
 IMAGES <- list(
   release = list(
-    image = "ghcr.io/landis-ii-foundation/landis-ii-v8-release:main",
+    image = Sys.getenv("LANDIS_IMAGE_RELEASE", LANDIS_IMAGE_RELEASE),
     extensions = EXTS_IN_RELEASE_IMAGE
   ),
   uclv2 = list(
-    image = "ghcr.io/landis-ii-foundation/landis-ii-v8-uclv2-release:main",
+    image = Sys.getenv("LANDIS_IMAGE_UCLV2", LANDIS_IMAGE_UCLV2),
     extensions = EXTS_IN_UCLV2_IMAGE
   )
 )
@@ -884,12 +886,10 @@ build_necn_all_extension <- function(scen_dir, allowed_classes) {
 ## ---------------------------------------------------------------------------
 ## Scenario: PnET AllExtension
 ##
-## Mirrors `tests/TestPnET_AllExtension/scenario.txt`. PnET-Succession is NOT
-## registered in the UCL v2 image, so the (PnET, uclv2) pair is skipped.
-## Several other extensions in this scenario (LandUsePlus, ClimateBDA,
-## DynamicFire/Fuels, LinearWind, OutputBiomassPnET, OutputLocal/Wildlife
-## Habitat) are also UCL-v1-only, so even if a PnET-equivalent succession
-## existed in UCL v2, those extensions would be filtered out individually.
+## Mirrors `tests/TestPnET_AllExtension/scenario.txt`. Both images register
+## PnET-Succession and Output-Biomass-PnET as of `TDA_REF` 84741b5, so the
+## scenario is built for each. Extensions an image lacks (in UCL v2: Land Use
+## Plus and the Local/Wildlife Habitat outputs) are filtered out individually.
 ## ---------------------------------------------------------------------------
 
 build_pnet_all_extension <- function(scen_dir, allowed_classes) {
