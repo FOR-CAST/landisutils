@@ -568,9 +568,10 @@ defaultPnETDisturbanceReductions <- function() {
 #'
 #' Writes the disturbance reductions file (§10 of the user guide),
 #' which specifies how each disturbance partitions biomass into / out of the
-#' dead pools. Rows correspond to the five reductions in
-#' [.pnetDisturbancePools]; remaining columns are the disturbance types
-#' active in the scenario (e.g. `fire`, `wind`, `harvest`, `bda`).
+#' dead pools. Rows are any of the five reductions in
+#' [.pnetDisturbancePools], written in that order; the other columns are any
+#' of the disturbance types the extension reads: `fire`, `wind`, `bda`,
+#' `harvest` (matched ignoring case).
 #'
 #' @param df `data.frame` whose first column is `Pool` (with values in
 #'   [.pnetDisturbancePools]) and whose remaining columns are disturbance
@@ -590,36 +591,41 @@ prepPnETDisturbanceReductions <- function(df = NULL, path, filename = "Disturban
   if (is.null(df)) {
     df <- defaultPnETDisturbanceReductions()
   }
-
-  stopifnot(
-    is.data.frame(df),
-    "Pool" %in% colnames(df),
-    ncol(df) >= 2L,
-    all(df$Pool %in% .pnetDisturbancePools),
-    all(.pnetDisturbancePools %in% df$Pool)
-  )
+  stopifnot(is.data.frame(df), nrow(df) > 0L, "Pool" %in% colnames(df), ncol(df) >= 2L)
+  df <- as.data.frame(df)
 
   disturb_cols <- setdiff(colnames(df), "Pool")
+  unknown <- disturb_cols[!tolower(disturb_cols) %in% .pnetDisturbanceTypes]
+  if (length(unknown) > 0L) {
+    stop(
+      "unknown DisturbanceReductions columns: ",
+      paste(unknown, collapse = ", "),
+      ". Allowed: ",
+      paste(.pnetDisturbanceTypes, collapse = ", ")
+    )
+  }
+  if (anyDuplicated(tolower(disturb_cols))) {
+    stop("DisturbanceReductions columns provided twice: ", paste(disturb_cols, collapse = ", "))
+  }
+  names(df)[match(disturb_cols, names(df))] <- tolower(disturb_cols)
+  disturb_cols <- tolower(disturb_cols)
+
+  bad_pools <- setdiff(df$Pool, .pnetDisturbancePools)
+  if (length(bad_pools) > 0L || anyDuplicated(df$Pool)) {
+    stop(
+      "DisturbanceReductions Pool values must be distinct and drawn from ",
+      paste(.pnetDisturbancePools, collapse = ", ")
+    )
+  }
   for (col in disturb_cols) {
-    stopifnot(all(df[[col]] >= 0.0), all(df[[col]] <= 1.0))
+    if (!is.numeric(df[[col]]) || any(df[[col]] < 0 | df[[col]] > 1, na.rm = TRUE)) {
+      stop("DisturbanceReductions values must be numbers from 0 to 1, not so in column ", col)
+    }
   }
 
-  ## ensure rows are in canonical pool order
-  df <- df[match(.pnetDisturbancePools, df$Pool), c("Pool", disturb_cols), drop = FALSE]
-
-  file <- file.path(path, filename)
-  writeLines(
-    c(
-      insertLandisData("DisturbanceReductions"),
-      paste("DisturbanceReductions", paste(disturb_cols, collapse = "  ")),
-      paste(">>", paste(rep("----------", ncol(df)), collapse = "  ")),
-      apply(df, 1L, function(x) paste(x, collapse = "  ")),
-      ""
-    ),
-    file
-  )
-
-  return(file)
+  ## rows in canonical pool order
+  df <- df[order(match(df$Pool, .pnetDisturbancePools)), c("Pool", disturb_cols), drop = FALSE]
+  .pnetWriteTable(df, "DisturbanceReductions", file.path(path, filename))
 }
 
 #' Prepare PnET-Succession Climate input file
@@ -631,8 +637,10 @@ prepPnETDisturbanceReductions <- function(df = NULL, path, filename = "Disturban
 #' observations in chronological order. Ozone (`O3`) is optional.
 #'
 #' @param df `data.frame` with columns `Year`, `Month`, `TMax`, `TMin`, `PAR`,
-#'   `Prec`, `CO2`, and optionally `O3`. `Year` may be a 4-digit integer or a
-#'   range string of the form `"1700-1979"` (see §6.3.1).
+#'   `Prec`, `CO2`, and optionally `O3`, matched ignoring case; other columns
+#'   are dropped with a message. `Year` may be a 4-digit integer or a range
+#'   string of the form `"1700-1979"` (see §6.3.1). As the extension requires,
+#'   `TMax` must lie from -80 to 80 and `TMin` from -80 to `TMax`.
 #'
 #' @template param_path
 #'
@@ -644,30 +652,60 @@ prepPnETDisturbanceReductions <- function(df = NULL, path, filename = "Disturban
 #'
 #' @export
 prepPnETClimateFile <- function(df = NULL, path, filename = "PnET_climate.txt") {
-  required_cols <- c("Year", "Month", "TMax", "TMin", "PAR", "Prec", "CO2")
-  stopifnot(
-    is.data.frame(df),
-    all(required_cols %in% colnames(df)),
-    all(colnames(df) %in% c(required_cols, "O3"))
-  )
+  stopifnot(is.data.frame(df), nrow(df) > 0L)
+  df <- as.data.frame(df)
 
-  ## enforce header column order; O3 trails when present
-  cols <- c(required_cols, intersect("O3", colnames(df)))
-  df <- df[, cols, drop = FALSE]
+  cols <- c("Year", "Month", "TMax", "TMin", "PAR", "Prec", "CO2", "O3")
+  matched <- .pnetKeyMatch(names(df), cols)
+  if (anyNA(matched)) {
+    message(
+      "prepPnETClimateFile(): dropping columns the climate file does not use: ",
+      paste(names(df)[is.na(matched)], collapse = ", ")
+    )
+  }
+  df <- df[!is.na(matched)]
+  names(df) <- matched[!is.na(matched)]
+  if (anyDuplicated(names(df))) {
+    stop(
+      "climate columns provided twice: ",
+      paste(unique(names(df)[duplicated(names(df))]), collapse = ", ")
+    )
+  }
+  missing_cols <- setdiff(cols[-8L], names(df))
+  if (length(missing_cols) > 0L) {
+    stop("missing climate columns: ", paste(missing_cols, collapse = ", "))
+  }
+  ## header in canonical order; O3 trails when present
+  df <- df[intersect(cols, names(df))]
+
+  year <- as.character(df$Year)
+  bad_year <- !grepl("^[0-9]{4}$|^[0-9]{4}-[0-9]{4}$", year)
+  if (any(bad_year)) {
+    stop(
+      "Year must be a 4-digit year or a range such as 1700-1979, not: ",
+      paste(unique(year[bad_year]), collapse = ", ")
+    )
+  }
+  out <- .pnetFormatTable(df)
 
   stopifnot(
     all(df$Month >= 1L),
     all(df$Month <= 12L),
+    all(df$Month == round(df$Month)),
     all(df$PAR >= 0),
     all(df$Prec >= 0),
     all(df$CO2 > 0)
   )
+  if (any(df$TMax < -80 | df$TMax > 80)) {
+    stop("TMax must lie from -80 to 80")
+  }
+  bad_tmin <- df$TMin < -80 | df$TMin > df$TMax
+  if (any(bad_tmin)) {
+    stop("TMin must lie from -80 to TMax; not so in rows ", paste(which(bad_tmin), collapse = ", "))
+  }
 
   file <- file.path(path, filename)
-  writeLines(
-    c(paste(cols, collapse = " "), apply(df, 1L, function(x) paste(x, collapse = " "))),
-    file
-  )
+  writeLines(c(paste(names(df), collapse = " "), do.call(paste, unname(out))), file)
 
   return(file)
 }
