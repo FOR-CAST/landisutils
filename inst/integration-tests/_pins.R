@@ -41,6 +41,11 @@ LANDIS_IMAGE_UCLV2 <- "ghcr.io/landis-ii-foundation/landis-ii-v8-uclv2-release@s
 FORCS_REPO <- "LANDIS-II-Foundation/Extension-ForCS-Succession"
 FORCS_REF <- "b761895100a7b30174dd78523d57cc63c592c887" ## 2026-05
 
+## PnET-Succession's v8 example (deploy/examples/biomass-Pnet-succession-example-v8) supplies the
+## species parameters of the `pnet_test_cells` scenario.
+PNET_REPO <- "LANDIS-II-Foundation/Extension-PnET-Succession"
+PNET_REF <- "a1b02ac0f28bd1843584fa7f16512e76b26295f8" ## 2026-11-19
+
 ## Core console Windows installer. WiX-built MSI checked into master of
 ## Core-Model-v8. Used by install_landis_windows.R.
 CORE_MSI_REPO <- "LANDIS-II-Foundation/Core-Model-v8"
