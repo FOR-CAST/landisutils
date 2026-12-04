@@ -645,3 +645,87 @@ testthat::test_that("prepPnETSaxtonRawlsParameters rejects duplicate soil codes"
 
   testthat::expect_error(prepPnETSaxtonRawlsParameters(sr, path = tmp_pth), "SAND")
 })
+
+testthat::test_that("PnET writers keep full precision whatever getOption('digits')", {
+  tmp_pth <- withr::local_tempdir("test_PnET_digits_")
+  withr::local_options(digits = 3)
+  spp <- data.frame(SpeciesCode = "abiebals", FolN = 1.2345, AmaxA = -46.0123)
+
+  written <- readLines(prepPnETSpeciesParameters(spp, path = tmp_pth))
+  testthat::expect_match(written, "abiebals  1.2345  -46.0123", fixed = TRUE, all = FALSE)
+  fg <- prepPnETGenericParameters(list(MaintResp = 0.0012345), path = tmp_pth)
+  testthat::expect_match(readLines(fg), "MaintResp  0.0012345", fixed = TRUE, all = FALSE)
+})
+
+testthat::test_that("PnET writers treat an empty string as a missing value", {
+  tmp_pth <- withr::local_tempdir("test_PnET_empty_")
+  spp <- data.frame(
+    SpeciesCode = c("abiebals", "acerrubr"),
+    FolN = 1.1,
+    Lifeform = c("conifer", "")
+  )
+
+  testthat::expect_error(
+    prepPnETSpeciesParameters(spp, path = tmp_pth),
+    "Lifeform.*acerrubr|acerrubr.*Lifeform"
+  )
+  testthat::expect_error(
+    prepPnETGenericParameters(list(ClimateFileName = ""), path = tmp_pth),
+    "ClimateFileName"
+  )
+})
+
+testthat::test_that("prepPnETGenericParameters refuses SpinupLayersRescale, a value not a key", {
+  tmp_pth <- withr::local_tempdir("test_PnET_spinup_")
+
+  testthat::expect_error(
+    prepPnETGenericParameters(list(SpinupLayersRescale = 1), path = tmp_pth),
+    "SpinupLayersRescale"
+  )
+  f <- prepPnETGenericParameters(
+    list(InitialCommunitiesSpinup = "SpinupLayersRescale"),
+    path = tmp_pth
+  )
+  testthat::expect_match(
+    readLines(f),
+    "InitialCommunitiesSpinup  SpinupLayersRescale",
+    fixed = TRUE,
+    all = FALSE
+  )
+})
+
+testthat::test_that("prepPNEToutputsites errors on whitespace or NA", {
+  tmp_pth <- withr::local_tempdir("test_PNEToutputsites_bad_")
+
+  testthat::expect_error(
+    prepPNEToutputsites(data.frame(Site = "cell 1", Row = 1L, Column = 1L), path = tmp_pth),
+    "whitespace"
+  )
+  testthat::expect_error(
+    prepPNEToutputsites(data.frame(Site = "cell1", Row = NA_integer_, Column = 1L), path = tmp_pth),
+    "Row.*cell1|cell1.*Row"
+  )
+})
+
+testthat::test_that("PnETSuccession$write() refuses a file path containing whitespace", {
+  tmp_pth <- withr::local_tempdir("test_PnETSuccession_ws_")
+  stub <- function(name) {
+    f <- file.path(tmp_pth, name)
+    writeLines("", f)
+    f
+  }
+  ext_pnet <- PnETSuccession$new(
+    path = tmp_pth,
+    StartYear = 2000L,
+    Latitude = 42,
+    InitialCommunities = stub("initial communities.csv"),
+    InitialCommunitiesMap = stub("ic.tif"),
+    PnETSpeciesParameters = stub("spp.txt"),
+    EcoregionParameters = stub("eco.txt")
+  )
+
+  testthat::expect_error(
+    ext_pnet$write(),
+    "InitialCommunities.*whitespace|whitespace.*InitialCommunities"
+  )
+})

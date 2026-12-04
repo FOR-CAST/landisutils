@@ -77,7 +77,6 @@
   "ETExtCoeff",
   "RETCropCoeff",
   "CanopySumScale",
-  "SpinupLayersRescale",
   "RefolMinimumTrigger",
   "RefolMaximum",
   "RefolCost",
@@ -226,14 +225,14 @@
 
 ## Format a row table for writing: logicals as true/false, numbers in full without
 ## exponents, formatted per column. The parser counts whitespace-separated values per row,
-## so a missing value, or one containing whitespace, is an error naming its column and row
+## so a missing or empty value, or one containing whitespace, is an error naming its column and row
 ## (the first column's value).
 .pnetFormatTable <- function(df) {
   out <- lapply(df, function(x) {
     if (is.logical(x)) {
       y <- ifelse(x, "true", "false")
     } else if (is.numeric(x)) {
-      y <- format(x, scientific = FALSE, trim = TRUE, drop0trailing = TRUE)
+      y <- format(x, digits = 15, scientific = FALSE, trim = TRUE, drop0trailing = TRUE)
       y[is.na(x)] <- NA_character_
     } else {
       y <- as.character(x)
@@ -246,8 +245,10 @@
     idx <- which(hit, arr.ind = TRUE)
     paste0(colnames(m)[idx[, 2]], " for ", rows[idx[, 1]], collapse = ", ")
   }
-  if (anyNA(m)) {
-    stop("missing values (NA): ", cells(is.na(m)))
+  ## an empty string (a blank cell from read.csv) leaves the row short, as NA would
+  miss <- is.na(m) | !nzchar(m)
+  if (any(miss)) {
+    stop("missing values (NA or empty): ", cells(miss))
   }
   ws <- matrix(grepl("\\s", m), nrow = nrow(m), dimnames = dimnames(m))
   if (any(ws)) {
@@ -297,9 +298,12 @@
     stop("PnETGenericParameters ", key, " is not a true/false parameter")
   }
   if (is.numeric(value)) {
-    return(format(value, scientific = FALSE, trim = TRUE, drop0trailing = TRUE))
+    return(format(value, digits = 15, scientific = FALSE, trim = TRUE, drop0trailing = TRUE))
   }
   value <- as.character(value)
+  if (!nzchar(value)) {
+    stop("PnETGenericParameters ", key, " is empty")
+  }
   if (grepl("\\s", value)) {
     stop("PnETGenericParameters ", key, " contains whitespace: '", value, "'")
   }
@@ -404,8 +408,11 @@ read_pnet_parameters <- function(file) {
     )
   }
 
+  ## the first column holds row names (species, ecoregion, soil, pool): keep them as written,
+  ## so an ecoregion named "01" is not read back as 1
   cols <- lapply(seq_along(header), function(j) {
-    .pnetAsNumber(vapply(rows, `[`, character(1), j))
+    x <- vapply(rows, `[`, character(1), j)
+    if (j == 1L) x else .pnetAsNumber(x)
   })
   names(cols) <- header
   table <- tibble::as_tibble(cols)
@@ -427,8 +434,11 @@ read_pnet_parameters <- function(file) {
 #'   given);
 #' - `Latitude` set in none of the main, ecoregion and generic files (checked
 #'   when `main` is given);
-#' - no `ClimateFileName` column in the ecoregion file while `climate_config`
-#'   is `FALSE` (checked when `ecoregion` is given).
+#' - `ClimateFileName` set in none of the main, ecoregion and generic files
+#'   while `climate_config` is `FALSE` (checked when `ecoregion` is given).
+#'
+#' The last two are skipped when `main` names a generic or ecoregion file that
+#' is not given, since that file could set the parameter.
 #'
 #' @param main,species,generic,ecoregion Each a path to that file, a value
 #'   returned by [read_pnet_parameters()], or `NULL` to leave the file out.
@@ -496,22 +506,36 @@ check_pnet_parameters <- function(
     }
   }
 
-  ## Latitude
+  ## a generic or ecoregion file the main file names but that was not given could set a key,
+  ## so whether it is set nowhere cannot be judged (PnETSuccession$write() checks before the
+  ## parameter files may have been written)
+  unseen <- character(0)
   if (!is.null(files$main)) {
-    lat <- unlist(keys[intersect(names(keys), c("main", "ecoregion", "generic"))])
-    if (!any(tolower(lat) == "latitude")) {
-      problems <- c(problems, "Latitude is set in none of the main, ecoregion and generic files")
-    }
+    kinds <- c(generic = "pnetgenericparameters", ecoregion = "ecoregionparameters")
+    named <- tolower(files$main$table$name)
+    unseen <- names(kinds)[kinds %in% named & !names(kinds) %in% names(files)]
+  }
+  settable <- tolower(unlist(keys[intersect(names(keys), c("main", "ecoregion", "generic"))]))
+
+  ## Latitude
+  if (!is.null(files$main) && length(unseen) == 0L && !"latitude" %in% settable) {
+    problems <- c(problems, "Latitude is set in none of the main, ecoregion and generic files")
   }
 
   ## ClimateFileName
-  if (!is.null(files$ecoregion) && !isTRUE(climate_config)) {
-    if (!any(tolower(keys$ecoregion) == "climatefilename")) {
-      problems <- c(
-        problems,
-        "the ecoregion file has no ClimateFileName column and no ClimateConfigFile is used"
+  if (
+    !is.null(files$ecoregion) &&
+      !isTRUE(climate_config) &&
+      length(unseen) == 0L &&
+      !"climatefilename" %in% settable
+  ) {
+    problems <- c(
+      problems,
+      paste(
+        "ClimateFileName is set in none of the main, ecoregion and generic files",
+        "and no ClimateConfigFile is used"
       )
-    }
+    )
   }
 
   if (length(problems) > 0L) {

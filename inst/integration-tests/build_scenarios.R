@@ -1596,6 +1596,10 @@ build_pnet_test_cells <- function(scen_dir, allowed_classes) {
     filename = "climate.txt"
   )
 
+  ## the package's default tables, set explicitly so the parser reads both writers' output
+  dr_file <- prepPnETDisturbanceReductions(path = scen_dir)
+  sr_file <- prepPnETSaxtonRawlsParameters(path = scen_dir)
+
   sites_file <- prepPNEToutputsites(
     data.frame(
       Site = paste0("cell", 1:8),
@@ -1616,7 +1620,9 @@ build_pnet_test_cells <- function(scen_dir, allowed_classes) {
     InitialCommunitiesMap = ic_files[2],
     PnETGenericParameters = generic_file,
     PnETSpeciesParameters = spp_file,
-    EcoregionParameters = eco_file
+    EcoregionParameters = eco_file,
+    DisturbanceReductions = dr_file,
+    SaxtonAndRawlsParameters = sr_file
   )
   ext_out <- OutputBiomassPnET$new(path = scen_dir, Timestep = 1L, Species = "all")
   exts <- filter_extensions_for_image(list(ext_pnet, ext_out), allowed_classes)
