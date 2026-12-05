@@ -42,3 +42,19 @@ testthat::test_that(".need() reports only the packages actually missing", {
   testthat::expect_match(err, "'notARealPackage' and 'alsoNotReal'", fixed = TRUE)
   testthat::expect_match(err, "packages.", fixed = TRUE)
 })
+
+testthat::test_that(".landisProblems() reports every problem at once and cuts long lists at 10", {
+  probs <- landisutils:::.landisProblems()
+  testthat::expect_null(probs$stop_if_any("test data"))
+  probs$add(rep(TRUE, 12), "bad code", 1:12)
+  probs$add(c(TRUE, NA, FALSE), "bad name", c("a", "b", "c"), c("x", "y", "z"))
+  testthat::expect_error(
+    probs$stop_if_any("test data"),
+    paste0(
+      "test data that LANDIS-II would reject:\n",
+      "  bad code: 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, ... (12 in all)\n",
+      "  bad name: a (x)"
+    ),
+    fixed = TRUE
+  )
+})

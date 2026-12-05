@@ -982,7 +982,13 @@ testthat::test_that("writeClimateData() stops on tables the Climate Library reje
 
   testthat::expect_error(
     w(.climate_table()[, c("Month", "Year", "Variable", "eco1", "eco2")]),
-    "columns must start Year, Month, Variable"
+    "columns must start Year, Month, Variable (monthly data)",
+    fixed = TRUE
+  )
+  testthat::expect_error(
+    w(.climate_daily()[, c("Month", "Year", "Day", "Variable", "eco1")]),
+    "columns must start Year, Month, Day, Variable (daily data)",
+    fixed = TRUE
   )
 
   df <- .climate_daily()

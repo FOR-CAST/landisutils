@@ -627,6 +627,26 @@ test_that("map codes with no community are caught for succession extensions that
 
   problems <- validate_landis_scenario(dir, error = FALSE)
   expect_match(problems, "PnET-Succession aborts", all = FALSE, fixed = TRUE)
+
+  writeLines(sub('"PnET-Succession"', '"DGS Succession"', readLines(scen)), scen)
+  problems <- validate_landis_scenario(dir, error = FALSE)
+  expect_match(problems, "DGS Succession stops initialising sites", all = FALSE, fixed = TRUE)
+})
+
+test_that("the species checks are skipped without a species file or a known succession extension", {
+  skip_if_not_installed("terra")
+  dir <- local_landis_scenario()
+  csv <- fs::path(dir, "initial-communities.csv")
+  d <- data.table::fread(csv)
+  d$SpeciesName[1] <- "notaspecies"
+  data.table::fwrite(d, csv)
+  scen <- fs::path(dir, "scenario.txt")
+  lines <- readLines(scen)
+  lines <- sub('"Biomass Succession"', '"Some Succession"', lines[!grepl("^Species\\b", lines)])
+  writeLines(lines, scen)
+
+  problems <- validate_landis_scenario(dir, error = FALSE)
+  expect_equal(grep("initial-communities", problems, value = TRUE), character(0))
 })
 
 test_that("map codes above 65535 are caught for succession extensions that pack them in 16 bits", {
@@ -722,5 +742,24 @@ test_that("specific humidity without relative humidity needs AtmosphericPressure
 
   cfg <- fs::path(dir, "climate-config.txt")
   writeLines(c(readLines(cfg), "AtmosphericPressure  95"), cfg)
+  expect_equal(validate_landis_scenario(dir, error = FALSE), character(0))
+})
+
+test_that("a missing climate config is reported once and its contents are not checked", {
+  skip_if_not_installed("terra")
+  dir <- .add_climate(local_landis_scenario())
+  fs::file_delete(fs::path(dir, "climate-config.txt"))
+
+  problems <- validate_landis_scenario(dir, error = FALSE)
+  expect_length(problems, 1L)
+  expect_match(problems, "file not found: climate-config.txt", fixed = TRUE)
+})
+
+test_that("a climate config without spin-up climate validates", {
+  skip_if_not_installed("terra")
+  dir <- .add_climate(local_landis_scenario())
+  cfg <- fs::path(dir, "climate-config.txt")
+  writeLines(grep("^SpinUp", readLines(cfg), value = TRUE, invert = TRUE), cfg)
+
   expect_equal(validate_landis_scenario(dir, error = FALSE), character(0))
 })
