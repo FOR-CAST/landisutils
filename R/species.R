@@ -39,6 +39,7 @@
 #'             - "core": generates core species data (`.txt`) file;
 #'             - "fire": generates `.csv` version for use with fire extensions;
 #'             - "succession": generates `.csv` version for use with succession extensions;
+#'               its values are checked against the ranges Biomass Succession accepts;
 #'
 #' @template param_path
 #'
@@ -89,7 +90,12 @@ prepSpeciesData <- function(df = NULL, type = NULL, path = NULL, filename = NULL
       LeafLignin = "leafLignin",
       ShadeTolerance = "shadetolerance",
       FireTolerance = "firetolerance" ## also used for fire
-    ))) |>
+    )))
+  if (type == "succession") {
+    ## before the tolerances are made integers, which would hide a fraction
+    .checkSuccessionSpecies(SpeciesData)
+  }
+  SpeciesData <- SpeciesData |>
     dplyr::mutate(dplyr::across(
       dplyr::any_of(c("ShadeTolerance", "FireTolerance")),
       .fns = as.integer
@@ -296,4 +302,49 @@ insertSpeciesDataFile <- function(file, core = NULL) {
     "SproutAgeMax",
     "PostFireRegen"
   )]
+}
+
+## Check the succession species table as Biomass Succession reads it
+## (Extension-Biomass-Succession@7802869): ranges from src/utility/InputParameters.cs:341-390
+## (VerifyRange and VerifyByteRange) and the tolerances read with System.Convert.ToByte
+## (InputParameterParser.cs:216-223), which rounds a fraction and fails on a negative value. A
+## repeated species code silently replaces the earlier row.
+.checkSuccessionSpecies <- function(x) {
+  sp <- as.character(x$SpeciesCode)
+  probs <- .landisProblems()
+  cols <- c(
+    "LeafLongevity",
+    "WoodDecayRate",
+    "MortalityCurve",
+    "GrowthCurve",
+    "LeafLignin",
+    "ShadeTolerance",
+    "FireTolerance"
+  )
+  absent <- setdiff(c("SpeciesCode", cols), names(x))
+  probs$add(length(absent) > 0L, "columns missing", paste(absent, collapse = ", "))
+  probs$add(duplicated(sp) & !is.na(sp), "SpeciesCode is duplicated", sp)
+  ranges <- list(
+    LeafLongevity = c(1, 10),
+    WoodDecayRate = c(0, 1),
+    MortalityCurve = c(5, 25),
+    GrowthCurve = c(0, 1),
+    LeafLignin = c(0, 0.4)
+  )
+  for (col in intersect(cols, names(x))) {
+    v <- suppressWarnings(as.numeric(x[[col]]))
+    probs$add(is.na(v), paste(col, "is missing"), sp)
+    if (col %in% names(ranges)) {
+      r <- ranges[[col]]
+      probs$add(v < r[1] | v > r[2], sprintf("%s must be from %g to %g", col, r[1], r[2]), sp, v)
+    } else {
+      probs$add(
+        v != round(v) | v < 0 | v > 5,
+        paste(col, "must be a whole number from 0 to 5"),
+        sp,
+        v
+      )
+    }
+  }
+  probs$stop_if_any("succession species data")
 }

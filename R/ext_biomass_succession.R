@@ -84,7 +84,35 @@ BiomassSuccession <- R6Class(
 
     #' @description Write extension inputs to disk
     write = function() {
-      stopifnot(!is.null(self$FireReductionParameters))
+      ## Every one of these is required, in this order (InputParameterParser.cs:76-86, :111, :145,
+      ## :209-210, :227, :251-252, :285, :325); a NULL would be written as an empty line, and the
+      ## parser would fail at the next keyword.
+      required <- c(
+        "InitialCommunitiesFiles",
+        "ClimateConfigFile",
+        "MinRelativeBiomass",
+        "SufficientLight",
+        "SpeciesDataFile",
+        "EcoregionParameters",
+        "SpeciesEcoregionDataFile",
+        "FireReductionParameters",
+        "HarvestReductionParameters"
+      )
+      unset <- required[vapply(required, \(f) is.null(self[[f]]), logical(1))]
+      if (length(unset) > 0L) {
+        stop(
+          "BiomassSuccession$write(): required inputs not set: ",
+          paste(unset, collapse = ", "),
+          call. = FALSE
+        )
+      }
+      if (length(self$InitialCommunitiesFiles) != 2L || anyNA(self$InitialCommunitiesFiles)) {
+        stop(
+          "BiomassSuccession$write(): InitialCommunitiesFiles needs two files, ",
+          "the initial communities CSV and its map",
+          call. = FALSE
+        )
+      }
 
       writeLines(
         c(
@@ -94,9 +122,8 @@ BiomassSuccession <- R6Class(
           insertInitialCommunities(self$InitialCommunitiesFiles), ## TODO
           insertFile("ClimateConfigFile", self$ClimateConfigFile),
           insertValue("CalibrateMode", self$CalibrateMode),
-          ## SpinupCohorts / SpinupMortalityFraction are OPTIONAL and absent from the Core8
-          ## CoreV8.0-BiomassSuccession7.0 grammar -- the v8 parser aborts ("Found SpinupCohorts but
-          ## expected MinRelativeBiomass") if they appear. Only emit them when explicitly set.
+          ## SpinupCohorts and SpinupMortalityFraction are optional (InputParameterParser.cs:96-106)
+          ## and the Core8 test input leaves them out, so they are written only when set.
           if (!is.null(self$SpinupCohorts)) insertValue("SpinupCohorts", self$SpinupCohorts),
           if (!is.null(self$SpinupMortalityFraction)) {
             insertValue("SpinupMortalityFraction", self$SpinupMortalityFraction)
@@ -313,6 +340,7 @@ prepMinRelativeBiomass <- function(df = NULL) {
 #'
 insertMinRelativeBiomass <- function(df = NULL) {
   stopifnot(!is.null(df), is(df, "data.frame"))
+  .checkMinRelativeBiomass(df)
 
   # MinRelativeBiomass
   # >> Shade
@@ -356,6 +384,7 @@ insertSufficientLight <- function(df) {
   ## a length-1 vector — safe to pass through `as.numeric()` without the
   ## tibble-row pitfall (`format(<tibble>, ...)` would print the tibble).
   fmt <- function(x) format(as.numeric(x), nsmall = 2)
+  .checkSufficientLight(df)
   c(
     glue::glue("SufficientLight"),
     glue::glue(">> Shade Class  Probability by Actual Shade"),
@@ -402,17 +431,24 @@ prepEcoregionParameters <- function(df) {
 #' @family Biomass Succession helpers
 #'
 insertEcoregionParameters <- function(df) {
+  .checkBiomassEcoregionParameters(df)
   c(
     glue::glue("EcoregionParameters"),
     glue::glue(">>    AET (mm)"),
-    apply(df, 1, function(x) {
-      glue::glue_collapse(x, sep = "  ")
-    }),
+    paste0(trimws(as.character(df[[1]])), "  ", as.integer(df[[2]])),
     glue::glue("") ## add blank line after each item group
   )
 }
 
 #' Create Species Ecoregion Data File
+#'
+#' Writes the species-ecoregion table Biomass Succession reads: `Year`,
+#' `EcoregionName`, `SpeciesCode`, `ProbEstablish`, `ProbMortality`, `ANPPmax`
+#' and `BiomassMax`. It stops on a missing value, a probability outside 0 to 1,
+#' a negative maximum, a table with no rows for year 0, or a species listed
+#' twice for one year and ecoregion. A pair with no row would get no
+#' establishment or growth, with no error from LANDIS-II. `ANPPmax` and
+#' `BiomassMax` are rounded to whole numbers, as LANDIS-II reads them.
 #'
 #' @param df data.frame
 #'
@@ -430,8 +466,8 @@ prepSpeciesEcoregionDataFile <- function(df, path) {
       ProbMortality = 0.0, ## TODO: this is missing???
       year = as.integer(year)
     ) |>
-    dplyr::relocate(
-      ## re-order columns while renaming them
+    dplyr::select(
+      ## re-order columns while renaming them; only these are read
       Year = year,
       EcoregionName = ecoregionGroup,
       SpeciesCode = speciesCode,
@@ -440,10 +476,12 @@ prepSpeciesEcoregionDataFile <- function(df, path) {
       ANPPmax = maxANPP,
       BiomassMax = maxB
     ) |>
-    na.omit()
+    as.data.frame() |>
+    .checkSpeciesEcoregionData()
 
   file <- file.path(path, "species-ecoregion.csv") ## TODO
-  write.csv(df, file, row.names = FALSE)
+  ## quote only the two name columns: the probabilities are text now (see .as_landis_double())
+  write.csv(df, file, row.names = FALSE, quote = 2:3)
 
   return(file)
 }
@@ -501,6 +539,7 @@ prepFireReductionParameters <- function(df = NULL) {
 #' @family Biomass Succession helpers
 #'
 insertFireReductionParameters <- function(df) {
+  .checkBiomassFireReductions(df)
   c(
     glue::glue("FireReductionParameters"),
     glue::glue(">>  Severity    WoodLitter    Litter"),
@@ -559,6 +598,7 @@ prepHarvestReductionParameters <- function(df = NULL) {
 #' @family Biomass Succession helpers
 #'
 insertHarvestReductionParameters <- function(df) {
+  .checkBiomassHarvestReductions(df)
   c(
     glue::glue("HarvestReductionParameters"),
     glue::glue(">>      Name    DeadWood    DeadLitter    Cohort        Cohort"),
@@ -568,4 +608,193 @@ insertHarvestReductionParameters <- function(df) {
     }),
     glue::glue("") ## add blank line after each item group
   )
+}
+
+## The checks below follow Extension-Biomass-Succession@7802869 (src/utility/InputParameterParser.cs
+## and InputParameters.cs, unless noted). Each stops with every problem in the table at once.
+
+## MinRelativeBiomass (InputParameterParser.cs:111-139, :410-440; InputParameters.cs:186-197): a row
+## of ecoregion names, each once, then shade classes 1 to 5, each value a Percentage, which must end
+## in "%" (Library-Utilities 1293ebe, src/Percentage.cs), from 0% to 100%. `df` is laid out as
+## prepMinRelativeBiomass() returns it: a label column, then the ecoregion row and 5 shade rows.
+.checkMinRelativeBiomass <- function(df) {
+  if (nrow(df) != 6L || ncol(df) < 2L) {
+    stop(
+      "MinRelativeBiomass table needs an ecoregion row and 5 shade-class rows after a label ",
+      "column; got ",
+      nrow(df),
+      " rows and ",
+      ncol(df),
+      " columns",
+      call. = FALSE
+    )
+  }
+  eco <- trimws(vapply(df[1, -1, drop = FALSE], \(x) as.character(x), ""))
+  vals <- matrix(trimws(as.character(unlist(df[2:6, -1, drop = FALSE]))), nrow = 5L)
+  num <- suppressWarnings(as.numeric(sub("%$", "", vals)))
+  ok <- grepl("%$", vals) & !is.na(num) & num >= 0 & num <= 100
+
+  probs <- .landisProblems()
+  probs$add(is.na(eco) | !nzchar(eco), "ecoregion names must not be blank", seq_along(eco))
+  probs$add(duplicated(eco) & !is.na(eco), "ecoregion named twice", eco)
+  probs$add(
+    !ok,
+    "values must end in % and lie from 0% to 100%",
+    paste("class", row(vals), eco[col(vals)]),
+    vals
+  )
+  probs$stop_if_any("MinRelativeBiomass table")
+}
+
+## SufficientLight (InputParameterParser.cs:145-205; SufficientLight.cs:68-144): shade classes 1 to
+## 5 in order, each with 6 probabilities (light levels 0 to 5) from 0 to 1. The writer labels the
+## rows 1 to 5 itself, so the first column must already be 1 to 5 in that order.
+.checkSufficientLight <- function(df) {
+  if (nrow(df) != 5L || ncol(df) != 7L) {
+    stop(
+      "SufficientLight table needs 5 rows (shade classes 1 to 5) and 7 columns (the class, then ",
+      "probabilities for light levels 0 to 5); got ",
+      nrow(df),
+      " rows and ",
+      ncol(df),
+      " columns",
+      call. = FALSE
+    )
+  }
+  cls <- suppressWarnings(as.numeric(df[[1]]))
+  p <- matrix(suppressWarnings(as.numeric(unlist(df[, 2:7]))), nrow = 5L)
+
+  probs <- .landisProblems()
+  probs$add(
+    !isTRUE(all(cls == 1:5)),
+    "shade classes must be 1 to 5 in order",
+    paste(df[[1]], collapse = " ")
+  )
+  probs$add(
+    is.na(p) | p < 0 | p > 1,
+    "probabilities must be numbers from 0 to 1",
+    paste0("class ", row(p), " light ", col(p) - 1L),
+    as.character(p)
+  )
+  probs$stop_if_any("SufficientLight table")
+}
+
+## EcoregionParameters (InputParameterParser.cs:226-249, :387-404; InputParameters.cs:398): an
+## ecoregion name, used once, and AET, an integer from 0 to 10000; nothing else on the line.
+.checkBiomassEcoregionParameters <- function(df) {
+  if (ncol(df) != 2L) {
+    stop(
+      "EcoregionParameters table needs 2 columns, the ecoregion name and AET; got ",
+      ncol(df),
+      call. = FALSE
+    )
+  }
+  eco <- trimws(as.character(df[[1]]))
+  aet <- suppressWarnings(as.numeric(df[[2]]))
+
+  probs <- .landisProblems()
+  probs$add(is.na(eco) | !nzchar(eco), "ecoregion names must not be blank", seq_along(eco))
+  probs$add(duplicated(eco) & !is.na(eco), "ecoregion named twice", eco)
+  probs$add(
+    is.na(aet) | aet != round(aet) | aet < 0 | aet > 10000,
+    "AET must be a whole number from 0 to 10000",
+    eco,
+    as.character(df[[2]])
+  )
+  probs$stop_if_any("EcoregionParameters table")
+}
+
+## FireReductionParameters (InputParameterParser.cs:283-318; FireEffects.cs:25-38): a severity, an
+## integer from 1 to 5, then the wood and litter reductions, each from 0 to 1, by position. A
+## repeated severity silently replaces the earlier row.
+.checkBiomassFireReductions <- function(df) {
+  if (ncol(df) != 3L) {
+    stop(
+      "FireReductionParameters table needs 3 columns, the severity and the wood and litter ",
+      "reductions; got ",
+      ncol(df),
+      call. = FALSE
+    )
+  }
+  sev <- suppressWarnings(as.numeric(df[[1]]))
+  red <- matrix(suppressWarnings(as.numeric(unlist(df[, 2:3]))), ncol = 2L)
+  okSev <- !is.na(sev) & sev == round(sev) & sev >= 1 & sev <= 5
+
+  probs <- .landisProblems()
+  probs$add(!okSev, "severity must be a whole number from 1 to 5", as.character(df[[1]]))
+  probs$add(okSev & duplicated(sev), "severity listed twice", sev)
+  probs$add(
+    is.na(red) | red < 0 | red > 1,
+    "reductions must be numbers from 0 to 1",
+    paste("severity", df[[1]][row(red)]),
+    as.character(red)
+  )
+  probs$stop_if_any("FireReductionParameters table")
+}
+
+## HarvestReductionParameters (InputParameterParser.cs:323-358; HarvestEffects.cs:41-84): always
+## read, so required; a one-word prescription name, then dead wood and litter reductions and cohort
+## wood and leaf removal, each from 0 to 1, by position.
+.checkBiomassHarvestReductions <- function(df) {
+  if (is.null(df)) {
+    stop("HarvestReductionParameters table is required", call. = FALSE)
+  }
+  if (ncol(df) != 5L) {
+    stop(
+      "HarvestReductionParameters table needs 5 columns, the prescription name, then dead wood ",
+      "and litter reductions and cohort wood and leaf removal; got ",
+      ncol(df),
+      call. = FALSE
+    )
+  }
+  nm <- as.character(df[[1]])
+  v <- matrix(suppressWarnings(as.numeric(unlist(df[, 2:5]))), ncol = 4L)
+
+  probs <- .landisProblems()
+  probs$add(
+    is.na(nm) | !grepl("^\\S+$", nm),
+    "prescription names must be one word",
+    paste0("'", nm, "'")
+  )
+  probs$add(
+    is.na(v) | v < 0 | v > 1,
+    "reductions and removals must be numbers from 0 to 1",
+    nm[row(v)],
+    as.character(v)
+  )
+  probs$stop_if_any("HarvestReductionParameters table")
+}
+
+## The species-ecoregion table (InputParameterParser.cs:251-282; SpeciesData.cs:53-88). A missing
+## value stops here rather than being dropped: a species-ecoregion pair with no row gets zero
+## establishment, growth and maximum biomass, with no error. Year 0 must be present, as the tables
+## are first built for it (PlugIn.cs:90); a repeated row silently replaces the earlier one.
+## Probabilities are written with a decimal point and ANPPmax and BiomassMax as whole numbers:
+## CSVParser types a column from its first 5 rows, so a whole-number probability column becomes
+## Int32 and a later fraction is rejected, and the maxima are read with Convert.ToInt32, which
+## rounds as round() does.
+.checkSpeciesEcoregionData <- function(df) {
+  probs <- .landisProblems()
+  rowId <- paste("row", seq_len(nrow(df)))
+  probs$add(!stats::complete.cases(df), "missing values", rowId)
+  for (col in c("ProbEstablish", "ProbMortality")) {
+    probs$add(df[[col]] < 0 | df[[col]] > 1, paste(col, "must be from 0 to 1"), rowId, df[[col]])
+  }
+  for (col in c("ANPPmax", "BiomassMax")) {
+    probs$add(df[[col]] < 0, paste(col, "must be 0 or more"), rowId, df[[col]])
+  }
+  probs$add(
+    nrow(df) > 0L && !any(df$Year == 0, na.rm = TRUE),
+    "no rows for Year 0, which Biomass Succession reads first; years given",
+    paste(sort(unique(df$Year)), collapse = ", ")
+  )
+  key <- paste(df$Year, df$EcoregionName, df$SpeciesCode)
+  probs$add(duplicated(key), "listed twice for one year and ecoregion", key)
+  probs$stop_if_any("species-ecoregion data")
+
+  df$ProbEstablish <- .as_landis_double(df$ProbEstablish)
+  df$ProbMortality <- .as_landis_double(df$ProbMortality)
+  df$ANPPmax <- as.integer(round(df$ANPPmax))
+  df$BiomassMax <- as.integer(round(df$BiomassMax))
+  df
 }

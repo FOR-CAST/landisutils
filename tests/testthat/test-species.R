@@ -140,3 +140,32 @@ test_that("core species file accepts a data.table", {
     c("poputrem", "150", "10", "500", "5000", "0.9", "1", "60", "resprout")
   )
 })
+
+## NOTE: the succession species.csv rules are those of Extension-Biomass-Succession@7802869,
+## src/utility/InputParameters.cs:341-390 (VerifyRange, VerifyByteRange) and
+## InputParameterParser.cs:216-223 (System.Convert.ToByte for the tolerances).
+test_that("succession species file stops on values Biomass Succession rejects", {
+  df <- data.frame(
+    species = c("a", "b", "b"),
+    leaflongevity = c(0.5, 3, 3),
+    wooddecayrate = 0.062,
+    mortalityshape = c(5, 30, 10),
+    growthcurve = 0.1,
+    leafLignin = c(0.2, 0.2, NA),
+    shadetolerance = c(2.5, 3, 3),
+    firetolerance = c(1, 6, 2),
+    stringsAsFactors = FALSE
+  )
+  path <- withr::local_tempdir()
+  err <- expect_error(prepSpeciesData(df, type = "succession", path = path), "succession species")
+  for (msg in c(
+    "SpeciesCode is duplicated: b",
+    "LeafLongevity must be from 1 to 10: a (0.5)",
+    "MortalityCurve must be from 5 to 25: b (30)",
+    "LeafLignin is missing: b",
+    "ShadeTolerance must be a whole number from 0 to 5: a (2.5)",
+    "FireTolerance must be a whole number from 0 to 5: b (6)"
+  )) {
+    expect_match(conditionMessage(err), msg, fixed = TRUE)
+  }
+})
