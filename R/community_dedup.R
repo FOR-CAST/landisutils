@@ -42,7 +42,7 @@ utils::globalVariables(c("MapCode", ".sig", ".new"))
 #' so they are collapsed to one shared code and left active rather than zeroed;
 #' the active-cell count is asserted unchanged before anything is written. That
 #' code gets one `NA` row in the CSV, which LANDIS-II reads as an empty
-#' community: without it, DGS Succession leaves every later site uninitialised
+#' community: without it, DGS Succession leaves every later site uninitialized
 #' and ForC and PnET Succession abort with "Unknown map code".
 #'
 #' The rewritten raster is written with the smallest pixel type LANDIS-II accepts
