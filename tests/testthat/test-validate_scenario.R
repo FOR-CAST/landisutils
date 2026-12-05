@@ -99,6 +99,26 @@ test_that("a pixel type LANDIS-II cannot read is caught", {
   expect_match(problems, "landis_datatype", all = FALSE, fixed = TRUE)
 })
 
+test_that("input maps in formats other than GeoTIFF and IMAGINE are checked too", {
+  skip_if_not_installed("terra")
+  dir <- local_landis_scenario()
+  cfg <- fs::path(dir, "biomass-succession.txt")
+
+  eco <- terra::rast(fs::path(dir, "ecoregions.tif"))
+  terra::writeRaster(
+    eco,
+    fs::path(dir, "some-map.bin"),
+    filetype = "ENVI",
+    datatype = "INT4U",
+    overwrite = TRUE
+  )
+  writeLines(c(readLines(cfg), "SomeMap     some-map.bin", "OtherMap    missing-map.gis"), cfg)
+
+  problems <- validate_landis_scenario(dir, error = FALSE)
+  expect_match(problems, "[SomeMap]: pixel type INT4U", all = FALSE, fixed = TRUE)
+  expect_match(problems, "[OtherMap]: file not found: missing-map.gis", all = FALSE, fixed = TRUE)
+})
+
 test_that("missing and empty input files are caught", {
   skip_if_not_installed("terra")
   dir <- local_landis_scenario()

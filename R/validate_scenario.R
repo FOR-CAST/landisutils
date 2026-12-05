@@ -411,8 +411,10 @@ validate_landis_scenario <- function(
         next
       }
       for (tok in .unquote(tokens[-1L])) {
-        ## `{timestep}`-style templates name files LANDIS-II writes, not inputs
-        if (!grepl("\\.(tif|csv|txt|img)$", tok, ignore.case = TRUE) || grepl("[{}]", tok)) {
+        ## `{timestep}`-style templates name files LANDIS-II writes, not inputs. Maps in every
+        ## format in .LANDIS_RASTER_EXTENSIONS count, not only GeoTIFF and IMAGINE.
+        ext <- tolower(tools::file_ext(tok))
+        if (!(ext %in% c("csv", "txt", .LANDIS_RASTER_EXTENSIONS)) || grepl("[{}]", tok)) {
           next
         }
         if (fs::path_tidy(tok) %in% produced) {
