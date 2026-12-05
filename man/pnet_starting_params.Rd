@@ -82,6 +82,7 @@ pnet_starting_params(
 \code{\link[=prepPnETSpeciesParameters]{prepPnETSpeciesParameters()}} to write the PnET species file.
 
 Other PnET calibration helpers:
+\code{\link[=pnet_senescence_start]{pnet_senescence_start()}},
 \code{\link[=pnet_starting_targets]{pnet_starting_targets()}},
 \code{\link{pnet_table1}},
 \code{\link[=pnet_temperature_params]{pnet_temperature_params()}}

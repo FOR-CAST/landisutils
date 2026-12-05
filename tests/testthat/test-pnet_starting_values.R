@@ -200,3 +200,33 @@ testthat::test_that("pnet_temperature_params rejects an inverted temperature ord
   testthat::expect_error(pnet_temperature_params(c("a", "b"), 8, c(21, 20), c(30, 28)), "length")
   testthat::expect_error(pnet_temperature_params("a", 8, 21, 30, opt_offset = NA), "opt_offset")
 })
+
+testthat::test_that("pnet_senescence_start places decline and death at the typical and maximum ages", {
+  s <- pnet_senescence_start(c("a", "b"), c(100, 80), c(200, 120))
+
+  testthat::expect_s3_class(s, "tbl_df")
+  testthat::expect_named(s, c("SpeciesCode", "PsnAgeRed", "Longevity"))
+  testthat::expect_equal(s$PsnAgeRed, c(2, 3.419023), tolerance = 1e-6)
+  testthat::expect_identical(s$Longevity, c(316L, 157L))
+  ## fAge = 1 - (Age / Longevity)^PsnAgeRed is 0.9 at the typical age, 0.6 at the maximum
+  testthat::expect_equal(1 - (c(100, 200) / 316)^2, c(0.9, 0.6), tolerance = 1e-3)
+})
+
+testthat::test_that("pnet_senescence_start uses a common PsnAgeRed", {
+  s <- pnet_senescence_start(c("a", "b"), c(100, 80), psn_age_red = 3)
+
+  testthat::expect_equal(s$PsnAgeRed, c(3, 3))
+  testthat::expect_identical(s$Longevity, c(215L, 172L))
+})
+
+testthat::test_that("pnet_senescence_start rejects impossible ages", {
+  testthat::expect_error(pnet_senescence_start("a", 100, 100), "max_age.*greater.*a")
+  testthat::expect_error(pnet_senescence_start("a", 100, 90), "max_age.*greater.*a")
+  testthat::expect_error(pnet_senescence_start("a", 0, 100), "typical_age")
+  testthat::expect_error(pnet_senescence_start("a", NA, 100), "typical_age")
+  testthat::expect_error(pnet_senescence_start("a", 100, 200, psn_age_red = 2), "one of")
+  testthat::expect_error(pnet_senescence_start("a", 100), "one of")
+  testthat::expect_error(pnet_senescence_start("a", 100, psn_age_red = 0), "psn_age_red")
+  testthat::expect_error(pnet_senescence_start("a", 100, psn_age_red = c(2, 3)), "psn_age_red")
+  testthat::expect_error(pnet_senescence_start(c("a", "b"), 100, c(200, 150)), "length")
+})

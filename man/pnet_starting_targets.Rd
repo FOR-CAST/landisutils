@@ -36,6 +36,7 @@ pnet_starting_targets(c("Pice_mar", "Abie_bal"), shade = c(2L, 5L))
 }
 \seealso{
 Other PnET calibration helpers:
+\code{\link[=pnet_senescence_start]{pnet_senescence_start()}},
 \code{\link[=pnet_starting_params]{pnet_starting_params()}},
 \code{\link{pnet_table1}},
 \code{\link[=pnet_temperature_params]{pnet_temperature_params()}}

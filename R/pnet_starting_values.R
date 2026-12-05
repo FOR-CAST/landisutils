@@ -229,6 +229,101 @@ pnet_temperature_params <- function(
   tibble::tibble(SpeciesCode = species, PsnTMin = tmin, PsnTOpt = topt, PsnTMax = tmax)
 }
 
+#' PnET-Succession senescence starting values from longevity
+#'
+#' Starting values for `PsnAgeRed` and `Longevity`, which together set how
+#' photosynthesis declines with cohort age. PnET-Succession reduces
+#' photosynthesis by
+#'
+#' `fAge = max(0, 1 - (Age / Longevity)^PsnAgeRed)`
+#'
+#' (`Library-PnET-Cohort`, `src/Cohort.cs`, line 294). Following the analytical
+#' start of Clement Hardy's PnET-Succession calibration tool, this function
+#' places the start of decline (`fAge` = 0.9) at `typical_age` and death
+#' (`fAge` = 0.6) at `max_age`:
+#'
+#' - `PsnAgeRed = log(4) / log(max_age / typical_age)`;
+#' - `Longevity = typical_age / 0.1^(1 / PsnAgeRed)`, rounded to whole years.
+#'
+#' Alternatively, give one `psn_age_red` for all species; `Longevity` is then
+#' set so that decline starts at `typical_age`. Hardy's tool goes on to bound
+#' `PsnAgeRed` and refine both values by simulation; this function gives only
+#' the analytical start.
+#'
+#' `Longevity` belongs in the LANDIS-II core species file, not the PnET
+#' species file; `PsnAgeRed` belongs in the PnET species file.
+#'
+#' @inheritParams pnet_starting_params
+#' @param typical_age Each species' typical age at death, in years: the age at
+#'   which decline begins.
+#' @param max_age Each species' maximum age, in years. Must be greater than
+#'   `typical_age`.
+#' @param psn_age_red A single `PsnAgeRed` value for all species, used instead
+#'   of `max_age`. Give exactly one of `max_age` and `psn_age_red`.
+#'
+#' @return A [tibble::tibble()] with one row per species, in input order, and
+#'   columns `SpeciesCode`, `PsnAgeRed` and `Longevity` (integer years).
+#'
+#' @source Age reduction: `Library-PnET-Cohort` `src/Cohort.cs`, line 294
+#'   (commit b45008f),
+#'   <https://github.com/LANDIS-II-Foundation/Library-PnET-Cohort/blob/b45008f/src/Cohort.cs#L294>.
+#'   Senescence rule: C. Hardy, PnET-Succession calibration tool,
+#'   `calibrate_senescence()` in
+#'   `calibrationJupyterBook/StartingCalibrationTest/functionsForCalibration.py`,
+#'   lines 8330--8331 (commit 3eb0b2c),
+#'   <https://github.com/Klemet/PnET-Succession_Calibration_Tool>.
+#'   Re-implemented here, not copied.
+#'
+#' @seealso [prepPnETSpeciesParameters()] to write the PnET species file.
+#'
+#' @family PnET calibration helpers
+#'
+#' @export
+#' @examples
+#' pnet_senescence_start(
+#'   c("Pice_mar", "Popu_tre"),
+#'   typical_age = c(150, 80),
+#'   max_age = c(250, 120)
+#' )
+#'
+#' pnet_senescence_start(c("Pice_mar", "Popu_tre"), c(150, 80), psn_age_red = 3)
+pnet_senescence_start <- function(species, typical_age, max_age = NULL, psn_age_red = NULL) {
+  .pnetCheckSpecies(species)
+  .pnetCheckLengths(species, typical_age = typical_age)
+  .pnetCheckNumbers(typical_age = typical_age)
+  if (any(typical_age <= 0)) {
+    stop("typical_age must be greater than 0")
+  }
+  if (is.null(max_age) == is.null(psn_age_red)) {
+    stop("give exactly one of max_age and psn_age_red")
+  }
+
+  if (!is.null(max_age)) {
+    .pnetCheckLengths(species, max_age = max_age)
+    .pnetCheckNumbers(max_age = max_age)
+    bad <- max_age <= typical_age
+    if (any(bad)) {
+      stop(
+        "max_age must be greater than typical_age; it is not for: ",
+        paste0(species[bad], " (", typical_age[bad], ", ", max_age[bad], ")", collapse = ", ")
+      )
+    }
+    psn_age_red <- log(4) / log(max_age / typical_age)
+  } else {
+    .pnetCheckNumbers(psn_age_red = psn_age_red)
+    if (length(psn_age_red) != 1L || psn_age_red <= 0) {
+      stop("psn_age_red must be a single number greater than 0")
+    }
+    psn_age_red <- rep(psn_age_red, length(species))
+  }
+
+  tibble::tibble(
+    SpeciesCode = species,
+    PsnAgeRed = psn_age_red,
+    Longevity = as.integer(round(typical_age / 0.1^(1 / psn_age_red)))
+  )
+}
+
 ## Internal checks shared by the starting-value functions. Kept below the documented
 ## functions so that no roxygen block attaches to them.
 
