@@ -107,7 +107,8 @@ prepSpeciesData <- function(df = NULL, type = NULL, path = NULL, filename = NULL
         SproutAgeMin,
         SproutAgeMax,
         PostFireRegen
-      )
+      ) |>
+      .coreSpeciesText()
     filename <- filename %||% "species-core.txt"
     file <- file.path(path, filename)
     writeLines(
@@ -115,9 +116,7 @@ prepSpeciesData <- function(df = NULL, type = NULL, path = NULL, filename = NULL
         insertLandisData("Species"),
         glue::glue(">> {glue::glue_collapse(colnames(SpeciesData), sep = '  ')}"),
         glue::glue(">> {glue::glue_collapse(rep('----------  ', ncol(SpeciesData)))}"),
-        apply(SpeciesData, MARGIN = 1, FUN = function(x) {
-          glue::glue("   {x}") |> glue::glue_collapse(sep = "   ")
-        }),
+        paste0("   ", do.call(paste, c(unname(as.list(SpeciesData)), sep = "   "))),
         glue::glue("")
       ),
       file
@@ -177,4 +176,136 @@ insertSpeciesDataFile <- function(file, core = NULL) {
   } else {
     insertFile("SpeciesDataFile", file)
   }
+}
+
+## Check core species parameters as the LANDIS-II v8 core species parser does, and return them
+## as text ready to write: whole numbers without exponents or decimals, and `uni` and
+## PostFireRegen in lower case. Every problem is reported in one error naming the species.
+##
+## Rules from Library-Core branch v8 (6da4194), src/Implementation/species/:
+## - DatasetParser.cs:61-68: a name is one word and may not be used twice;
+## - EditableParameters.cs:15-21: Longevity, SexualMaturity, the seed distances and the sprouting
+##   ages are Int32; VegReprodProb is a float;
+## - EditableParameters.cs:63-264: Longevity >= 0; 0 <= SexualMaturity <= Longevity;
+##   SeedDispDistEff > 0 and <= SeedDispDistMax; SeedDispDistMax >= 0;
+##   0 <= VegReprodProb <= 1; 0 <= SproutAgeMin <= SproutAgeMax <= Longevity;
+## - EffectiveSeedDist.cs:20,40-60: SeedDispDistEff may instead be the word "uni";
+## - PostFireRegenerationUtil.cs:19-28: PostFireRegen is "none", "resprout" or "serotiny".
+## The words "uni", "none", "resprout" and "serotiny" are matched case-sensitively.
+.coreSpeciesText <- function(x) {
+  sp <- as.character(x$SpeciesCode)
+  msgs <- character(0)
+  report <- function(bad, what, detail = NULL) {
+    bad <- bad & !is.na(bad)
+    if (any(bad)) {
+      ids <- if (is.null(detail)) sp[bad] else paste0(sp[bad], " (", detail[bad], ")")
+      msgs <<- c(msgs, paste0(what, ": ", paste(ids, collapse = ", ")))
+    }
+  }
+  asNum <- function(v) {
+    if (is.numeric(v)) as.numeric(v) else suppressWarnings(as.numeric(as.character(v)))
+  }
+
+  report(
+    is.na(sp) | !grepl("^\\S+$", sp),
+    "SpeciesCode must be a single word with no spaces",
+    paste0("\"", sp, "\"")
+  )
+  report(duplicated(sp) & !is.na(sp), "SpeciesCode is duplicated")
+
+  effText <- tolower(trimws(as.character(x$SeedDispDistEff)))
+  uni <- !is.na(effText) & effText == "uni"
+
+  intCols <- c(
+    "Longevity",
+    "SexualMaturity",
+    "SeedDispDistEff",
+    "SeedDispDistMax",
+    "SproutAgeMin",
+    "SproutAgeMax"
+  )
+  ## x[[col]], not x[cols]: on a data.table the latter is a join
+  num <- lapply(stats::setNames(nm = c(intCols, "VegReprodProb")), \(col) asNum(x[[col]]))
+  num$SeedDispDistEff[uni] <- NA
+  ok <- list()
+  for (col in intCols) {
+    v <- num[[col]]
+    missing <- is.na(x[[col]]) & !(col == "SeedDispDistEff" & uni)
+    whole <- !is.na(v) & is.finite(v) & v == round(v) & abs(v) <= .Machine$integer.max
+    report(missing, paste(col, "is missing"))
+    report(
+      !missing & !whole & !(col == "SeedDispDistEff" & uni),
+      paste(col, "must be a whole number no larger than", .Machine$integer.max),
+      as.character(x[[col]])
+    )
+    ok[[col]] <- whole
+  }
+  vrp <- num$VegReprodProb
+  report(is.na(x$VegReprodProb), "VegReprodProb is missing")
+  report(
+    !is.na(x$VegReprodProb) & !(!is.na(vrp) & vrp >= 0 & vrp <= 1),
+    "VegReprodProb must be between 0 and 1",
+    as.character(x$VegReprodProb)
+  )
+
+  ## compare only values that parsed, so one bad value gives one message
+  cmp <- function(a, op, b, what) {
+    if (is.character(b)) {
+      report(ok[[a]] & ok[[b]] & !op(num[[a]], num[[b]]), what, paste(num[[a]], ">", num[[b]]))
+    } else {
+      report(ok[[a]] & !op(num[[a]], b), what, num[[a]])
+    }
+  }
+  cmp("Longevity", `>=`, 0, "Longevity must be >= 0")
+  cmp("SexualMaturity", `>=`, 0, "SexualMaturity must be >= 0")
+  cmp("SexualMaturity", `<=`, "Longevity", "SexualMaturity must be <= Longevity")
+  cmp("SeedDispDistEff", `>`, 0, "SeedDispDistEff must be > 0 or uni")
+  cmp("SeedDispDistEff", `<=`, "SeedDispDistMax", "SeedDispDistEff must be <= SeedDispDistMax")
+  cmp("SeedDispDistMax", `>=`, 0, "SeedDispDistMax must be >= 0")
+  cmp("SproutAgeMin", `>=`, 0, "SproutAgeMin must be >= 0")
+  cmp("SproutAgeMin", `<=`, "SproutAgeMax", "SproutAgeMin must be <= SproutAgeMax")
+  cmp("SproutAgeMax", `<=`, "Longevity", "SproutAgeMax must be <= Longevity")
+
+  regen <- tolower(trimws(as.character(x$PostFireRegen)))
+  report(
+    !(regen %in% c("none", "resprout", "serotiny")),
+    "PostFireRegen must be none, resprout or serotiny",
+    as.character(x$PostFireRegen)
+  )
+
+  if (length(msgs) > 0) {
+    stop(
+      "core species data that LANDIS-II would reject:\n",
+      paste0("  ", msgs, collapse = "\n"),
+      call. = FALSE
+    )
+  }
+
+  out <- data.frame(SpeciesCode = sp)
+  for (col in intCols) {
+    out[[col]] <- as.character(as.integer(num[[col]]))
+  }
+  out$SeedDispDistEff[uni] <- "uni"
+  out$VegReprodProb <- vapply(
+    vrp,
+    format,
+    "",
+    scientific = FALSE,
+    digits = 7,
+    drop0trailing = TRUE,
+    trim = TRUE,
+    USE.NAMES = FALSE
+  )
+  out$PostFireRegen <- regen
+  out[c(
+    "SpeciesCode",
+    "Longevity",
+    "SexualMaturity",
+    "SeedDispDistEff",
+    "SeedDispDistMax",
+    "VegReprodProb",
+    "SproutAgeMin",
+    "SproutAgeMax",
+    "PostFireRegen"
+  )]
 }

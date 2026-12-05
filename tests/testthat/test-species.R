@@ -37,3 +37,106 @@ test_that("integer-typed tolerance columns are not given a decimal point", {
 
   expect_match(lines[[2]], ",5,2$")
 })
+
+## NOTE: core species values from the LANDIS-II Biomass Succession v8 test input,
+## testings/CoreV8.0-BiomassSuccession7.0/Core_species_data.txt (commit 7802869):
+## <https://github.com/LANDIS-II-Foundation/Extension-Biomass-Succession/blob/7802869231c7109ddc85ac7c9f92113bc5d6353f/testings/CoreV8.0-BiomassSuccession7.0/Core_species_data.txt>
+## The rules are those of the v8 core species parser, Library-Core branch v8 (6da4194),
+## src/Implementation/species/DatasetParser.cs and EditableParameters.cs.
+core_species_df <- function() {
+  data.frame(
+    species = c("abiebals", "betupapy", "pinubank", "poputrem"),
+    longevity = c(200, 200, 250, 150),
+    sexualmature = c(25, 15, 5, 10),
+    seeddistance_eff = c(60, 60, 16, 500),
+    seeddistance_max = c(160, 5000, 32, 5000),
+    resproutprob = c(0, 0.8, 0, 0.9),
+    resproutage_min = c(0, 0, 0, 1),
+    resproutage_max = c(0, 110, 0, 60),
+    postfireregen = c("none", "resprout", "serotiny", "resprout")
+  )
+}
+
+core_species_rows <- function(file) {
+  x <- readLines(file)
+  x <- x[!grepl("^(LandisData|>>|\\s*$)", x)]
+  strsplit(trimws(x), "\\s+")
+}
+
+test_that("core species file writes the v8 example rows", {
+  rows <- core_species_rows(prepSpeciesData(core_species_df(), "core", withr::local_tempdir()))
+
+  expect_length(rows, 4L)
+  expect_identical(rows[[1]], c("abiebals", "200", "25", "60", "160", "0", "0", "0", "none"))
+  expect_identical(
+    rows[[2]],
+    c("betupapy", "200", "15", "60", "5000", "0.8", "0", "110", "resprout")
+  )
+  expect_identical(rows[[3]][9], "serotiny")
+})
+
+test_that("core species file writes numbers without scientific notation", {
+  ## format() turns a whole column to exponents when that is shorter for every value
+  df <- core_species_df()
+  df$seeddistance_max <- 100000
+  df$resproutprob[4] <- 0.00001
+  rows <- core_species_rows(prepSpeciesData(df, "core", withr::local_tempdir()))
+
+  expect_identical(vapply(rows, `[`, "", 5), rep("100000", 4))
+  expect_identical(vapply(rows, `[`, "", 6), c("0", "0.8", "0", "0.00001"))
+})
+
+test_that("core species file accepts a universal seed distance and any case of regeneration", {
+  df <- core_species_df()
+  df$seeddistance_eff <- as.character(df$seeddistance_eff)
+  df$seeddistance_eff[1] <- "uni"
+  df$postfireregen[2] <- "Resprout"
+  rows <- core_species_rows(prepSpeciesData(df, "core", withr::local_tempdir()))
+
+  expect_identical(rows[[1]][4], "uni")
+  expect_identical(rows[[2]][4], "60")
+  expect_identical(rows[[2]][9], "resprout")
+})
+
+test_that("core species file stops on values the core parser rejects", {
+  bad <- function(col, i, value) {
+    df <- core_species_df()
+    df[[col]][i] <- value
+    df
+  }
+  core <- function(df) prepSpeciesData(df, "core", withr::local_tempdir())
+
+  expect_error(core(bad("sexualmature", 1, 250)), "SexualMaturity.*Longevity.*abiebals")
+  expect_error(core(bad("sexualmature", 1, -1)), "SexualMaturity.*abiebals")
+  expect_error(core(bad("resproutage_max", 2, 300)), "SproutAgeMax.*Longevity.*betupapy")
+  expect_error(core(bad("resproutage_min", 4, 70)), "SproutAgeMin.*SproutAgeMax.*poputrem")
+  expect_error(core(bad("seeddistance_eff", 3, 40)), "SeedDispDistEff.*SeedDispDistMax.*pinubank")
+  expect_error(core(bad("seeddistance_eff", 3, 0)), "SeedDispDistEff.*pinubank")
+  expect_error(core(bad("longevity", 1, 200.5)), "Longevity.*whole.*abiebals")
+  expect_error(core(bad("longevity", 1, NA)), "Longevity.*abiebals")
+  expect_error(core(bad("resproutprob", 2, 1.5)), "VegReprodProb.*betupapy")
+  expect_error(core(bad("postfireregen", 1, "fire")), "PostFireRegen.*abiebals")
+  expect_error(core(bad("species", 2, "abiebals")), "duplicated.*abiebals")
+  expect_error(core(bad("species", 2, "betu papy")), "betu papy")
+})
+
+test_that("core species file reports every problem in one error", {
+  df <- core_species_df()
+  df$sexualmature[1] <- 250
+  df$postfireregen[3] <- "fire"
+
+  expect_error(
+    prepSpeciesData(df, "core", withr::local_tempdir()),
+    "SexualMaturity must be <= Longevity: abiebals \\(250 > 200\\)\n.*PostFireRegen.*pinubank \\(fire\\)"
+  )
+})
+
+test_that("core species file accepts a data.table", {
+  dt <- data.table::as.data.table(core_species_df())
+  rows <- core_species_rows(prepSpeciesData(dt, "core", withr::local_tempdir()))
+
+  expect_identical(
+    rows[[4]],
+    c("poputrem", "150", "10", "500", "5000", "0.9", "1", "60", "resprout")
+  )
+})
