@@ -763,3 +763,278 @@ test_that("a climate config without spin-up climate validates", {
 
   expect_equal(validate_landis_scenario(dir, error = FALSE), character(0))
 })
+
+## Biomass Succession tables, written by the package's own insert*() and prep*() functions, appended
+## to the fixture's stub biomass-succession.txt. Core8 values (see test-ext_biomass_succession.R),
+## renamed to the fixture's ecoregions and species.
+.add_biomass_tables <- function(dir) {
+  pct <- c("25%", "45%", "56%", "70%", "90%")
+  mrb <- data.frame(
+    ShadeClass = c(NA, 1:5),
+    E1 = c("eco1", pct),
+    E2 = c("eco2", pct),
+    stringsAsFactors = FALSE
+  )
+  sl <- data.frame(
+    class = 1:5,
+    X0 = c(1, 1, 1, 1, 0.1),
+    X1 = c(0.5, 1, 1, 1, 0.5),
+    X2 = c(0.25, 0.5, 1, 1, 1),
+    X3 = c(0, 0.25, 0.5, 1, 1),
+    X4 = c(0, 0, 0.25, 0.5, 1),
+    X5 = c(0, 0, 0, 0.25, 1)
+  )
+  spp <- data.frame(
+    SpeciesCode = c("abiebals", "picemari", "pinubank"),
+    LeafLongevity = c(3, 3, 2),
+    WoodDecayRate = 0.1,
+    MortalityCurve = 10,
+    GrowthCurve = 0.25,
+    LeafLignin = 0.2,
+    ShadeTolerance = c(5L, 4L, 1L),
+    FireTolerance = c(1L, 2L, 3L)
+  )
+  utils::write.csv(spp, fs::path(dir, "biomass-species.csv"), row.names = FALSE)
+  sppeco <- expand.grid(
+    ecoregionGroup = c("eco1", "eco2"),
+    speciesCode = spp$SpeciesCode,
+    stringsAsFactors = FALSE
+  )
+  sppeco <- cbind(year = 0L, sppeco, establishprob = 0.5, maxANPP = 1000, maxB = 20000)
+  prepSpeciesEcoregionDataFile(sppeco, dir)
+  aet <- data.frame(Ecoregions = c("eco1", "eco2"), AET = c(600, 600))
+  fire <- data.frame(Severity = 1:5, WoodLitterReduct = 0, LitterReduct = c(0.5, 0.75, 1, 1, 1))
+  harvest <- data.frame(
+    Name = c("MaxAgeClearcut", "Patch*"),
+    WoodLitterReduct = c(0.5, 1),
+    LitterReduct = c(0.15, 1),
+    CohortWoodRemoval = c(0.8, 1),
+    CohortLeafRemoval = 0
+  )
+  bs <- fs::path(dir, "biomass-succession.txt")
+  writeLines(
+    c(
+      readLines(bs),
+      "",
+      insertMinRelativeBiomass(mrb),
+      insertSufficientLight(sl),
+      insertSpeciesDataFile("biomass-species.csv", core = FALSE),
+      insertEcoregionParameters(aet),
+      insertSpeciesEcoregionDataFile("species-ecoregion.csv"),
+      insertFireReductionParameters(fire),
+      insertHarvestReductionParameters(harvest)
+    ),
+    bs
+  )
+  invisible(dir)
+}
+
+.edit_lines <- function(file, pattern, replacement) {
+  writeLines(sub(pattern, replacement, readLines(file)), file)
+}
+
+.edit_csv <- function(file, fn) {
+  df <- utils::read.csv(file, colClasses = "character", check.names = FALSE)
+  utils::write.csv(fn(df), file, row.names = FALSE)
+}
+
+test_that("Biomass Succession tables that agree with the core files validate", {
+  skip_if_not_installed("terra")
+  dir <- .add_biomass_tables(local_landis_scenario())
+  expect_no_warning(problems <- validate_landis_scenario(dir, error = FALSE))
+  expect_equal(problems, character(0))
+})
+
+test_that("a MinRelativeBiomass header that does not match the active ecoregions is caught", {
+  skip_if_not_installed("terra")
+  dir <- .add_biomass_tables(local_landis_scenario())
+  eco <- fs::path(dir, "ecoregions.txt")
+  writeLines(c(readLines(eco), "   no      3     eco3   third"), eco)
+  bs <- fs::path(dir, "biomass-succession.txt")
+  .edit_lines(bs, "^( +)eco1  eco2$", "\\1eco1  eco1  eco3  eco9")
+
+  problems <- validate_landis_scenario(dir, error = FALSE)
+  pre <- "biomass-succession.txt [MinRelativeBiomass]: "
+  expect_match(problems, paste0(pre, "not in the ecoregions file: eco9"), all = FALSE, fixed = TRUE)
+  expect_match(problems, paste0(pre, "inactive ecoregion: eco3"), all = FALSE, fixed = TRUE)
+  expect_match(problems, paste0(pre, "ecoregion named twice: eco1"), all = FALSE, fixed = TRUE)
+  expect_match(
+    problems,
+    paste0(pre, "no column for active ecoregion: eco2"),
+    all = FALSE,
+    fixed = TRUE
+  )
+})
+
+test_that("Biomass species data that does not match the core species file is caught", {
+  skip_if_not_installed("terra")
+  dir <- .add_biomass_tables(local_landis_scenario())
+  .edit_csv(fs::path(dir, "biomass-species.csv"), function(df) {
+    df$SpeciesCode[[2]] <- "abiebals"
+    df$ShadeTolerance[[3]] <- "0"
+    rbind(df, transform(df[1, ], SpeciesCode = "tsugcana"))
+  })
+
+  problems <- validate_landis_scenario(dir, error = FALSE)
+  pre <- "biomass-succession.txt [SpeciesDataFile]: "
+  expect_match(
+    problems,
+    paste0(pre, "not in the core species file: tsugcana"),
+    all = FALSE,
+    fixed = TRUE
+  )
+  expect_match(problems, paste0(pre, "species listed twice: abiebals"), all = FALSE, fixed = TRUE)
+  expect_match(problems, paste0(pre, "core species with no row"), all = FALSE, fixed = TRUE)
+  expect_match(problems, "no row[^:]*: picemari", all = FALSE)
+  expect_match(
+    problems,
+    paste0(pre, "ShadeTolerance is not a SufficientLight shade class"),
+    all = FALSE,
+    fixed = TRUE
+  )
+  expect_match(problems, "shade class[^:]*: pinubank \\(0\\)", all = FALSE)
+})
+
+test_that("Biomass ecoregion parameters need an AET above 0 for every active ecoregion", {
+  skip_if_not_installed("terra")
+  dir <- .add_biomass_tables(local_landis_scenario())
+  bs <- fs::path(dir, "biomass-succession.txt")
+  .edit_lines(bs, "^eco2  600$", "eco1  0")
+  writeLines(sub("^eco1  600$", "eco9  600", readLines(bs)), bs)
+
+  problems <- validate_landis_scenario(dir, error = FALSE)
+  pre <- "biomass-succession.txt [EcoregionParameters]: "
+  expect_match(problems, paste0(pre, "not in the ecoregions file: eco9"), all = FALSE, fixed = TRUE)
+  expect_match(problems, "AET must be above 0", all = FALSE, fixed = TRUE)
+  expect_match(problems, "eco1 \\(0\\), eco2 \\(missing\\)", all = FALSE)
+
+  writeLines(c(readLines(bs)[!grepl("^eco9", readLines(bs))]), bs)
+  .edit_lines(bs, "^eco1  0$", "eco1  600")
+  writeLines(append(readLines(bs), "eco1  600", after = grep("^eco1  600$", readLines(bs))), bs)
+  expect_match(
+    validate_landis_scenario(dir, error = FALSE),
+    paste0(pre, "ecoregion listed twice: eco1"),
+    all = FALSE,
+    fixed = TRUE
+  )
+})
+
+test_that("Biomass species-ecoregion rows must name known species and cover every pair", {
+  skip_if_not_installed("terra")
+  dir <- .add_biomass_tables(local_landis_scenario())
+  f <- fs::path(dir, "species-ecoregion.csv")
+  .edit_csv(f, function(df) {
+    later <- transform(df, Year = "10")
+    df$SpeciesCode[[1]] <- "tsugcana"
+    df$EcoregionName[[2]] <- "eco9"
+    rbind(df, later[-6, ])
+  })
+
+  problems <- validate_landis_scenario(dir, error = FALSE)
+  pre <- "biomass-succession.txt [SpeciesEcoregionDataFile]: "
+  expect_match(
+    problems,
+    paste0(pre, "species not in the core species file: tsugcana"),
+    all = FALSE,
+    fixed = TRUE
+  )
+  expect_match(
+    problems,
+    paste0(pre, "ecoregion not in the ecoregions file: eco9"),
+    all = FALSE,
+    fixed = TRUE
+  )
+  expect_match(
+    problems,
+    "Year 0 abiebals eco1, Year 0 abiebals eco2, Year 10 pinubank eco2",
+    all = FALSE,
+    fixed = TRUE
+  )
+})
+
+test_that("Biomass fire reductions must cover the severities the fire extension writes", {
+  skip_if_not_installed("terra")
+  dir <- .add_biomass_tables(local_landis_scenario())
+  bs <- fs::path(dir, "biomass-succession.txt")
+  writeLines(grep("^[45]  0  1$", readLines(bs), value = TRUE, invert = TRUE), bs)
+
+  expect_match(
+    validate_landis_scenario(dir, error = FALSE),
+    paste0(
+      "biomass-succession.txt [FireReductionParameters]: no row for fire severity, which ",
+      "Dynamic Fire System can write: 4, 5"
+    ),
+    all = FALSE,
+    fixed = TRUE
+  )
+
+  ## without a fire extension, no fire row is needed
+  scen <- fs::path(dir, "scenario.txt")
+  writeLines(grep("Dynamic Fire System", readLines(scen), value = TRUE, invert = TRUE), scen)
+  expect_equal(validate_landis_scenario(dir, error = FALSE), character(0))
+})
+
+test_that("harvest prescriptions with no Biomass harvest-reduction row warn, as LANDIS-II does", {
+  skip_if_not_installed("terra")
+  dir <- .add_biomass_tables(local_landis_scenario())
+  writeLines(
+    c(
+      'LandisData  "Biomass Harvest"',
+      "Timestep    10",
+      "Prescription    MaxAgeClearcut",
+      "Prescription    PatchCutting",
+      "Prescription    SelectiveThin"
+    ),
+    fs::path(dir, "biomass-harvest.txt")
+  )
+  scen <- fs::path(dir, "scenario.txt")
+  lines <- readLines(scen)
+  at <- grep("Dynamic Fuel System", lines)
+  writeLines(append(lines, '   "Biomass Harvest"    biomass-harvest.txt', after = at), scen)
+
+  expect_warning(
+    problems <- validate_landis_scenario(dir, error = FALSE),
+    paste0(
+      "biomass-succession.txt \\[HarvestReductionParameters\\]: no row for prescriptions in ",
+      "biomass-harvest.txt[^:]*: SelectiveThin$"
+    )
+  )
+  expect_equal(problems, character(0))
+})
+
+test_that("Biomass CSV files missing columns are caught, and empty ones reported only as empty", {
+  skip_if_not_installed("terra")
+  dir <- .add_biomass_tables(local_landis_scenario())
+  .edit_csv(fs::path(dir, "biomass-species.csv"), function(df) df[names(df) != "ShadeTolerance"])
+  .edit_csv(fs::path(dir, "species-ecoregion.csv"), function(df) df[names(df) != "BiomassMax"])
+
+  problems <- validate_landis_scenario(dir, error = FALSE)
+  expect_match(
+    problems,
+    "biomass-succession.txt [SpeciesDataFile]: columns missing: ShadeTolerance",
+    all = FALSE,
+    fixed = TRUE
+  )
+  expect_match(
+    problems,
+    "biomass-succession.txt [SpeciesEcoregionDataFile]: columns missing: BiomassMax",
+    all = FALSE,
+    fixed = TRUE
+  )
+
+  file.create(fs::path(dir, "species-ecoregion.csv"))
+  problems <- validate_landis_scenario(dir, error = FALSE)
+  expect_equal(
+    grep("SpeciesEcoregionDataFile", problems, value = TRUE),
+    "biomass-succession.txt [SpeciesEcoregionDataFile]: file is empty: species-ecoregion.csv"
+  )
+})
+
+test_that("the Biomass checks need the core species and ecoregions files", {
+  skip_if_not_installed("terra")
+  dir <- .add_biomass_tables(local_landis_scenario())
+  fs::file_delete(fs::path(dir, c("species.txt", "ecoregions.txt")))
+
+  problems <- validate_landis_scenario(dir, error = FALSE)
+  expect_equal(grep("^biomass-succession.txt", problems, value = TRUE), character(0))
+})

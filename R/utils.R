@@ -73,6 +73,7 @@
       }
       invisible(NULL)
     },
+    messages = function() msgs,
     stop_if_any = function(subject) {
       if (length(msgs) > 0L) {
         stop(

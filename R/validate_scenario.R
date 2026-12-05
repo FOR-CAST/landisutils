@@ -342,7 +342,7 @@ validate_landis_scenario <- function(
   problems <- c(problems, .landis_check_output_maps(path, configs))
 
   ## --- per-extension contracts -------------------------------------------------------------------
-  problems <- c(problems, .landis_check_extensions(path, configs, refs, masks))
+  problems <- c(problems, .landis_check_extensions(path, configs, refs, masks, scenario_file))
 
   .landis_validation_result(problems, error, path)
 }
@@ -805,12 +805,21 @@ validate_landis_scenario <- function(
 ## MapCode, Name, Description, with names possibly quoted.
 #' @keywords internal
 .landis_active_ecoregions <- function(file) {
+  eco <- .landis_ecoregion_table(file)
+  names(eco)[eco]
+}
+
+## Every ecoregion in a core `LandisData "Ecoregions"` file, as a logical vector named by ecoregion
+## and TRUE where the ecoregion is active.
+.landis_ecoregion_table <- function(file) {
   lines <- .landis_config_lines(file)
   lines <- lines[!grepl("^[[:space:]]*LandisData", lines)]
   tok <- lapply(lines, function(l) scan(text = l, what = "", quiet = TRUE))
   tok <- Filter(function(x) length(x) >= 3L, tok)
-  active <- vapply(tok, function(x) tolower(x[[1L]]) %in% c("yes", "true"), logical(1))
-  vapply(tok[active], `[[`, "", 3L)
+  stats::setNames(
+    vapply(tok, function(x) tolower(x[[1L]]) %in% c("yes", "true"), logical(1)),
+    vapply(tok, `[[`, "", 3L)
+  )
 }
 
 ## Longevity by species from a core `LandisData "Species"` file: the first two tokens of each row.
@@ -832,10 +841,16 @@ validate_landis_scenario <- function(
 ## describes the file that will actually be parsed.
 
 #' @keywords internal
-.landis_check_extensions <- function(path, configs, refs, masks) {
+.landis_check_extensions <- function(path, configs, refs, masks, scenario_file = "scenario.txt") {
+  ## the extension each config file belongs to, named by file
+  exts <- vapply(configs, function(cfg) landis_directive(fs::path(path, cfg), "LandisData"), "")
+  core <- function(directive) {
+    f <- refs$abs[refs$config == scenario_file & refs$directive == directive]
+    if (length(f) == 0L) NA_character_ else f[[1L]]
+  }
   problems <- character(0)
   for (cfg in configs) {
-    ext <- landis_directive(fs::path(path, cfg), "LandisData")
+    ext <- exts[[cfg]]
     if (is.na(ext)) {
       next
     }
@@ -843,6 +858,11 @@ validate_landis_scenario <- function(
       problems <- c(problems, .landis_check_dynamic_fire(path, cfg, refs, masks))
     } else if (ext == "Dynamic Fuel System") {
       problems <- c(problems, .landis_check_dynamic_fuels(path, cfg))
+    } else if (ext == "Biomass Succession") {
+      problems <- c(
+        problems,
+        .landis_check_biomass_succession(path, cfg, exts, core("Species"), core("Ecoregions"))
+      )
     }
   }
   problems
@@ -990,6 +1010,33 @@ validate_landis_scenario <- function(
   rows
 }
 
+## Rows of a table that runs from a keyword line to the next keyword in `until`, as token vectors.
+## The LANDIS-II parsers end a table at the next keyword they expect, not at a blank line. NULL when
+## the keyword is absent, an empty list when the table has no rows.
+.landis_config_section <- function(file, header, until = character(0)) {
+  tok <- lapply(strsplit(trimws(.landis_config_lines(file)), "[[:space:]]+"), .unquote)
+  first <- vapply(tok, `[[`, "", 1L)
+  start <- match(header, first)
+  if (is.na(start)) {
+    return(NULL)
+  }
+  rest <- seq_along(tok)[-seq_len(start)]
+  tok[rest[cumsum(first[rest] %in% until) == 0L]]
+}
+
+## A CSV named by a config file, every column as text; NULL when it is not there to read (a missing
+## or empty file is reported by the existence checks).
+.landis_read_csv <- function(path, file) {
+  if (is.na(file)) {
+    return(NULL)
+  }
+  f <- fs::path(path, file)
+  if (!fs::file_exists(f) || fs::file_size(f) == 0) {
+    return(NULL)
+  }
+  utils::read.csv(f, colClasses = "character", check.names = FALSE, strip.white = TRUE)
+}
+
 ## File extensions the core can create output maps with. Model.CreateRaster looks the extension up,
 ## case-sensitively, among the ones bound to a GDAL driver and otherwise throws "Unknown file
 ## extension" at the first output step (Library-Core v8 6da4194,
@@ -1038,4 +1085,204 @@ validate_landis_scenario <- function(
     }
   }
   problems
+}
+
+## --- Biomass Succession -------------------------------------------------------------------------
+##
+## Extension-Biomass-Succession@7802869; line numbers are src/utility/InputParameterParser.cs unless
+## noted. The writer checks each table on its own (R/ext_biomass_succession.R); these check the
+## tables against the core species and ecoregions files and the scenario's other extensions.
+
+## Keywords that open each table or file name after the scalar parameters, in the parser's order
+## (:111, :145, :209, :227, :251, :286, :325). Each table ends where the next keyword begins.
+.BIOMASS_SECTIONS <- c(
+  "MinRelativeBiomass",
+  "SufficientLight",
+  "SpeciesDataFile",
+  "EcoregionParameters",
+  "SpeciesEcoregionDataFile",
+  "FireReductionParameters",
+  "HarvestReductionParameters"
+)
+
+## Columns read by name from the two CSV files (:211-220, :263-275).
+.BIOMASS_SPECIES_COLUMNS <- c(
+  "SpeciesCode",
+  "LeafLongevity",
+  "WoodDecayRate",
+  "MortalityCurve",
+  "GrowthCurve",
+  "LeafLignin",
+  "ShadeTolerance",
+  "FireTolerance"
+)
+.BIOMASS_SPP_ECO_COLUMNS <- c(
+  "Year",
+  "EcoregionName",
+  "SpeciesCode",
+  "ProbEstablish",
+  "ProbMortality",
+  "ANPPmax",
+  "BiomassMax"
+)
+
+## Extensions that set the "Fire.Severity" site variable Biomass Succession reads
+## (PlugIn.cs:251-265). Original Fire and Dynamic Fire write severities 1 to 5 (Extension-Base-Fire@59a3f9a,
+## src/FireEvent.cs:366-378; Extension-Dynamic-Fire-System@6c62e31, src/FireSeverity.cs:86-90);
+## SCRPPLE writes 1 to 10 (Extension-Social-Climate-Fire@a79e742, src/FireEvent.cs:349-350), past
+## the 5 rows Biomass Succession can hold (InputParameters.cs:404).
+.BIOMASS_FIRE_EXTENSIONS <- c("Original Fire", "Dynamic Fire System", "Social Climate Fire")
+
+.landis_check_biomass_succession <- function(path, cfg, exts, species_file, eco_file) {
+  file <- fs::path(path, cfg)
+  section <- function(header) .landis_config_section(file, header, .BIOMASS_SECTIONS)
+  have <- function(f) !is.na(f) && fs::file_exists(f)
+  species <- if (have(species_file)) .landis_species_codes(species_file) else character(0)
+  eco <- if (have(eco_file)) .landis_ecoregion_table(eco_file) else logical(0)
+  active <- names(eco)[eco]
+  dups <- function(x) unique(x[duplicated(x)])
+  out <- character(0)
+  report <- function(table, p) {
+    out <<- c(out, paste0(cfg, " [", table, "]: ", p$messages(), recycle0 = TRUE))
+  }
+
+  ## MinRelativeBiomass header: names of active ecoregions, each once (:410-440), and every active
+  ## ecoregion, or the first cohort on it stops the run (PlugIn.cs:201-205).
+  mrb <- section("MinRelativeBiomass")
+  if (length(mrb) > 0L && length(eco) > 0L) {
+    hdr <- mrb[[1L]]
+    p <- .landisProblems()
+    p$add(!hdr %in% names(eco), "not in the ecoregions file", hdr)
+    p$add(hdr %in% names(eco) & !hdr %in% active, "inactive ecoregion", hdr)
+    p$add(rep(TRUE, length(dups(hdr))), "ecoregion named twice", dups(hdr))
+    p$add(!active %in% hdr, "no column for active ecoregion", active)
+    report("MinRelativeBiomass", p)
+  }
+
+  ## Species data: codes must be core species (:455-463). A repeated row silently replaces the
+  ## first, and a species with no row keeps parameters of 0. A ShadeTolerance with no
+  ## SufficientLight row has no light data, so the species never establishes (PlugIn.cs:347-386).
+  spp <- .landis_read_csv(path, landis_directive(file, "SpeciesDataFile"))
+  if (!is.null(spp) && length(species) > 0L) {
+    p <- .landisProblems()
+    p$add(!.BIOMASS_SPECIES_COLUMNS %in% names(spp), "columns missing", .BIOMASS_SPECIES_COLUMNS)
+    if ("SpeciesCode" %in% names(spp)) {
+      code <- trimws(spp$SpeciesCode)
+      p$add(!code %in% species, "not in the core species file", code)
+      p$add(rep(TRUE, length(dups(code))), "species listed twice", dups(code))
+      p$add(!species %in% code, "core species with no row (their parameters default to 0)", species)
+      classes <- vapply(section("SufficientLight"), `[[`, "", 1L)
+      if (length(classes) > 0L && "ShadeTolerance" %in% names(spp)) {
+        p$add(
+          !spp$ShadeTolerance %in% classes,
+          "ShadeTolerance is not a SufficientLight shade class, so the species never establishes",
+          code,
+          spp$ShadeTolerance
+        )
+      }
+    }
+    report("SpeciesDataFile", p)
+  }
+
+  ## Ecoregion parameters: names in the ecoregions file, each once (:387-404). An active ecoregion
+  ## with AET 0, or no row, only draws a caution (EcoregionData.cs:41-44), but at AET 0 the litter
+  ## decay rate is negative for most species and litter grows every year (ForestFloor.cs:42,
+  ## Pool.cs:135).
+  ep <- section("EcoregionParameters")
+  if (length(ep) > 0L && length(eco) > 0L) {
+    nm <- vapply(ep, `[[`, "", 1L)
+    aet <- vapply(ep, function(x) if (length(x) >= 2L) x[[2L]] else "", "")
+    at <- match(active, nm)
+    value <- suppressWarnings(as.numeric(aet[at]))
+    p <- .landisProblems()
+    p$add(!nm %in% names(eco), "not in the ecoregions file", nm)
+    p$add(rep(TRUE, length(dups(nm))), "ecoregion listed twice", dups(nm))
+    p$add(
+      is.na(value) | value <= 0,
+      "AET must be above 0 for every active ecoregion (at 0, litter grows instead of decaying)",
+      active,
+      ifelse(is.na(at), "missing", aet[at])
+    )
+    report("EcoregionParameters", p)
+  }
+
+  ## Species-ecoregion data: known species and ecoregions (:263-264). Each year listed replaces the
+  ## whole table, and a species x active-ecoregion pair with no row for that year gets no
+  ## establishment, growth or maximum biomass, with only a log line (SpeciesData.cs:53-88).
+  se <- .landis_read_csv(path, landis_directive(file, "SpeciesEcoregionDataFile"))
+  if (!is.null(se) && length(species) > 0L && length(eco) > 0L) {
+    p <- .landisProblems()
+    p$add(!.BIOMASS_SPP_ECO_COLUMNS %in% names(se), "columns missing", .BIOMASS_SPP_ECO_COLUMNS)
+    if (all(c("Year", "EcoregionName", "SpeciesCode") %in% names(se))) {
+      sp <- unique(trimws(se$SpeciesCode))
+      ec <- unique(se$EcoregionName)
+      p$add(!sp %in% species, "species not in the core species file", sp)
+      p$add(!ec %in% names(eco), "ecoregion not in the ecoregions file", ec)
+      years <- unique(trimws(se$Year))
+      years <- years[order(suppressWarnings(as.numeric(years)))]
+      want <- expand.grid(e = active, s = species, y = years, stringsAsFactors = FALSE)
+      want <- paste("Year", want$y, want$s, want$e)
+      got <- paste("Year", trimws(se$Year), trimws(se$SpeciesCode), se$EcoregionName)
+      p$add(
+        !want %in% got,
+        "species x active ecoregion with no row; LANDIS-II gives it no establishment or growth",
+        want
+      )
+    }
+    report("SpeciesEcoregionDataFile", p)
+  }
+
+  ## Fire reductions: a fire at a severity with no row stops the run when it burns
+  ## (FireEffects.cs:86-87), which can be far into it.
+  fire <- unname(exts[exts %in% .BIOMASS_FIRE_EXTENSIONS])
+  fr <- section("FireReductionParameters")
+  if (length(fire) > 0L && !is.null(fr)) {
+    p <- .landisProblems()
+    p$add(
+      !1:5 %in% vapply(fr, `[[`, "", 1L),
+      paste0("no row for fire severity, which ", paste(fire, collapse = " and "), " can write"),
+      1:5
+    )
+    report("FireReductionParameters", p)
+  }
+
+  ## Harvest reductions: a prescription with no row only draws a warning when it harvests, and the
+  ## defaults apply. A row matches a prescription by its exact name, or, when it ends in `*`, by
+  ## the text before the `*` anywhere in the name (HarvestEffects.cs:122, :187-191, :204-220).
+  hr <- section("HarvestReductionParameters")
+  if (!is.null(hr)) {
+    rows <- vapply(hr, `[[`, "", 1L)
+    for (h in names(exts)[exts %in% c("Biomass Harvest", "Base Harvest")]) {
+      rx <- .landis_prescriptions(fs::path(path, h))
+      hit <- vapply(rx, \(r) any(.landis_prescription_match(rows, r)), logical(1))
+      if (any(!hit)) {
+        warning(
+          cfg,
+          " [HarvestReductionParameters]: no row for prescriptions in ",
+          h,
+          "; LANDIS-II only warns when they harvest and uses its default reductions: ",
+          paste(rx[!hit], collapse = ", "),
+          call. = FALSE
+        )
+      }
+    }
+  }
+
+  out
+}
+
+## Prescription names defined in a harvest extension's config file (`Prescription <name>` lines).
+.landis_prescriptions <- function(file) {
+  tok <- strsplit(trimws(.landis_config_lines(file)), "[[:space:]]+")
+  tok <- Filter(function(x) length(x) >= 2L && x[[1L]] == "Prescription", tok)
+  unique(vapply(tok, `[[`, "", 2L))
+}
+
+## Which harvest-reduction rows match a prescription, by Biomass Succession's rule
+## (HarvestEffects.cs:204-220): the same name, or a row ending in `*` whose text before the `*`
+## appears in the prescription's name.
+.landis_prescription_match <- function(rows, prescription) {
+  wild <- endsWith(rows, "*")
+  stem <- sub("[*]+$", "", rows)
+  rows == prescription | (wild & vapply(stem, grepl, logical(1), prescription, fixed = TRUE))
 }
