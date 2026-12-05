@@ -13,7 +13,7 @@
 #' calibration (in the absence of definitive empirical values)". Use these when
 #' you have no measured values or other priors for a species. They are a
 #' starting point only; the guide warns that some species need values well
-#' away from them. `pnet_starting_params()` and `pnet_starting_targets()` look
+#' away from them. [pnet_starting_params()] and [pnet_starting_targets()] look
 #' up rows of this table for a set of species.
 #'
 #' @format ## `pnet_table1`
@@ -43,7 +43,7 @@
 #' }
 #'
 #' Table 1's other rows are left out. `MaxFracFol` reads "Start by setting this
-#' equal to FracFol, raise as needed", which `pnet_starting_params()` does.
+#' equal to FracFol, raise as needed", which [pnet_starting_params()] does.
 #' `CFracBiomass` has no firm values ("0.5??", "more study needed", "0.45",
 #' "0.4??").
 #'

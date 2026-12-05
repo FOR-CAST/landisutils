@@ -29,3 +29,149 @@ testthat::test_that("pnet_table1 transcribes Table 1 of the PnET guide", {
   testthat::expect_equal(mid$lai_max, c(3.5, 3.5))
   testthat::expect_equal(mid$wood_age14, c(440, 440))
 })
+
+testthat::test_that("pnet_starting_params looks up Table 1 by shade class and leaf type", {
+  p <- pnet_starting_params(c("Pice_mar", "Popu_tre"), c(2L, 1L), c("conifer", "deciduous"))
+
+  testthat::expect_s3_class(p, "tbl_df")
+  testthat::expect_named(
+    p,
+    c(
+      "SpeciesCode",
+      "HalfSat",
+      "FolN",
+      "SLWmax",
+      "FracFol",
+      "MaxFracFol",
+      "FracBelowG",
+      "EstRad",
+      "BFolResp"
+    )
+  )
+  testthat::expect_identical(p$SpeciesCode, c("Pice_mar", "Popu_tre"))
+  testthat::expect_equal(p$FolN, c(1.7, 2.9))
+  testthat::expect_equal(p$SLWmax, c(225, 90))
+  testthat::expect_equal(p$FracFol, c(0.065, 0.018))
+  testthat::expect_equal(p$HalfSat, c(244, 275))
+  testthat::expect_equal(p$BFolResp, c(0.105, 0.11))
+  testthat::expect_identical(p$MaxFracFol, p$FracFol)
+
+  ## leaf type is matched ignoring case; shade may be a whole-number double
+  p2 <- pnet_starting_params("Pice_mar", 2, "Conifer")
+  testthat::expect_equal(p2$FolN, 1.7)
+})
+
+testthat::test_that("pnet_starting_params sets H1-H4 from a caller's water class table", {
+  wt <- data.frame(
+    class = c("tol", "intol"),
+    H1 = c(-0.75, 0),
+    H2 = c(3, 4),
+    H3 = c(150, 105),
+    H4 = c(160, 145)
+  )
+  p <- pnet_starting_params(
+    c("Pice_mar", "Popu_tre"),
+    c(2L, 1L),
+    c("conifer", "deciduous"),
+    water_class = c("intol", "tol"),
+    water_table = wt
+  )
+  testthat::expect_identical(names(p)[10:13], c("H1", "H2", "H3", "H4"))
+  testthat::expect_equal(p$H1, c(0, -0.75))
+  testthat::expect_equal(p$H4, c(145, 160))
+
+  p34 <- pnet_starting_params(
+    c("Pice_mar", "Popu_tre"),
+    c(2L, 1L),
+    c("conifer", "deciduous"),
+    water_class = c("intol", "tol"),
+    water_table = wt[c("class", "H3", "H4")]
+  )
+  testthat::expect_identical(names(p34)[10:11], c("H3", "H4"))
+  testthat::expect_length(p34, 11L)
+})
+
+testthat::test_that("pnet_starting_params rejects bad shade, leaf and species inputs", {
+  for (s in list(2.5, 0, 6, NA)) {
+    testthat::expect_error(
+      pnet_starting_params("Pice_mar", s, "conifer"),
+      "whole number from 1.*Pice_mar"
+    )
+  }
+  testthat::expect_error(
+    pnet_starting_params("Pice_mar", 2L, "evergreen"),
+    "deciduous.*conifer"
+  )
+  testthat::expect_error(
+    pnet_starting_params(c("Pice_mar", "Pice_mar"), c(2L, 2L), c("conifer", "conifer")),
+    "Pice_mar"
+  )
+  testthat::expect_error(pnet_starting_params(NA_character_, 2L, "conifer"), "species")
+  testthat::expect_error(
+    pnet_starting_params(c("Pice_mar", "Popu_tre"), 2L, c("conifer", "deciduous")),
+    "length"
+  )
+})
+
+testthat::test_that("pnet_starting_params rejects incomplete water inputs", {
+  wt <- data.frame(class = c("tol", "intol"), H1 = c(-0.75, 0), H2 = c(3, 4))
+  sp <- c("Pice_mar", "Popu_tre")
+  shade <- c(2L, 1L)
+  leaf <- c("conifer", "deciduous")
+
+  testthat::expect_error(
+    pnet_starting_params(sp, shade, leaf, water_class = c("intol", "tol")),
+    "water_table"
+  )
+  testthat::expect_error(pnet_starting_params(sp, shade, leaf, water_table = wt), "water_class")
+  testthat::expect_error(
+    pnet_starting_params(sp, shade, leaf, water_class = c("intol", "wet"), water_table = wt),
+    "wet"
+  )
+  testthat::expect_error(
+    pnet_starting_params(
+      sp,
+      shade,
+      leaf,
+      water_class = c("intol", "tol"),
+      water_table = rbind(wt, wt[1, ])
+    ),
+    "duplicated.*tol"
+  )
+  testthat::expect_error(
+    pnet_starting_params(sp, shade, leaf, water_class = c("intol", "tol"), water_table = wt[-1]),
+    "class"
+  )
+  testthat::expect_error(
+    pnet_starting_params(
+      sp,
+      shade,
+      leaf,
+      water_class = c("intol", "tol"),
+      water_table = cbind(wt, H5 = 1)
+    ),
+    "H5"
+  )
+  bad <- wt
+  bad$H2[bad$class == "intol"] <- -1
+  testthat::expect_error(
+    pnet_starting_params(sp, shade, leaf, water_class = c("intol", "tol"), water_table = bad),
+    "intol"
+  )
+  bad <- wt
+  bad$H1[1] <- NA
+  testthat::expect_error(
+    pnet_starting_params(sp, shade, leaf, water_class = c("intol", "tol"), water_table = bad),
+    "H1"
+  )
+})
+
+testthat::test_that("pnet_starting_targets gives Table 1 LAI and wood targets", {
+  tg <- pnet_starting_targets(c("Pice_mar", "Abie_bal"), c(2L, 5L))
+
+  testthat::expect_s3_class(tg, "tbl_df")
+  testthat::expect_named(tg, c("SpeciesCode", "lai_max", "wood_age14"))
+  testthat::expect_equal(tg$lai_max, c(2.8, 5))
+  testthat::expect_equal(tg$wood_age14, c(560, 235))
+  testthat::expect_error(pnet_starting_targets("Pice_mar", 2.5), "whole number from 1.*Pice_mar")
+})

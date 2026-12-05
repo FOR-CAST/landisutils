@@ -147,6 +147,7 @@ Collate:
     'plot_transitions.R'
     'pnet_output.R'
     'pnet_parameters.R'
+    'pnet_starting_values.R'
     'provenance.R'
     'scenarios.R'
     'species.R'

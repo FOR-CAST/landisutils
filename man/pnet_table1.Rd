@@ -33,7 +33,7 @@ exceptionally slow-growing species should not be forced to meet it.}
 }
 
 Table 1's other rows are left out. \code{MaxFracFol} reads "Start by setting this
-equal to FracFol, raise as needed", which \code{pnet_starting_params()} does.
+equal to FracFol, raise as needed", which \code{\link[=pnet_starting_params]{pnet_starting_params()}} does.
 \code{CFracBiomass} has no firm values ("0.5??", "more study needed", "0.45",
 "0.4??").
 }
@@ -56,8 +56,13 @@ Table 1 of the PnET-Succession user guide: "General starting values for
 calibration (in the absence of definitive empirical values)". Use these when
 you have no measured values or other priors for a species. They are a
 starting point only; the guide warns that some species need values well
-away from them. \code{pnet_starting_params()} and \code{pnet_starting_targets()} look
+away from them. \code{\link[=pnet_starting_params]{pnet_starting_params()}} and \code{\link[=pnet_starting_targets]{pnet_starting_targets()}} look
 up rows of this table for a set of species.
+}
+\seealso{
+Other PnET calibration helpers:
+\code{\link[=pnet_starting_params]{pnet_starting_params()}},
+\code{\link[=pnet_starting_targets]{pnet_starting_targets()}}
 }
 \concept{PnET calibration helpers}
 \keyword{datasets}
