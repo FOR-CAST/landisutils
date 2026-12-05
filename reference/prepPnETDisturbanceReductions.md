@@ -2,10 +2,11 @@
 
 Writes the disturbance reductions file (§10 of the user guide), which
 specifies how each disturbance partitions biomass into / out of the dead
-pools. Rows correspond to the five reductions in
-[.pnetDisturbancePools](https://for-cast.github.io/landisutils/reference/dot-pnetDisturbancePools.md);
-remaining columns are the disturbance types active in the scenario (e.g.
-`fire`, `wind`, `harvest`, `bda`).
+pools. Rows are any of the five reductions in
+[.pnetDisturbancePools](https://for-cast.github.io/landisutils/reference/dot-pnetDisturbancePools.md),
+written in that order; the other columns are any of the disturbance
+types the extension reads: `fire`, `wind`, `bda`, `harvest` (matched
+ignoring case).
 
 ## Usage
 
@@ -44,9 +45,17 @@ as a side effect of the function.
 
 Other PnET Succession helpers:
 [`PnETSuccession`](https://for-cast.github.io/landisutils/reference/PnETSuccession.md),
+[`check_pnet_parameters()`](https://for-cast.github.io/landisutils/reference/check_pnet_parameters.md),
 [`defaultPnETDisturbanceReductions()`](https://for-cast.github.io/landisutils/reference/defaultPnETDisturbanceReductions.md),
+[`defaultPnETSaxtonRawls()`](https://for-cast.github.io/landisutils/reference/defaultPnETSaxtonRawls.md),
+[`pnet_output_units()`](https://for-cast.github.io/landisutils/reference/pnet_output_units.md),
 [`prepPNEToutputsites()`](https://for-cast.github.io/landisutils/reference/prepPNEToutputsites.md),
 [`prepPnETClimateFile()`](https://for-cast.github.io/landisutils/reference/prepPnETClimateFile.md),
 [`prepPnETEcoregionParameters()`](https://for-cast.github.io/landisutils/reference/prepPnETEcoregionParameters.md),
 [`prepPnETGenericParameters()`](https://for-cast.github.io/landisutils/reference/prepPnETGenericParameters.md),
-[`prepPnETSpeciesParameters()`](https://for-cast.github.io/landisutils/reference/prepPnETSpeciesParameters.md)
+[`prepPnETSaxtonRawlsParameters()`](https://for-cast.github.io/landisutils/reference/prepPnETSaxtonRawlsParameters.md),
+[`prepPnETSpeciesParameters()`](https://for-cast.github.io/landisutils/reference/prepPnETSpeciesParameters.md),
+[`read_pnet_cohort_output()`](https://for-cast.github.io/landisutils/reference/read_pnet_cohort_output.md),
+[`read_pnet_establishment()`](https://for-cast.github.io/landisutils/reference/read_pnet_establishment.md),
+[`read_pnet_parameters()`](https://for-cast.github.io/landisutils/reference/read_pnet_parameters.md),
+[`read_pnet_site_output()`](https://for-cast.github.io/landisutils/reference/read_pnet_site_output.md)

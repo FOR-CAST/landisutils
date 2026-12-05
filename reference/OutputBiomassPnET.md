@@ -4,9 +4,11 @@ Companion output extension to
 [PnETSuccession](https://for-cast.github.io/landisutils/reference/PnETSuccession.md);
 both share the same user guide. §11 of the v6.0 guide documents the
 `LandisData "Output-PnET"` input file format and the supported output
-keywords (e.g. `Biomass`, `LeafAreaIndex`, the `Monthly*` keywords,
+keywords (e.g. `WoodBiomass`, `LeafAreaIndex`, the `Monthly*` keywords,
 etc.); §11.5 covers the output-file-name templates and the `{species}` /
-`{timestep}` placeholders.
+`{timestep}` placeholders. The keywords and template rules here follow
+the extension's parser (Output-PnET 6.1), which differs from the guide
+in places.
 
 ## References
 
@@ -21,7 +23,10 @@ Output-PnET input file)
 consume PnET-specific cohort state).
 
 Other PnET Output helpers:
-[`defaultPnETOutputFiles()`](https://for-cast.github.io/landisutils/reference/defaultPnETOutputFiles.md)
+[`defaultPnETOutputFiles()`](https://for-cast.github.io/landisutils/reference/defaultPnETOutputFiles.md),
+[`list_pnet_output_maps()`](https://for-cast.github.io/landisutils/reference/list_pnet_output_maps.md),
+[`pnet_output_units()`](https://for-cast.github.io/landisutils/reference/pnet_output_units.md),
+[`read_pnet_output_tables()`](https://for-cast.github.io/landisutils/reference/read_pnet_output_tables.md)
 
 ## Super class
 
@@ -76,21 +81,27 @@ Inherited methods
 
 - `Outputs`:
 
-  Named list mapping LANDIS-II output keywords (any of `Biomass`,
-  `BelowgroundBiomass`, `WoodBiomass`, `FoliageBiomass`, `RootBiomass`,
-  `WoodySenescence`, `FoliageSenescence`, `AgeDistribution`,
-  `CohortsPerSpecies`, `CohortBalance`, `LeafAreaIndex`,
-  `MonthlyAvgLAI`, `Water`, `MonthlyAvgWater`, `MonthlyEvap`,
-  `MonthlyInterception`, `MonthlyActualTrans`, `MonthlyPotentialTrans`,
-  `MonthlyPotentialEvap`, `MonthlyLeakage`, `MonthlyRunoff`,
-  `MonthlyAET`, `AET`, `AETAvg`, `PET`, `AnnualPsn`, `MonthlyNetPsn`,
-  `MonthlyGrossPsn`, `MonthlyFolResp`, `MonthlyMaintResp`, `NSC`,
-  `WoodyDebris`, `Litter`, `SubCanopyPAR`, `Albedo`,
-  `MonthlyActiveLayerDepth`, `MonthlyFrostDepth`, `MonthlyAvgSnowPack`,
-  `EstablishmentTable`, `EstablishmentProbability`, `Establishment`,
-  `MortalityTable`, `SiteMossDepth`) to character file patterns. Each
-  pattern may contain `{timestep}`, `{species}`, `{month}`, or `{year}`
-  placeholders depending on the keyword. Use
+  Named list mapping LANDIS-II output keywords (any of
+  `Wood-RootBiomass`, `Wood-FoliageBiomass`, `WoodBiomass`,
+  `WoodySenescence`, `FoliageSenescence`, `AET`, `AETAvg`,
+  `LeafAreaIndex`, `Establishment`, `EstablishmentProbability`,
+  `MonthlyNetPsn`, `MonthlyFolResp`, `MonthlyGrossPsn`,
+  `MonthlyMaintResp`, `Albedo`, `MonthlyActiveLayerDepth`,
+  `MonthlyFrostDepth`, `MonthlyAvgSnowPack`, `MonthlyAvgWater`,
+  `MonthlyAvgLAI`, `MonthlyEvap`, `MonthlyInterception`,
+  `MonthlyActualTrans`, `MonthlyLeakage`, `MonthlyRunoff`, `MonthlyAET`,
+  `MonthlyPotentialEvap`, `MonthlyPotentialTrans`, `Water`,
+  `SubCanopyPAR`, `RootBiomass`, `FoliageBiomass`, `CohortsPerSpecies`,
+  `AnnualPsn`, `WoodyDebris`, `Litter`, `AgeDistribution`,
+  `CohortBalance`, `EstablishmentTable`, `MortalityTable`, `NSC`, `PET`,
+  `SiteMossDepth`) to character file templates. The only placeholders
+  are `{species}` and `{timestep}`. Tables (`CohortBalance`,
+  `EstablishmentTable`, `MortalityTable`) end in `.csv` or `.txt`; every
+  other output is a map ending in `.img`, and `PET`, `AETAvg`,
+  `AnnualPsn`, `MonthlyNetPsn`, `Albedo`, `MonthlyActiveLayerDepth`,
+  `MonthlyFrostDepth` must end in `-{timestep}.img` or
+  `_{timestep}.img`, from which the extension derives the name of its
+  summary CSV. No whitespace. Use
   [`defaultPnETOutputFiles()`](https://for-cast.github.io/landisutils/reference/defaultPnETOutputFiles.md)
   for a sensible default set.
 

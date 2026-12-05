@@ -15,7 +15,7 @@ observations in chronological order. Ozone (O3) is optional."><meta property="og
 
     <a class="navbar-brand me-2" href="../index.html">landisutils</a>
 
-    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.0.189</small>
+    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.0.192</small>
 
 
     <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbar" aria-controls="navbar" aria-expanded="false" aria-label="Toggle navigation">
@@ -69,8 +69,10 @@ observations in chronological order. Ozone (<code>O3</code>) is optional.</p>
 
 <dl><dt id="arg-df">df<a class="anchor" aria-label="anchor" href="#arg-df"></a></dt>
 <dd><p><code>data.frame</code> with columns <code>Year</code>, <code>Month</code>, <code>TMax</code>, <code>TMin</code>, <code>PAR</code>,
-<code>Prec</code>, <code>CO2</code>, and optionally <code>O3</code>. <code>Year</code> may be a 4-digit integer or a
-range string of the form <code>"1700-1979"</code> (see §6.3.1).</p></dd>
+<code>Prec</code>, <code>CO2</code>, and optionally <code>O3</code>, matched ignoring case; other columns
+are dropped with a message. <code>Year</code> may be a 4-digit integer or a range
+string of the form <code>"1700-1979"</code> (see §6.3.1). As the extension requires,
+<code>TMax</code> must lie from -80 to 80 and <code>TMin</code> from -80 to <code>TMax</code>.</p></dd>
 
 
 <dt id="arg-path">path<a class="anchor" aria-label="anchor" href="#arg-path"></a></dt>
@@ -90,12 +92,20 @@ created as a side effect of the function.</p>
     <h2 id="see-also">See also<a class="anchor" aria-label="anchor" href="#see-also"></a></h2>
     <div class="dont-index"><p>Other PnET Succession helpers:
 <code><a href="PnETSuccession.html">PnETSuccession</a></code>,
+<code><a href="check_pnet_parameters.html">check_pnet_parameters()</a></code>,
 <code><a href="defaultPnETDisturbanceReductions.html">defaultPnETDisturbanceReductions()</a></code>,
+<code><a href="defaultPnETSaxtonRawls.html">defaultPnETSaxtonRawls()</a></code>,
+<code><a href="pnet_output_units.html">pnet_output_units()</a></code>,
 <code><a href="prepPNEToutputsites.html">prepPNEToutputsites()</a></code>,
 <code><a href="prepPnETDisturbanceReductions.html">prepPnETDisturbanceReductions()</a></code>,
 <code><a href="prepPnETEcoregionParameters.html">prepPnETEcoregionParameters()</a></code>,
 <code><a href="prepPnETGenericParameters.html">prepPnETGenericParameters()</a></code>,
-<code><a href="prepPnETSpeciesParameters.html">prepPnETSpeciesParameters()</a></code></p></div>
+<code><a href="prepPnETSaxtonRawlsParameters.html">prepPnETSaxtonRawlsParameters()</a></code>,
+<code><a href="prepPnETSpeciesParameters.html">prepPnETSpeciesParameters()</a></code>,
+<code><a href="read_pnet_cohort_output.html">read_pnet_cohort_output()</a></code>,
+<code><a href="read_pnet_establishment.html">read_pnet_establishment()</a></code>,
+<code><a href="read_pnet_parameters.html">read_pnet_parameters()</a></code>,
+<code><a href="read_pnet_site_output.html">read_pnet_site_output()</a></code></p></div>
     </div>
 
   </main><aside class="col-md-3"><nav id="toc" aria-label="Table of contents"><h2>On this page</h2>

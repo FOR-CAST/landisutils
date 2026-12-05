@@ -17,7 +17,7 @@ written by the companion prep*() helpers."><meta property="og:image" content="ht
 
     <a class="navbar-brand me-2" href="../index.html">landisutils</a>
 
-    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.0.189</small>
+    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.0.192</small>
 
 
     <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbar" aria-controls="navbar" aria-expanded="false" aria-label="Toggle navigation">
@@ -80,13 +80,21 @@ Shared scenario inputs:
 <code><a href="prepClimateConfig.html">prepClimateConfig()</a></code>,
 <code><a href="prepInitialCommunities.html">prepInitialCommunities()</a></code>.</p>
 <p>Other PnET Succession helpers:
+<code><a href="check_pnet_parameters.html">check_pnet_parameters()</a></code>,
 <code><a href="defaultPnETDisturbanceReductions.html">defaultPnETDisturbanceReductions()</a></code>,
+<code><a href="defaultPnETSaxtonRawls.html">defaultPnETSaxtonRawls()</a></code>,
+<code><a href="pnet_output_units.html">pnet_output_units()</a></code>,
 <code><a href="prepPNEToutputsites.html">prepPNEToutputsites()</a></code>,
 <code><a href="prepPnETClimateFile.html">prepPnETClimateFile()</a></code>,
 <code><a href="prepPnETDisturbanceReductions.html">prepPnETDisturbanceReductions()</a></code>,
 <code><a href="prepPnETEcoregionParameters.html">prepPnETEcoregionParameters()</a></code>,
 <code><a href="prepPnETGenericParameters.html">prepPnETGenericParameters()</a></code>,
-<code><a href="prepPnETSpeciesParameters.html">prepPnETSpeciesParameters()</a></code></p></div>
+<code><a href="prepPnETSaxtonRawlsParameters.html">prepPnETSaxtonRawlsParameters()</a></code>,
+<code><a href="prepPnETSpeciesParameters.html">prepPnETSpeciesParameters()</a></code>,
+<code><a href="read_pnet_cohort_output.html">read_pnet_cohort_output()</a></code>,
+<code><a href="read_pnet_establishment.html">read_pnet_establishment()</a></code>,
+<code><a href="read_pnet_parameters.html">read_pnet_parameters()</a></code>,
+<code><a href="read_pnet_site_output.html">read_pnet_site_output()</a></code></p></div>
     </div>
     <div class="section level2">
     <h2 id="super-class">Super class<a class="anchor" aria-label="anchor" href="#super-class"></a></h2>
@@ -104,7 +112,7 @@ One of <code>"WardSeedDispersal"</code>, <code>"NoDispersal"</code>, <code>"Univ
 
 
     <dt><code>Latitude</code></dt>
-<dd><p>Numeric (optional). Degrees.</p></dd>
+<dd><p>Numeric (optional). Degrees, 0 to 90.</p></dd>
 
 
     <dt><code>PNEToutputsites</code></dt>
@@ -205,8 +213,9 @@ One of <code>"WardSeedDispersal"</code>, <code>"NoDispersal"</code>, <code>"Univ
 One of <code>"WardSeedDispersal"</code>, <code>"NoDispersal"</code>, <code>"UniversalDispersal"</code>.</p></dd>
 
       <dt><code>Latitude</code></dt>
-<dd><p>(Optional) Numeric. Global study-site latitude in degrees.
-Can alternatively be set per-ecoregion in the <code>EcoregionParameters</code> file.</p></dd>
+<dd><p>(Optional) Numeric. Global study-site latitude in degrees,
+0 to 90. Can instead be set per ecoregion in the <code>EcoregionParameters</code>
+file, or in the generic parameters file, but in only one of the three.</p></dd>
 
       <dt><code>PNEToutputsites</code></dt>
 <dd><p>(Optional) Character. Relative file path to the
@@ -265,7 +274,8 @@ by an age cohort; must be <code>&gt;= Timestep</code>.</p></dd>
 
 <p></p><hr><a id="method-PnETSuccession-write"></a><div class="section">
 <h3 id="pnetsuccession-write-"><code>PnETSuccession$write()</code><a class="anchor" aria-label="anchor" href="#pnetsuccession-write-"></a></h3>
-<p>Write extension inputs to disk</p><div class="section">
+<p>Write extension inputs to disk, then check the parameter
+files it names against each other with <code><a href="check_pnet_parameters.html">check_pnet_parameters()</a></code>.</p><div class="section">
 <h4 id="usage-1">Usage<a class="anchor" aria-label="anchor" href="#usage-1"></a></h4>
 <p></p><div class="r"><div class="sourceCode"><pre><code><span><span class="va">PnETSuccession</span><span class="op">$</span><span class="fu">write</span><span class="op">(</span><span class="op">)</span></span></code></pre></div><p></p></div>
 </div>

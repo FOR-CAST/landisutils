@@ -1,11 +1,20 @@
 # Prepare PnET-Succession Species Parameters file
 
 Writes the PnET species parameters file (§8 of the user guide). One row
-per species. Required columns are listed in
-[.pnetSpeciesRequiredCols](https://for-cast.github.io/landisutils/reference/dot-pnetSpeciesRequiredCols.md);
-allowed optional columns are listed in
-[.pnetSpeciesOptionalCols](https://for-cast.github.io/landisutils/reference/dot-pnetSpeciesOptionalCols.md).
-Unknown columns trigger an error.
+per species, keyed by `SpeciesCode`. Allowed columns, matched ignoring
+case and written in upstream casing: `AmaxA`, `AmaxB`, `AmaxFrac`,
+`BFolResp`, `CFracBiomass`, `CO2AMaxBEff`, `CO2HalfSatEff`, `ColdTol`,
+`DNSC`, `DVPD1`, `DVPD2`, `EstMoist`, `EstRad`, `FolLignin`, `FolN`,
+`FolNShape`, `FracBelowG`, `FracFol`, `FracFolShape`, `FrActWd`, `H1`,
+`H2`, `H3`, `H4`, `HalfSat`, `InitialNSC`, `K`, `KWdLit`, `LeafOnMinT`,
+`Lifeform`, `MaintResp`, `MaxFolN`, `MaxFracFol`, `MaxLAI`, `MaxPest`,
+`MossScalar`, `NSCReserve`, `O3GrowthSens`, `O3StomataSens`,
+`PreventEstablishment`, `PsnAgeRed`, `PsnTMax`, `PsnTMin`, `PsnTOpt`,
+`Q10`, `SLWDel`, `SLWmax`, `TOfol`, `TOroot`, `TOwood`. Unknown columns
+trigger an error, as do missing values and values containing whitespace.
+Columns may be left out when the generic parameters file sets them;
+`FolN`, `SLWmax`, `TOfol`, `AmaxA`, `AmaxB`, `HalfSat`, `PsnTMin`,
+`PsnTOpt`, `K` have no default and must be set in one of the two files.
 
 ## Usage
 
@@ -42,9 +51,17 @@ as a side effect of the function.
 
 Other PnET Succession helpers:
 [`PnETSuccession`](https://for-cast.github.io/landisutils/reference/PnETSuccession.md),
+[`check_pnet_parameters()`](https://for-cast.github.io/landisutils/reference/check_pnet_parameters.md),
 [`defaultPnETDisturbanceReductions()`](https://for-cast.github.io/landisutils/reference/defaultPnETDisturbanceReductions.md),
+[`defaultPnETSaxtonRawls()`](https://for-cast.github.io/landisutils/reference/defaultPnETSaxtonRawls.md),
+[`pnet_output_units()`](https://for-cast.github.io/landisutils/reference/pnet_output_units.md),
 [`prepPNEToutputsites()`](https://for-cast.github.io/landisutils/reference/prepPNEToutputsites.md),
 [`prepPnETClimateFile()`](https://for-cast.github.io/landisutils/reference/prepPnETClimateFile.md),
 [`prepPnETDisturbanceReductions()`](https://for-cast.github.io/landisutils/reference/prepPnETDisturbanceReductions.md),
 [`prepPnETEcoregionParameters()`](https://for-cast.github.io/landisutils/reference/prepPnETEcoregionParameters.md),
-[`prepPnETGenericParameters()`](https://for-cast.github.io/landisutils/reference/prepPnETGenericParameters.md)
+[`prepPnETGenericParameters()`](https://for-cast.github.io/landisutils/reference/prepPnETGenericParameters.md),
+[`prepPnETSaxtonRawlsParameters()`](https://for-cast.github.io/landisutils/reference/prepPnETSaxtonRawlsParameters.md),
+[`read_pnet_cohort_output()`](https://for-cast.github.io/landisutils/reference/read_pnet_cohort_output.md),
+[`read_pnet_establishment()`](https://for-cast.github.io/landisutils/reference/read_pnet_establishment.md),
+[`read_pnet_parameters()`](https://for-cast.github.io/landisutils/reference/read_pnet_parameters.md),
+[`read_pnet_site_output()`](https://for-cast.github.io/landisutils/reference/read_pnet_site_output.md)

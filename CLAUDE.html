@@ -7,7 +7,7 @@
 
     <a class="navbar-brand me-2" href="index.html">landisutils</a>
 
-    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.0.189</small>
+    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.0.192</small>
 
 
     <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbar" aria-controls="navbar" aria-expanded="false" aria-label="Toggle navigation">
@@ -107,7 +107,7 @@
 <ul><li>
 <a href="inst/integration-tests/build_scenarios.R">inst/integration-tests/build_scenarios.R</a> — <code>Rscript build_scenarios.R &lt;output-dir&gt;</code>. Downloads upstream Core8 reference inputs (initial communities, ecoregions, species, climate) and uses the package API (<code>BiomassSuccession$new()</code>, <code><a href="reference/scenario.html">scenario()</a></code>, <code>LandisClimateConfig</code>, etc.) to (re)generate the scenario <code>.txt</code> and per-extension config files on top of that data. Prints absolute scenario paths to stdout (one per line) so the caller can iterate.</li>
 <li>
-<a href="inst/integration-tests/run_in_docker.sh">inst/integration-tests/run_in_docker.sh</a> — runs <code>dotnet &lt;Landis.Console.dll&gt; &lt;scenario_file&gt;</code> inside an ephemeral container of <code>LANDIS_IMAGE</code> (default <code>ghcr.io/landis-ii-foundation/landis-ii-v8-release:main</code>).</li>
+<a href="inst/integration-tests/run_in_docker.sh">inst/integration-tests/run_in_docker.sh</a> — runs <code>dotnet &lt;Landis.Console.dll&gt; &lt;scenario_file&gt;</code> inside an ephemeral container of the image named in the scenario’s <code>.landis_image</code> marker, else <code>LANDIS_IMAGE</code>, else the release image pinned by digest in <a href="inst/integration-tests/_pins.R">inst/integration-tests/_pins.R</a>. Both images are pinned there beside <code>TDA_REF</code>, the Tool-Docker-Apptainer commit they were built from; bump all three together (CI fails if an image’s revision label disagrees with <code>TDA_REF</code>, and warns when <code>:main</code> moves on).</li>
 </ul><p><a href=".github/workflows/landis-integration.yaml">.github/workflows/landis-integration.yaml</a> wires these together on push to <code>main</code>/<code>master</code> and on every PR; scenario directories are uploaded as a 7-day artifact regardless of pass/fail.</p>
 <p><strong>Extension coverage in the Docker image</strong> — <code>landis-ii-v8-release</code> ships a <em>curated subset</em> of extensions: some are not registered in the image (parsing aborts with “No extension with the name …”) and others parse cleanly but need richer fixtures to actually run. See the comment block at <a href="inst/integration-tests/build_scenarios.R">build_scenarios.R:162-192</a> for the current list and rationale, and mirror that comment when you omit a new extension. When adding a new <code>ext_*.R</code> extension, also add a scenario block in <code>build_scenarios.R</code> covering it — unless it falls into one of those omission categories.</p>
 </div>

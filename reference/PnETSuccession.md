@@ -26,13 +26,21 @@ Shared scenario inputs:
 [`prepInitialCommunities()`](https://for-cast.github.io/landisutils/reference/prepInitialCommunities.md).
 
 Other PnET Succession helpers:
+[`check_pnet_parameters()`](https://for-cast.github.io/landisutils/reference/check_pnet_parameters.md),
 [`defaultPnETDisturbanceReductions()`](https://for-cast.github.io/landisutils/reference/defaultPnETDisturbanceReductions.md),
+[`defaultPnETSaxtonRawls()`](https://for-cast.github.io/landisutils/reference/defaultPnETSaxtonRawls.md),
+[`pnet_output_units()`](https://for-cast.github.io/landisutils/reference/pnet_output_units.md),
 [`prepPNEToutputsites()`](https://for-cast.github.io/landisutils/reference/prepPNEToutputsites.md),
 [`prepPnETClimateFile()`](https://for-cast.github.io/landisutils/reference/prepPnETClimateFile.md),
 [`prepPnETDisturbanceReductions()`](https://for-cast.github.io/landisutils/reference/prepPnETDisturbanceReductions.md),
 [`prepPnETEcoregionParameters()`](https://for-cast.github.io/landisutils/reference/prepPnETEcoregionParameters.md),
 [`prepPnETGenericParameters()`](https://for-cast.github.io/landisutils/reference/prepPnETGenericParameters.md),
-[`prepPnETSpeciesParameters()`](https://for-cast.github.io/landisutils/reference/prepPnETSpeciesParameters.md)
+[`prepPnETSaxtonRawlsParameters()`](https://for-cast.github.io/landisutils/reference/prepPnETSaxtonRawlsParameters.md),
+[`prepPnETSpeciesParameters()`](https://for-cast.github.io/landisutils/reference/prepPnETSpeciesParameters.md),
+[`read_pnet_cohort_output()`](https://for-cast.github.io/landisutils/reference/read_pnet_cohort_output.md),
+[`read_pnet_establishment()`](https://for-cast.github.io/landisutils/reference/read_pnet_establishment.md),
+[`read_pnet_parameters()`](https://for-cast.github.io/landisutils/reference/read_pnet_parameters.md),
+[`read_pnet_site_output()`](https://for-cast.github.io/landisutils/reference/read_pnet_site_output.md)
 
 ## Super class
 
@@ -52,7 +60,7 @@ Other PnET Succession helpers:
 
 - `Latitude`:
 
-  Numeric (optional). Degrees.
+  Numeric (optional). Degrees, 0 to 90.
 
 - `PNEToutputsites`:
 
@@ -163,8 +171,9 @@ Inherited methods
 
 - `Latitude`:
 
-  (Optional) Numeric. Global study-site latitude in degrees. Can
-  alternatively be set per-ecoregion in the `EcoregionParameters` file.
+  (Optional) Numeric. Global study-site latitude in degrees, 0 to 90.
+  Can instead be set per ecoregion in the `EcoregionParameters` file, or
+  in the generic parameters file, but in only one of the three.
 
 - `PNEToutputsites`:
 
@@ -230,7 +239,9 @@ Inherited methods
 
 ### `PnETSuccession$write()`
 
-Write extension inputs to disk
+Write extension inputs to disk, then check the parameter files it names
+against each other with
+[`check_pnet_parameters()`](https://for-cast.github.io/landisutils/reference/check_pnet_parameters.md).
 
 #### Usage
 

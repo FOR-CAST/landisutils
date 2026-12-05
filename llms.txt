@@ -369,6 +369,9 @@ scenario(
 - [`calibration_plot_palette()`](https://for-cast.github.io/landisutils/reference/calibration_plot_palette.md)
   : Colour roles for the calibration diagnostic plots
 
+- [`check_pnet_parameters()`](https://for-cast.github.io/landisutils/reference/check_pnet_parameters.md)
+  : Check PnET-Succession parameter files against each other
+
 - [`climr_ensemble_8`](https://for-cast.github.io/landisutils/reference/climr_ensemble_8.md)
   : bcgov-recommended eight-member climr GCM ensemble
 
@@ -414,6 +417,9 @@ scenario(
   :
 
   Default `Outputs` list for the PnET Biomass Output extension
+
+- [`defaultPnETSaxtonRawls()`](https://for-cast.github.io/landisutils/reference/defaultPnETSaxtonRawls.md)
+  : Default PnET-Succession Saxton and Rawls soil parameters
 
 - [`defaultWindSeverities()`](https://for-cast.github.io/landisutils/reference/defaultWindSeverities.md)
   :
@@ -854,6 +860,9 @@ scenario(
 - [`leading_species()`](https://for-cast.github.io/landisutils/reference/leading_species.md)
   : Leading species per cell at each snapshot
 
+- [`list_pnet_output_maps()`](https://for-cast.github.io/landisutils/reference/list_pnet_output_maps.md)
+  : List Output-PnET maps
+
 - [`loss_from_stats()`](https://for-cast.github.io/landisutils/reference/loss_from_stats.md)
   : Compute the calibration loss from N replicate trial outputs
 
@@ -933,6 +942,9 @@ scenario(
 
 - [`plot_transitions()`](https://for-cast.github.io/landisutils/reference/plot_transitions.md)
   : Plot vegetation transitions (Sankey / alluvial diagram)
+
+- [`pnet_output_units()`](https://for-cast.github.io/landisutils/reference/pnet_output_units.md)
+  : Units of PnET-Succession and Output-PnET table columns
 
 - [`prepClimateConfig()`](https://for-cast.github.io/landisutils/reference/prepClimateConfig.md)
   :
@@ -1041,6 +1053,9 @@ scenario(
 - [`prepPnETGenericParameters()`](https://for-cast.github.io/landisutils/reference/prepPnETGenericParameters.md)
   : Prepare PnET-Succession Generic Parameters file
 
+- [`prepPnETSaxtonRawlsParameters()`](https://for-cast.github.io/landisutils/reference/prepPnETSaxtonRawlsParameters.md)
+  : Prepare PnET-Succession Saxton and Rawls soil parameters file
+
 - [`prepPnETSpeciesParameters()`](https://for-cast.github.io/landisutils/reference/prepPnETSpeciesParameters.md)
   : Prepare PnET-Succession Species Parameters file
 
@@ -1129,6 +1144,21 @@ scenario(
 
 - [`read_landscape_cohort_structures()`](https://for-cast.github.io/landisutils/reference/read_landscape_cohort_structures.md)
   : Read a landscape cohort-structure table
+
+- [`read_pnet_cohort_output()`](https://for-cast.github.io/landisutils/reference/read_pnet_cohort_output.md)
+  : Read PnET-Succession cohort output
+
+- [`read_pnet_establishment()`](https://for-cast.github.io/landisutils/reference/read_pnet_establishment.md)
+  : Read PnET-Succession establishment output
+
+- [`read_pnet_output_tables()`](https://for-cast.github.io/landisutils/reference/read_pnet_output_tables.md)
+  : Read Output-PnET summary tables
+
+- [`read_pnet_parameters()`](https://for-cast.github.io/landisutils/reference/read_pnet_parameters.md)
+  : Read a PnET-Succession parameter file
+
+- [`read_pnet_site_output()`](https://for-cast.github.io/landisutils/reference/read_pnet_site_output.md)
+  : Read PnET-Succession site output
 
 - [`repair_fwi_daily()`](https://for-cast.github.io/landisutils/reference/repair_fwi_daily.md)
   :

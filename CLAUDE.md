@@ -160,8 +160,14 @@ official LANDIS-II v8 console to validate config-file syntax beyond what
   scenario paths to stdout (one per line) so the caller can iterate.
 - [inst/integration-tests/run_in_docker.sh](https://for-cast.github.io/landisutils/inst/integration-tests/run_in_docker.sh)
   — runs `dotnet <Landis.Console.dll> <scenario_file>` inside an
-  ephemeral container of `LANDIS_IMAGE` (default
-  `ghcr.io/landis-ii-foundation/landis-ii-v8-release:main`).
+  ephemeral container of the image named in the scenario’s
+  `.landis_image` marker, else `LANDIS_IMAGE`, else the release image
+  pinned by digest in
+  [inst/integration-tests/\_pins.R](https://for-cast.github.io/landisutils/inst/integration-tests/_pins.R).
+  Both images are pinned there beside `TDA_REF`, the
+  Tool-Docker-Apptainer commit they were built from; bump all three
+  together (CI fails if an image’s revision label disagrees with
+  `TDA_REF`, and warns when `:main` moves on).
 
 [.github/workflows/landis-integration.yaml](https://for-cast.github.io/landisutils/.github/workflows/landis-integration.yaml)
 wires these together on push to `main`/`master` and on every PR;

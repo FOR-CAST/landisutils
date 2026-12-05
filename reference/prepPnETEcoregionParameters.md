@@ -1,12 +1,15 @@
 # Prepare PnET-Succession Ecoregion Parameters file
 
 Writes the PnET ecoregion parameters file (§9 of the user guide). One
-row per active ecoregion. Required columns are listed in
-[.pnetEcoregionRequiredCols](https://for-cast.github.io/landisutils/reference/dot-pnetEcoregionRequiredCols.md);
-allowed optional columns are listed in
-[.pnetEcoregionOptionalCols](https://for-cast.github.io/landisutils/reference/dot-pnetEcoregionOptionalCols.md).
-`ClimateFileName` is required when the top-level `ClimateConfigFile` is
-not in use.
+row per active ecoregion. Required columns: `EcoregionName`, `SoilType`,
+`RootingDepth`, `PrecLossFrac`. Other allowed columns, matched ignoring
+case: `SoilType`, `RootingDepth`, `PrecLossFrac`, `Latitude`,
+`ClimateFileName`, `LeakageFrac`, `RunoffCapture`, `PrecIntConst`,
+`SnowSublimFrac`, `PrecipEvents`, `WinterSTD`, `MossDepth`, `EvapDepth`,
+`FrostFactor`, `LeakageFrostDepth`. `ClimateFileName` is required when
+the top-level `ClimateConfigFile` is not in use. Values must lie in the
+ranges the extension enforces, e.g. `RootingDepth` 0 to 1000 and
+`Latitude` 0 to 90.
 
 ## Usage
 
@@ -43,9 +46,17 @@ as a side effect of the function.
 
 Other PnET Succession helpers:
 [`PnETSuccession`](https://for-cast.github.io/landisutils/reference/PnETSuccession.md),
+[`check_pnet_parameters()`](https://for-cast.github.io/landisutils/reference/check_pnet_parameters.md),
 [`defaultPnETDisturbanceReductions()`](https://for-cast.github.io/landisutils/reference/defaultPnETDisturbanceReductions.md),
+[`defaultPnETSaxtonRawls()`](https://for-cast.github.io/landisutils/reference/defaultPnETSaxtonRawls.md),
+[`pnet_output_units()`](https://for-cast.github.io/landisutils/reference/pnet_output_units.md),
 [`prepPNEToutputsites()`](https://for-cast.github.io/landisutils/reference/prepPNEToutputsites.md),
 [`prepPnETClimateFile()`](https://for-cast.github.io/landisutils/reference/prepPnETClimateFile.md),
 [`prepPnETDisturbanceReductions()`](https://for-cast.github.io/landisutils/reference/prepPnETDisturbanceReductions.md),
 [`prepPnETGenericParameters()`](https://for-cast.github.io/landisutils/reference/prepPnETGenericParameters.md),
-[`prepPnETSpeciesParameters()`](https://for-cast.github.io/landisutils/reference/prepPnETSpeciesParameters.md)
+[`prepPnETSaxtonRawlsParameters()`](https://for-cast.github.io/landisutils/reference/prepPnETSaxtonRawlsParameters.md),
+[`prepPnETSpeciesParameters()`](https://for-cast.github.io/landisutils/reference/prepPnETSpeciesParameters.md),
+[`read_pnet_cohort_output()`](https://for-cast.github.io/landisutils/reference/read_pnet_cohort_output.md),
+[`read_pnet_establishment()`](https://for-cast.github.io/landisutils/reference/read_pnet_establishment.md),
+[`read_pnet_parameters()`](https://for-cast.github.io/landisutils/reference/read_pnet_parameters.md),
+[`read_pnet_site_output()`](https://for-cast.github.io/landisutils/reference/read_pnet_site_output.md)

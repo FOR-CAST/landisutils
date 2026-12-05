@@ -7,7 +7,7 @@
 
     <a class="navbar-brand me-2" href="../index.html">landisutils</a>
 
-    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.0.189</small>
+    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.0.192</small>
 
 
     <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbar" aria-controls="navbar" aria-expanded="false" aria-label="Toggle navigation">
@@ -41,6 +41,48 @@
 
     </div>
 
+    <div class="section level2">
+<h2 class="pkg-version" data-toc-text="0.0.192" id="landisutils-00192">landisutils 0.0.192<a class="anchor" aria-label="anchor" href="#landisutils-00192"></a></h2>
+<div class="section level3">
+<h3 id="reading-outputs-0-0-192">Reading outputs<a class="anchor" aria-label="anchor" href="#reading-outputs-0-0-192"></a></h3>
+<ul><li>
+<code><a href="../reference/list_pnet_output_maps.html">list_pnet_output_maps()</a></code> lists the maps Output-PnET wrote in a run directory, with their output keyword, species, time step and month, by matching the file templates in the extension’s input file against the files present. Open them with <code><a href="../reference/read_landis_raster.html">read_landis_raster()</a></code>.</li>
+<li>
+<code><a href="../reference/pnet_output_units.html">pnet_output_units()</a></code> gives the units in the headers of PnET-Succession’s site and cohort tables and of Output-PnET’s <code>CohortBalance</code> table, which the readers drop from column names. A name can have different units in different tables.</li>
+<li>
+<code><a href="../reference/read_pnet_cohort_output.html">read_pnet_cohort_output()</a></code>, <code><a href="../reference/read_pnet_establishment.html">read_pnet_establishment()</a></code> and <code><a href="../reference/read_pnet_site_output.html">read_pnet_site_output()</a></code> read the monthly cohort and site tables, and the establishment tables (one row per succession time step and species), that PnET-Succession writes for the sites named in <code>PNEToutputsites</code>. They look in <code>Output/&lt;site&gt;/</code>, where the LANDIS-II v8 images write them, and in <code>Output/PNEToutputsites/&lt;site&gt;/</code>. Column names are snake_case without units; cohort rows carry the species and birth year from the file name.</li>
+<li>
+<code><a href="../reference/read_pnet_output_tables.html">read_pnet_output_tables()</a></code> reads the Output-PnET tables (<code>CohortBalance</code>, <code>EstablishmentTable</code>, <code>MortalityTable</code>) and the landscape summaries by species and means by ecoregion that some map outputs write beside their maps. All but <code>CohortBalance</code> are returned in long form.</li>
+</ul></div>
+</div>
+    <div class="section level2">
+<h2 class="pkg-version" data-toc-text="0.0.191" id="landisutils-00191">landisutils 0.0.191<a class="anchor" aria-label="anchor" href="#landisutils-00191"></a></h2>
+<ul><li>landisutils now requires R 4.4 or later. Several functions use <code>%||%</code>, which base R provides only from 4.4.0, so on R 4.2 and 4.3 they failed with “could not find function”. R CMD check now runs on every R version from that minimum up to the current release.</li>
+</ul></div>
+    <div class="section level2">
+<h2 class="pkg-version" data-toc-text="0.0.190" id="landisutils-00190">landisutils 0.0.190<a class="anchor" aria-label="anchor" href="#landisutils-00190"></a></h2>
+<div class="section level3">
+<h3 id="extension-inputs-0-0-190">Extension inputs<a class="anchor" aria-label="anchor" href="#extension-inputs-0-0-190"></a></h3>
+<ul><li>
+<code><a href="../reference/check_pnet_parameters.html">check_pnet_parameters()</a></code> checks a PnET-Succession parameter set the way the extension reads it. The main, species, generic and ecoregion files share one set of parameter names, matched without regard to case, and a name set in two of them aborts the run (“provided twice”). The check reports such names, species parameters that have no default and are not set, and <code>Latitude</code> or (when no climate library is used) <code>ClimateFileName</code> set in none of the main, generic and ecoregion files. <code>PnETSuccession$write()</code> runs it on the parameter files its main file names, and stops before writing anything if a file it names does not exist.</li>
+<li>
+<code><a href="../reference/defaultPnETSaxtonRawls.html">defaultPnETSaxtonRawls()</a></code> returns PnET-Succession’s default Saxton and Rawls soil table, 13 soil classes from <code>SAND</code> to <code>BEDR</code>, and <code><a href="../reference/prepPnETSaxtonRawlsParameters.html">prepPnETSaxtonRawlsParameters()</a></code> writes it, or a table edited from it, for <code>PnETSuccession</code>’s <code>SaxtonAndRawlsParameters</code>.</li>
+<li>
+<code>OutputBiomassPnET</code> writes files Output-PnET v8 reads. Its output keywords now match the extension’s 43: <code>Biomass</code> and <code>BelowgroundBiomass</code>, which the extension rejects, are refused, and <code>Wood-RootBiomass</code> and <code>Wood-FoliageBiomass</code> are accepted. Species after the first are written one per line below the <code>Species</code> line; on the same line they aborted the run. File templates are checked when set: only <code>{species}</code> and <code>{timestep}</code> are filled in, maps must end in <code>.img</code>, and <code>PET</code>, <code>AETAvg</code>, <code>AnnualPsn</code>, <code>MonthlyNetPsn</code>, <code>Albedo</code>, <code>MonthlyActiveLayerDepth</code> and <code>MonthlyFrostDepth</code>, whose summary tables are named from the map file, must end in <code>-{timestep}.img</code> or <code>_{timestep}.img</code>. <code><a href="../reference/defaultPnETOutputFiles.html">defaultPnETOutputFiles()</a></code> uses the file names of the extension’s v8 example.</li>
+<li>
+<code>PnETSuccession</code>’s <code>Latitude</code> must be from 0 to 90; the extension rejects southern latitudes. <code>PnETSuccession$write()</code> stops on a file path containing whitespace. Such a path was written in quotes, but the extension splits each line of its main file on whitespace regardless of quotes, so the run aborted.</li>
+<li>
+<code><a href="../reference/prepPnETClimateFile.html">prepPnETClimateFile()</a></code> matches column names without regard to case, drops columns the extension does not read (with a message), and checks what the extension checks: <code>Year</code> is a four-digit year or a <code>YYYY-YYYY</code> range, <code>TMax</code> lies from -80 to 80, <code>TMin</code> from -80 to <code>TMax</code>, and no value is missing. A file breaking these rules used to be written, and the run aborted on reading it.</li>
+<li>
+<code><a href="../reference/prepPnETDisturbanceReductions.html">prepPnETDisturbanceReductions()</a></code> accepts only the disturbance types the extension knows, <code>fire</code>, <code>wind</code>, <code>bda</code> and <code>harvest</code> (in any case), and any subset of the five pools. Any other column name used to be written as a disturbance type, which aborted the run, and all five pools were required.</li>
+<li>
+<code><a href="../reference/prepPnETGenericParameters.html">prepPnETGenericParameters()</a></code>, <code><a href="../reference/prepPnETSpeciesParameters.html">prepPnETSpeciesParameters()</a></code> and <code><a href="../reference/prepPnETEcoregionParameters.html">prepPnETEcoregionParameters()</a></code> write files PnET-Succession v8 reads, including the extension’s own v8 example, which they refused. They accept every parameter name the extension reads, in any case, and write it in the extension’s spelling. Only parameters with no default are required: <code>FolN</code>, <code>SLWmax</code>, <code>TOfol</code>, <code>AmaxA</code>, <code>AmaxB</code>, <code>HalfSat</code>, <code>PsnTMin</code>, <code>PsnTOpt</code> and <code>K</code> for species, and <code>SoilType</code>, <code>RootingDepth</code> and <code>PrecLossFrac</code> for ecoregions. Logical values are written <code>true</code> and <code>false</code>; the generic writer wrote <code>yes</code> and <code>no</code>, which the extension cannot read. A name given twice, a missing or empty value, a value containing a space, or an ecoregion value outside the range the extension accepts now stops the writer; each used to be written and abort the run. Numbers are written in fixed notation to 15 significant digits, whatever <code>getOption("digits")</code> is.</li>
+<li>
+<code><a href="../reference/prepPNEToutputsites.html">prepPNEToutputsites()</a></code> stops on a missing or empty value, or a site name containing whitespace; each used to be written and abort the run.</li>
+<li>
+<code><a href="../reference/read_pnet_parameters.html">read_pnet_parameters()</a></code> reads any PnET-Succession input file (main, generic, species, ecoregion, Saxton and Rawls, disturbance reductions) into R, as name and value pairs or as a table with row names kept as written, so an existing parameter set can be edited and written back with the <code>prepPnET*()</code> writers.</li>
+</ul></div>
+</div>
     <div class="section level2">
 <h2 class="pkg-version" data-toc-text="0.0.189" id="landisutils-00189">landisutils 0.0.189<a class="anchor" aria-label="anchor" href="#landisutils-00189"></a></h2>
 <div class="section level3">

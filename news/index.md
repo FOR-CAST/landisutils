@@ -1,5 +1,122 @@
 # Changelog
 
+## landisutils 0.0.192
+
+### Reading outputs
+
+- [`list_pnet_output_maps()`](https://for-cast.github.io/landisutils/reference/list_pnet_output_maps.md)
+  lists the maps Output-PnET wrote in a run directory, with their output
+  keyword, species, time step and month, by matching the file templates
+  in the extension’s input file against the files present. Open them
+  with
+  [`read_landis_raster()`](https://for-cast.github.io/landisutils/reference/read_landis_raster.md).
+- [`pnet_output_units()`](https://for-cast.github.io/landisutils/reference/pnet_output_units.md)
+  gives the units in the headers of PnET-Succession’s site and cohort
+  tables and of Output-PnET’s `CohortBalance` table, which the readers
+  drop from column names. A name can have different units in different
+  tables.
+- [`read_pnet_cohort_output()`](https://for-cast.github.io/landisutils/reference/read_pnet_cohort_output.md),
+  [`read_pnet_establishment()`](https://for-cast.github.io/landisutils/reference/read_pnet_establishment.md)
+  and
+  [`read_pnet_site_output()`](https://for-cast.github.io/landisutils/reference/read_pnet_site_output.md)
+  read the monthly cohort and site tables, and the establishment tables
+  (one row per succession time step and species), that PnET-Succession
+  writes for the sites named in `PNEToutputsites`. They look in
+  `Output/<site>/`, where the LANDIS-II v8 images write them, and in
+  `Output/PNEToutputsites/<site>/`. Column names are snake_case without
+  units; cohort rows carry the species and birth year from the file
+  name.
+- [`read_pnet_output_tables()`](https://for-cast.github.io/landisutils/reference/read_pnet_output_tables.md)
+  reads the Output-PnET tables (`CohortBalance`, `EstablishmentTable`,
+  `MortalityTable`) and the landscape summaries by species and means by
+  ecoregion that some map outputs write beside their maps. All but
+  `CohortBalance` are returned in long form.
+
+## landisutils 0.0.191
+
+- landisutils now requires R 4.4 or later. Several functions use `%||%`,
+  which base R provides only from 4.4.0, so on R 4.2 and 4.3 they failed
+  with “could not find function”. R CMD check now runs on every R
+  version from that minimum up to the current release.
+
+## landisutils 0.0.190
+
+### Extension inputs
+
+- [`check_pnet_parameters()`](https://for-cast.github.io/landisutils/reference/check_pnet_parameters.md)
+  checks a PnET-Succession parameter set the way the extension reads it.
+  The main, species, generic and ecoregion files share one set of
+  parameter names, matched without regard to case, and a name set in two
+  of them aborts the run (“provided twice”). The check reports such
+  names, species parameters that have no default and are not set, and
+  `Latitude` or (when no climate library is used) `ClimateFileName` set
+  in none of the main, generic and ecoregion files.
+  `PnETSuccession$write()` runs it on the parameter files its main file
+  names, and stops before writing anything if a file it names does not
+  exist.
+- [`defaultPnETSaxtonRawls()`](https://for-cast.github.io/landisutils/reference/defaultPnETSaxtonRawls.md)
+  returns PnET-Succession’s default Saxton and Rawls soil table, 13 soil
+  classes from `SAND` to `BEDR`, and
+  [`prepPnETSaxtonRawlsParameters()`](https://for-cast.github.io/landisutils/reference/prepPnETSaxtonRawlsParameters.md)
+  writes it, or a table edited from it, for `PnETSuccession`’s
+  `SaxtonAndRawlsParameters`.
+- `OutputBiomassPnET` writes files Output-PnET v8 reads. Its output
+  keywords now match the extension’s 43: `Biomass` and
+  `BelowgroundBiomass`, which the extension rejects, are refused, and
+  `Wood-RootBiomass` and `Wood-FoliageBiomass` are accepted. Species
+  after the first are written one per line below the `Species` line; on
+  the same line they aborted the run. File templates are checked when
+  set: only `{species}` and `{timestep}` are filled in, maps must end in
+  `.img`, and `PET`, `AETAvg`, `AnnualPsn`, `MonthlyNetPsn`, `Albedo`,
+  `MonthlyActiveLayerDepth` and `MonthlyFrostDepth`, whose summary
+  tables are named from the map file, must end in `-{timestep}.img` or
+  `_{timestep}.img`.
+  [`defaultPnETOutputFiles()`](https://for-cast.github.io/landisutils/reference/defaultPnETOutputFiles.md)
+  uses the file names of the extension’s v8 example.
+- `PnETSuccession`’s `Latitude` must be from 0 to 90; the extension
+  rejects southern latitudes. `PnETSuccession$write()` stops on a file
+  path containing whitespace. Such a path was written in quotes, but the
+  extension splits each line of its main file on whitespace regardless
+  of quotes, so the run aborted.
+- [`prepPnETClimateFile()`](https://for-cast.github.io/landisutils/reference/prepPnETClimateFile.md)
+  matches column names without regard to case, drops columns the
+  extension does not read (with a message), and checks what the
+  extension checks: `Year` is a four-digit year or a `YYYY-YYYY` range,
+  `TMax` lies from -80 to 80, `TMin` from -80 to `TMax`, and no value is
+  missing. A file breaking these rules used to be written, and the run
+  aborted on reading it.
+- [`prepPnETDisturbanceReductions()`](https://for-cast.github.io/landisutils/reference/prepPnETDisturbanceReductions.md)
+  accepts only the disturbance types the extension knows, `fire`,
+  `wind`, `bda` and `harvest` (in any case), and any subset of the five
+  pools. Any other column name used to be written as a disturbance type,
+  which aborted the run, and all five pools were required.
+- [`prepPnETGenericParameters()`](https://for-cast.github.io/landisutils/reference/prepPnETGenericParameters.md),
+  [`prepPnETSpeciesParameters()`](https://for-cast.github.io/landisutils/reference/prepPnETSpeciesParameters.md)
+  and
+  [`prepPnETEcoregionParameters()`](https://for-cast.github.io/landisutils/reference/prepPnETEcoregionParameters.md)
+  write files PnET-Succession v8 reads, including the extension’s own v8
+  example, which they refused. They accept every parameter name the
+  extension reads, in any case, and write it in the extension’s
+  spelling. Only parameters with no default are required: `FolN`,
+  `SLWmax`, `TOfol`, `AmaxA`, `AmaxB`, `HalfSat`, `PsnTMin`, `PsnTOpt`
+  and `K` for species, and `SoilType`, `RootingDepth` and `PrecLossFrac`
+  for ecoregions. Logical values are written `true` and `false`; the
+  generic writer wrote `yes` and `no`, which the extension cannot read.
+  A name given twice, a missing or empty value, a value containing a
+  space, or an ecoregion value outside the range the extension accepts
+  now stops the writer; each used to be written and abort the run.
+  Numbers are written in fixed notation to 15 significant digits,
+  whatever `getOption("digits")` is.
+- [`prepPNEToutputsites()`](https://for-cast.github.io/landisutils/reference/prepPNEToutputsites.md)
+  stops on a missing or empty value, or a site name containing
+  whitespace; each used to be written and abort the run.
+- [`read_pnet_parameters()`](https://for-cast.github.io/landisutils/reference/read_pnet_parameters.md)
+  reads any PnET-Succession input file (main, generic, species,
+  ecoregion, Saxton and Rawls, disturbance reductions) into R, as name
+  and value pairs or as a table with row names kept as written, so an
+  existing parameter set can be edited and written back with the
+  `prepPnET*()` writers.
+
 ## landisutils 0.0.189
 
 ### Calibration
