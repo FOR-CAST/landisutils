@@ -230,3 +230,17 @@ testthat::test_that("pnet_senescence_start rejects impossible ages", {
   testthat::expect_error(pnet_senescence_start("a", 100, psn_age_red = c(2, 3)), "psn_age_red")
   testthat::expect_error(pnet_senescence_start(c("a", "b"), 100, c(200, 150)), "length")
 })
+
+testthat::test_that("starting values write to a PnET species file and read back unchanged", {
+  sp <- c("Pice_mar", "Popu_tre")
+  p <- cbind(
+    pnet_starting_params(sp, c(2L, 1L), c("conifer", "deciduous")),
+    pnet_temperature_params(sp, c(4, 6), c(18, 20), c(24, 26))[-1],
+    pnet_senescence_start(sp, c(150, 80), c(250, 120))["PsnAgeRed"]
+  )
+  f <- prepPnETSpeciesParameters(p, withr::local_tempdir())
+  tab <- read_pnet_parameters(f)$table
+
+  testthat::expect_identical(tab[[1]], sp)
+  testthat::expect_equal(as.data.frame(tab[-1]), p[-1], ignore_attr = TRUE)
+})
