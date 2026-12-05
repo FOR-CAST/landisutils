@@ -194,14 +194,8 @@ insertSpeciesDataFile <- function(file, core = NULL) {
 ## The words "uni", "none", "resprout" and "serotiny" are matched case-sensitively.
 .coreSpeciesText <- function(x) {
   sp <- as.character(x$SpeciesCode)
-  msgs <- character(0)
-  report <- function(bad, what, detail = NULL) {
-    bad <- bad & !is.na(bad)
-    if (any(bad)) {
-      ids <- if (is.null(detail)) sp[bad] else paste0(sp[bad], " (", detail[bad], ")")
-      msgs <<- c(msgs, paste0(what, ": ", paste(ids, collapse = ", ")))
-    }
-  }
+  probs <- .landisProblems()
+  report <- function(bad, what, detail = NULL) probs$add(bad, what, sp, detail)
   asNum <- function(v) {
     if (is.numeric(v)) as.numeric(v) else suppressWarnings(as.numeric(as.character(v)))
   }
@@ -273,13 +267,7 @@ insertSpeciesDataFile <- function(file, core = NULL) {
     as.character(x$PostFireRegen)
   )
 
-  if (length(msgs) > 0) {
-    stop(
-      "core species data that LANDIS-II would reject:\n",
-      paste0("  ", msgs, collapse = "\n"),
-      call. = FALSE
-    )
-  }
+  probs$stop_if_any("core species data")
 
   out <- data.frame(SpeciesCode = sp)
   for (col in intCols) {

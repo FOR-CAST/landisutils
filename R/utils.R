@@ -54,6 +54,38 @@
   invisible(TRUE)
 }
 
+## Collect problems with a LANDIS-II input and stop once, listing all of them (internal).
+## `add(bad, what, ids, detail)` records "what: id (detail), ..." for the elements where `bad` is
+## TRUE (NA counts as FALSE); `ids` and `detail` are the same length as `bad`. `stop_if_any(subject)`
+## stops with every problem recorded so far. Long lists are cut to the first 10 items.
+.landisProblems <- function() {
+  msgs <- character(0)
+  list(
+    add = function(bad, what, ids, detail = NULL) {
+      bad <- bad & !is.na(bad)
+      if (any(bad)) {
+        items <- if (is.null(detail)) ids[bad] else paste0(ids[bad], " (", detail[bad], ")")
+        if (length(items) > 10L) {
+          items <- c(items[1:10], sprintf("... (%d in all)", length(items)))
+        }
+        msgs <<- c(msgs, paste0(what, ": ", paste(items, collapse = ", ")))
+      }
+      invisible(NULL)
+    },
+    stop_if_any = function(subject) {
+      if (length(msgs) > 0L) {
+        stop(
+          subject,
+          " that LANDIS-II would reject:\n",
+          paste0("  ", msgs, collapse = "\n"),
+          call. = FALSE
+        )
+      }
+      invisible(NULL)
+    }
+  )
+}
+
 #' @keywords internal
 .checkPath <- function(path) {
   path <- fs::path_norm(path) |> fs::dir_create()
