@@ -13,7 +13,11 @@ prepPnETGenericParameters(
 \arguments{
 \item{params}{Named list (or two-column \code{data.frame} with columns \code{name} and
 \code{value}) of generic-parameter settings. Names must be drawn from the
-allowed parameter list above. Boolean values are coerced via \code{\link[=yesno]{yesno()}}.}
+allowed parameter lists above and are written in upstream casing. Values
+for \code{PreventEstablishment}, \code{Wythers}, \code{DTemp}, \code{SoilIceDepth}, \code{InvertPest}, \code{SpinUpWaterStress}, \code{PrecipEventsWithReplacement}, \code{CohortStacking} are written \code{true} or \code{false} via
+\code{\link[=truefalse]{truefalse()}}; \code{Parallel} takes \code{TRUE}, \code{FALSE} or a whole number of
+threads >= 1. Ecoregion parameters must lie in the ranges the extension
+enforces.}
 
 \item{path}{Character. Path specifying a directory to use for the scenario runs.}
 
@@ -26,17 +30,28 @@ created as a side effect of the function.
 \description{
 Writes a \code{PnETGenericParameters}-format text file (§7 of the
 user guide). Any parameter omitted falls back to the defaults provided in
-\code{PnETGenericDefaultParameters.txt} shipped with the extension. Allowed
-parameter names: \code{MaxCanopyLayers}, \code{LayerThreshRatio}, \code{PARunits}, \code{IMAX}, \code{DVPD1}, \code{DVPD2}, \code{BFolResp}, \code{MaintResp}, \code{TOroot}, \code{TOwood}, \code{Q10}, \code{FolLignin}, \code{KWdLit}, \code{InitialNSC}, \code{CFracBiomass}, \code{PrecipEvents}, \code{PrecipEventsWithReplacement}, \code{ETExtCoeff}, \code{RETCropCoeff}, \code{PreventEstablishment}, \code{Wythers}, \code{DTEMP}, \code{MaxPest}, \code{AmaxFrac}, \code{InvertPest}, \code{SoilIceDepth}, \code{LeakageFrostDepth}, \code{FrostFactor}, \code{InitialCommunitiesSpinup}, \code{SpinupWaterStress}, \code{Parallel}, \code{CohortStacking}, \code{CanopySumScale}, \code{CO2HalfSatEff}.
+\code{PnETGenericDefaultParameters.txt} shipped with the extension. Names are
+matched ignoring case. A species parameter set here applies to every
+species: \code{AmaxA}, \code{AmaxB}, \code{AmaxFrac}, \code{BFolResp}, \code{CFracBiomass}, \code{CO2AMaxBEff}, \code{CO2HalfSatEff}, \code{ColdTol}, \code{DNSC}, \code{DVPD1}, \code{DVPD2}, \code{EstMoist}, \code{EstRad}, \code{FolLignin}, \code{FolN}, \code{FolNShape}, \code{FracBelowG}, \code{FracFol}, \code{FracFolShape}, \code{FrActWd}, \code{H1}, \code{H2}, \code{H3}, \code{H4}, \code{HalfSat}, \code{InitialNSC}, \code{K}, \code{KWdLit}, \code{LeafOnMinT}, \code{Lifeform}, \code{MaintResp}, \code{MaxFolN}, \code{MaxFracFol}, \code{MaxLAI}, \code{MaxPest}, \code{MossScalar}, \code{NSCReserve}, \code{O3GrowthSens}, \code{O3StomataSens}, \code{PreventEstablishment}, \code{PsnAgeRed}, \code{PsnTMax}, \code{PsnTMin}, \code{PsnTOpt}, \code{Q10}, \code{SLWDel}, \code{SLWmax}, \code{TOfol}, \code{TOroot}, \code{TOwood}. These are set only here:
+\code{MaxCanopyLayers}, \code{LayerThreshRatio}, \code{IMAX}, \code{InitialCommunitiesSpinup}, \code{MinFolRatioFactor}, \code{PressureHeadCalculationMethod}, \code{Wythers}, \code{DTemp}, \code{SoilIceDepth}, \code{InvertPest}, \code{PARunits}, \code{SpinUpWaterStress}, \code{PrecipEventsWithReplacement}, \code{Parallel}, \code{CohortStacking}, \code{ETExtCoeff}, \code{RETCropCoeff}, \code{CanopySumScale}, \code{RefolMinimumTrigger}, \code{RefolMaximum}, \code{RefolCost}, \code{NonRefolCost}. An ecoregion parameter set here applies
+to every ecoregion: \code{SoilType}, \code{RootingDepth}, \code{PrecLossFrac}, \code{Latitude}, \code{ClimateFileName}, \code{LeakageFrac}, \code{RunoffCapture}, \code{PrecIntConst}, \code{SnowSublimFrac}, \code{PrecipEvents}, \code{WinterSTD}, \code{MossDepth}, \code{EvapDepth}, \code{FrostFactor}, \code{LeakageFrostDepth}.
 }
 \seealso{
 Other PnET Succession helpers:
 \code{\link{PnETSuccession}},
+\code{\link[=check_pnet_parameters]{check_pnet_parameters()}},
 \code{\link[=defaultPnETDisturbanceReductions]{defaultPnETDisturbanceReductions()}},
+\code{\link[=defaultPnETSaxtonRawls]{defaultPnETSaxtonRawls()}},
+\code{\link[=pnet_output_units]{pnet_output_units()}},
 \code{\link[=prepPNEToutputsites]{prepPNEToutputsites()}},
 \code{\link[=prepPnETClimateFile]{prepPnETClimateFile()}},
 \code{\link[=prepPnETDisturbanceReductions]{prepPnETDisturbanceReductions()}},
 \code{\link[=prepPnETEcoregionParameters]{prepPnETEcoregionParameters()}},
-\code{\link[=prepPnETSpeciesParameters]{prepPnETSpeciesParameters()}}
+\code{\link[=prepPnETSaxtonRawlsParameters]{prepPnETSaxtonRawlsParameters()}},
+\code{\link[=prepPnETSpeciesParameters]{prepPnETSpeciesParameters()}},
+\code{\link[=read_pnet_cohort_output]{read_pnet_cohort_output()}},
+\code{\link[=read_pnet_establishment]{read_pnet_establishment()}},
+\code{\link[=read_pnet_parameters]{read_pnet_parameters()}},
+\code{\link[=read_pnet_site_output]{read_pnet_site_output()}}
 }
 \concept{PnET Succession helpers}

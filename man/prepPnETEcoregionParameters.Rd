@@ -25,19 +25,29 @@ created as a side effect of the function.
 }
 \description{
 Writes the PnET ecoregion parameters file (§9 of the user guide).
-One row per active ecoregion. Required columns are listed in
-\link{.pnetEcoregionRequiredCols}; allowed optional columns are listed in
-\link{.pnetEcoregionOptionalCols}. \code{ClimateFileName} is required when the
-top-level \code{ClimateConfigFile} is not in use.
+One row per active ecoregion. Required columns: \code{EcoregionName},
+\code{SoilType}, \code{RootingDepth}, \code{PrecLossFrac}. Other allowed columns, matched
+ignoring case: \code{SoilType}, \code{RootingDepth}, \code{PrecLossFrac}, \code{Latitude}, \code{ClimateFileName}, \code{LeakageFrac}, \code{RunoffCapture}, \code{PrecIntConst}, \code{SnowSublimFrac}, \code{PrecipEvents}, \code{WinterSTD}, \code{MossDepth}, \code{EvapDepth}, \code{FrostFactor}, \code{LeakageFrostDepth}. \code{ClimateFileName} is
+required when the top-level \code{ClimateConfigFile} is not in use. Values must
+lie in the ranges the extension enforces, e.g. \code{RootingDepth} 0 to 1000 and
+\code{Latitude} 0 to 90.
 }
 \seealso{
 Other PnET Succession helpers:
 \code{\link{PnETSuccession}},
+\code{\link[=check_pnet_parameters]{check_pnet_parameters()}},
 \code{\link[=defaultPnETDisturbanceReductions]{defaultPnETDisturbanceReductions()}},
+\code{\link[=defaultPnETSaxtonRawls]{defaultPnETSaxtonRawls()}},
+\code{\link[=pnet_output_units]{pnet_output_units()}},
 \code{\link[=prepPNEToutputsites]{prepPNEToutputsites()}},
 \code{\link[=prepPnETClimateFile]{prepPnETClimateFile()}},
 \code{\link[=prepPnETDisturbanceReductions]{prepPnETDisturbanceReductions()}},
 \code{\link[=prepPnETGenericParameters]{prepPnETGenericParameters()}},
-\code{\link[=prepPnETSpeciesParameters]{prepPnETSpeciesParameters()}}
+\code{\link[=prepPnETSaxtonRawlsParameters]{prepPnETSaxtonRawlsParameters()}},
+\code{\link[=prepPnETSpeciesParameters]{prepPnETSpeciesParameters()}},
+\code{\link[=read_pnet_cohort_output]{read_pnet_cohort_output()}},
+\code{\link[=read_pnet_establishment]{read_pnet_establishment()}},
+\code{\link[=read_pnet_parameters]{read_pnet_parameters()}},
+\code{\link[=read_pnet_site_output]{read_pnet_site_output()}}
 }
 \concept{PnET Succession helpers}

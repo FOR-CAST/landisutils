@@ -24,18 +24,29 @@ created as a side effect of the function.
 }
 \description{
 Writes the PnET species parameters file (§8 of the user guide). One
-row per species. Required columns are listed in
-\link{.pnetSpeciesRequiredCols}; allowed optional columns are listed in
-\link{.pnetSpeciesOptionalCols}. Unknown columns trigger an error.
+row per species, keyed by \code{SpeciesCode}. Allowed columns, matched ignoring
+case and written in upstream casing: \code{AmaxA}, \code{AmaxB}, \code{AmaxFrac}, \code{BFolResp}, \code{CFracBiomass}, \code{CO2AMaxBEff}, \code{CO2HalfSatEff}, \code{ColdTol}, \code{DNSC}, \code{DVPD1}, \code{DVPD2}, \code{EstMoist}, \code{EstRad}, \code{FolLignin}, \code{FolN}, \code{FolNShape}, \code{FracBelowG}, \code{FracFol}, \code{FracFolShape}, \code{FrActWd}, \code{H1}, \code{H2}, \code{H3}, \code{H4}, \code{HalfSat}, \code{InitialNSC}, \code{K}, \code{KWdLit}, \code{LeafOnMinT}, \code{Lifeform}, \code{MaintResp}, \code{MaxFolN}, \code{MaxFracFol}, \code{MaxLAI}, \code{MaxPest}, \code{MossScalar}, \code{NSCReserve}, \code{O3GrowthSens}, \code{O3StomataSens}, \code{PreventEstablishment}, \code{PsnAgeRed}, \code{PsnTMax}, \code{PsnTMin}, \code{PsnTOpt}, \code{Q10}, \code{SLWDel}, \code{SLWmax}, \code{TOfol}, \code{TOroot}, \code{TOwood}.
+Unknown columns trigger an error, as do missing values and values containing
+whitespace. Columns may be left out when the generic parameters file sets
+them; \code{FolN}, \code{SLWmax}, \code{TOfol}, \code{AmaxA}, \code{AmaxB}, \code{HalfSat}, \code{PsnTMin}, \code{PsnTOpt}, \code{K} have no default and must be set in one
+of the two files.
 }
 \seealso{
 Other PnET Succession helpers:
 \code{\link{PnETSuccession}},
+\code{\link[=check_pnet_parameters]{check_pnet_parameters()}},
 \code{\link[=defaultPnETDisturbanceReductions]{defaultPnETDisturbanceReductions()}},
+\code{\link[=defaultPnETSaxtonRawls]{defaultPnETSaxtonRawls()}},
+\code{\link[=pnet_output_units]{pnet_output_units()}},
 \code{\link[=prepPNEToutputsites]{prepPNEToutputsites()}},
 \code{\link[=prepPnETClimateFile]{prepPnETClimateFile()}},
 \code{\link[=prepPnETDisturbanceReductions]{prepPnETDisturbanceReductions()}},
 \code{\link[=prepPnETEcoregionParameters]{prepPnETEcoregionParameters()}},
-\code{\link[=prepPnETGenericParameters]{prepPnETGenericParameters()}}
+\code{\link[=prepPnETGenericParameters]{prepPnETGenericParameters()}},
+\code{\link[=prepPnETSaxtonRawlsParameters]{prepPnETSaxtonRawlsParameters()}},
+\code{\link[=read_pnet_cohort_output]{read_pnet_cohort_output()}},
+\code{\link[=read_pnet_establishment]{read_pnet_establishment()}},
+\code{\link[=read_pnet_parameters]{read_pnet_parameters()}},
+\code{\link[=read_pnet_site_output]{read_pnet_site_output()}}
 }
 \concept{PnET Succession helpers}

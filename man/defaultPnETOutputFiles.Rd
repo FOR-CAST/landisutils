@@ -10,11 +10,15 @@ defaultPnETOutputFiles()
 Named list mapping output keywords to relative file patterns.
 }
 \description{
-Covers the most commonly enabled outputs (matches the example in the
-upstream \code{OneCellSimulation/biomass.output.txt}).
+Covers the most commonly enabled outputs, with the file templates of the
+upstream PnET-Succession v8 example
+(\code{deploy/examples/biomass-Pnet-succession-example-v8/biomass.outputPnET.txt}).
 }
 \seealso{
 Other PnET Output helpers:
-\code{\link{OutputBiomassPnET}}
+\code{\link{OutputBiomassPnET}},
+\code{\link[=list_pnet_output_maps]{list_pnet_output_maps()}},
+\code{\link[=pnet_output_units]{pnet_output_units()}},
+\code{\link[=read_pnet_output_tables]{read_pnet_output_tables()}}
 }
 \concept{PnET Output helpers}

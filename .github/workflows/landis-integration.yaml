@@ -31,10 +31,6 @@ jobs:
     env:
       GITHUB_PAT: ${{ secrets.GITHUB_TOKEN }}
       R_KEEP_PKG_SOURCE: yes
-      ## Each scenario directory may carry a `.landis_image` marker selecting
-      ## which Docker image to run it against; `run_in_docker.sh` reads it.
-      LANDIS_IMAGE_RELEASE: ghcr.io/landis-ii-foundation/landis-ii-v8-release:main
-      LANDIS_IMAGE_UCLV2: ghcr.io/landis-ii-foundation/landis-ii-v8-uclv2-release:main
 
     steps:
       - uses: actions/checkout@v7
@@ -44,6 +40,13 @@ jobs:
       - uses: r-lib/actions/setup-r@v2
         with:
           r-version: 'release'
+
+      ## The images are pinned by digest in `_pins.R`, next to the Tool-Docker-Apptainer commit whose
+      ## extension lists decide which scenarios run in which image. Each scenario directory records
+      ## its image in a `.landis_image` marker, which `run_in_docker.sh` reads.
+      - name: Read pinned LANDIS-II images
+        run: |
+          Rscript -e 'source("inst/integration-tests/_pins.R"); cat(sprintf("%s=%s\n", c("LANDIS_IMAGE_RELEASE", "LANDIS_IMAGE_UCLV2", "TDA_REF"), c(LANDIS_IMAGE_RELEASE, LANDIS_IMAGE_UCLV2, TDA_REF)), sep = "")' >> "$GITHUB_ENV"
 
       - uses: r-lib/actions/setup-r-dependencies@v2
         with:
@@ -65,10 +68,25 @@ jobs:
           echo "Scenarios built:"
           cat "${RUNNER_TEMP}/landis-scenarios.list"
 
+      ## An image built from a different Tool-Docker-Apptainer commit than `TDA_REF` may register
+      ## different extensions from the lists the scenarios were built against, so that is an error.
+      ## `:main` moving past the pinned digest is only a prompt to bump the pins.
       - name: Pull LANDIS-II Docker images
         run: |
-          docker pull "${LANDIS_IMAGE_RELEASE}"
-          docker pull "${LANDIS_IMAGE_UCLV2}"
+          set -euo pipefail
+          for img in "${LANDIS_IMAGE_RELEASE}" "${LANDIS_IMAGE_UCLV2}"; do
+            docker pull "${img}"
+            rev=$(docker image inspect --format '{{ index .Config.Labels "org.opencontainers.image.revision" }}' "${img}")
+            if [ "${rev}" != "${TDA_REF}" ]; then
+              echo "::error::${img} was built from Tool-Docker-Apptainer ${rev}, but TDA_REF in inst/integration-tests/_pins.R is ${TDA_REF}"
+              exit 1
+            fi
+            repo="${img%@*}"
+            latest=$(docker buildx imagetools inspect "${repo}:main" --format '{{json .Manifest}}' | jq -r .digest)
+            if [ "${latest}" != "${img#*@}" ]; then
+              echo "::warning::${repo}:main is now ${latest}; bump the pins in inst/integration-tests/_pins.R"
+            fi
+          done
 
       - name: Run LANDIS-II on each scenario
         run: |

@@ -1,140 +1,3 @@
-#' Allowed `PnETGenericParameters` keys
-#'
-#' Names of generic PnET parameters that may appear in a `PnETGenericParameters`
-#' input file (see §7 of the LANDIS-II PnET-Succession v6.0 user guide).
-#' Any parameter listed here may instead be set in the
-#' `PnETGenericDefaultParameters.txt` file shipped with the extension; values
-#' supplied here override the defaults.
-#'
-#' @keywords internal
-.pnetGenericParameterKeys <- c(
-  "MaxCanopyLayers",
-  "LayerThreshRatio",
-  "PARunits",
-  "IMAX",
-  "DVPD1",
-  "DVPD2",
-  "BFolResp",
-  "MaintResp",
-  "TOroot",
-  "TOwood",
-  "Q10",
-  "FolLignin",
-  "KWdLit",
-  "InitialNSC",
-  "CFracBiomass",
-  "PrecipEvents",
-  "PrecipEventsWithReplacement",
-  "ETExtCoeff",
-  "RETCropCoeff",
-  "PreventEstablishment",
-  "Wythers",
-  "DTEMP",
-  "MaxPest",
-  "AmaxFrac",
-  "InvertPest",
-  "SoilIceDepth",
-  "LeakageFrostDepth",
-  "FrostFactor",
-  "InitialCommunitiesSpinup",
-  "SpinupWaterStress",
-  "Parallel",
-  "CohortStacking",
-  "CanopySumScale",
-  "CO2HalfSatEff"
-)
-
-#' Required `PnETSpeciesParameters` columns
-#'
-#' Required columns of the `PnETSpeciesParameters` input file (§8 of the
-#' user guide). The first column gives the species name; remaining columns are
-#' physiological parameters that vary by species.
-#'
-#' @keywords internal
-.pnetSpeciesRequiredCols <- c(
-  "SpeciesCode",
-  "FolN",
-  "SLWmax",
-  "SLWDel",
-  "TOfol",
-  "AmaxA",
-  "AmaxB",
-  "HalfSat",
-  "H3",
-  "H4",
-  "PsnAgeRed",
-  "PsnTMin",
-  "PsnTOpt",
-  "k",
-  "FracFol",
-  "FrActWd"
-)
-
-#' Optional `PnETSpeciesParameters` columns
-#'
-#' Optional columns of the `PnETSpeciesParameters` input file (§8).
-#' Many of these parameters can alternatively be supplied as generic values
-#' in the `PnETGenericParameters` file; species-level values always take
-#' precedence.
-#'
-#' @keywords internal
-.pnetSpeciesOptionalCols <- c(
-  "MaxLAI",
-  "TORoot",
-  "TOWood",
-  "H1",
-  "H2",
-  "LeafOnMinT",
-  "PsnTMax",
-  "ColdTol",
-  "DNSC",
-  "FracBelowG",
-  "EstMoist",
-  "EstRad",
-  "CO2HalfSatEff",
-  "CO2AMaxBEff",
-  "O3StomataSens",
-  "O3GrowthSens",
-  "MaxFolN",
-  "FolNShape",
-  "MaxFracFol",
-  "FracFolShape",
-  "LifeForm",
-  "MossScalar"
-)
-
-#' Required `EcoregionParameters` columns (PnET-Succession)
-#'
-#' Required columns of the PnET-Succession ecoregion-parameters input file
-#' (§9 of the user guide). The first column gives the ecoregion name.
-#' `ClimateFileName` may be omitted if the climate library is used (i.e., when
-#' `ClimateConfigFile` is supplied at the top level).
-#'
-#' @keywords internal
-.pnetEcoregionRequiredCols <- c(
-  "EcoregionName",
-  "SoilType",
-  "RootingDepth",
-  "PrecLossFrac",
-  "EvapDepth",
-  "LeakageFrac",
-  "PrecIntConst",
-  "SnowSublimFrac"
-)
-
-#' Optional `EcoregionParameters` columns (PnET-Succession)
-#'
-#' Optional columns of the PnET-Succession ecoregion-parameters input file.
-#'
-#' @keywords internal
-.pnetEcoregionOptionalCols <- c(
-  "Latitude",
-  "ClimateFileName",
-  "RunoffCapture",
-  "MossDepth",
-  "WinterSTD"
-)
-
 #' Disturbance pool reductions used in `DisturbanceReductions`
 #'
 #' Rows of the PnET-Succession `DisturbanceReductions` table (§10 of the
@@ -187,8 +50,9 @@ PnETSuccession <- R6Class(
     #' @param Timestep Integer. Succession timestep in years (recommended <= 10).
     #' @param StartYear Integer. Climate year in which the simulation begins.
     #' @template param_SeedingAlgorithm
-    #' @param Latitude (Optional) Numeric. Global study-site latitude in degrees.
-    #'   Can alternatively be set per-ecoregion in the `EcoregionParameters` file.
+    #' @param Latitude (Optional) Numeric. Global study-site latitude in degrees,
+    #'   0 to 90. Can instead be set per ecoregion in the `EcoregionParameters`
+    #'   file, or in the generic parameters file, but in only one of the three.
     #' @param PNEToutputsites (Optional) Character. Relative file path to the
     #'   `PNEToutputsites` input file (see §12 of the user guide).
     #' @param InitialCommunities Character. Relative file path to the
@@ -261,7 +125,8 @@ PnETSuccession <- R6Class(
       self$CohortBinSize <- CohortBinSize
     },
 
-    #' @description Write extension inputs to disk
+    #' @description Write extension inputs to disk, then check the parameter
+    #'   files it names against each other with [check_pnet_parameters()].
     write = function() {
       stopifnot(
         !is.null(self$StartYear),
@@ -271,6 +136,39 @@ PnETSuccession <- R6Class(
         !is.null(self$PnETSpeciesParameters),
         !is.null(self$EcoregionParameters)
       )
+
+      ## the extension counts the tokens on each line of its main file, ignoring quotes
+      path_fields <- c(
+        "PNEToutputsites",
+        "InitialCommunities",
+        "InitialCommunitiesMap",
+        "LitterMap",
+        "WoodyDebrisMap",
+        "PnETGenericParameters",
+        "PnETSpeciesParameters",
+        "EcoregionParameters",
+        "DisturbanceReductions",
+        "ClimateConfigFile",
+        "SaxtonAndRawlsParameters"
+      )
+      paths <- unlist(lapply(path_fields, function(f) {
+        if (!is.null(self[[f]])) stats::setNames(self[[f]], f)
+      }))
+      ws <- paths[grepl("\\s", paths)]
+      if (length(ws) > 0L) {
+        stop(
+          "PnET-Succession cannot read a file path containing whitespace: ",
+          paste0(names(ws), " = '", ws, "'", collapse = ", ")
+        )
+      }
+      ## every named file is registered below, so each must exist; check before writing
+      absent <- paths[!file.exists(file.path(self$path, paths))]
+      if (length(absent) > 0L) {
+        stop(
+          "PnET-Succession input files not found: ",
+          paste0(names(absent), " = '", absent, "'", collapse = ", ")
+        )
+      }
 
       writeLines(
         c(
@@ -315,6 +213,16 @@ PnETSuccession <- R6Class(
           }
         ),
         file.path(self$path, self$files[1])
+      )
+
+      ## the extension reads these files into one parameter set: check them together
+      in_path <- function(f) if (!is.null(f)) file.path(self$path, f)
+      check_pnet_parameters(
+        main = file.path(self$path, self$files[1]),
+        species = in_path(self$PnETSpeciesParameters),
+        generic = in_path(self$PnETGenericParameters),
+        ecoregion = in_path(self$EcoregionParameters),
+        climate_config = !is.null(self$ClimateConfigFile)
       )
 
       ## register input files so the scenario can collect them
@@ -391,7 +299,7 @@ PnETSuccession <- R6Class(
       }
     },
 
-    #' @field Latitude Numeric (optional). Degrees.
+    #' @field Latitude Numeric (optional). Degrees, 0 to 90.
     Latitude = function(value) {
       if (missing(value)) {
         return(private$.Latitude)
@@ -400,7 +308,9 @@ PnETSuccession <- R6Class(
           private$.Latitude <- NULL
           return(invisible())
         }
-        stopifnot(is.numeric(value), value >= -90, value <= 90)
+        if (!is.numeric(value) || length(value) != 1L || is.na(value) || value < 0 || value > 90) {
+          stop("Latitude must be a number from 0 to 90; PnET-Succession rejects southern latitudes")
+        }
         private$.Latitude <- value
       }
     },
@@ -528,12 +438,19 @@ PnETSuccession <- R6Class(
 #'
 #' Writes a `PnETGenericParameters`-format text file (§7 of the
 #' user guide). Any parameter omitted falls back to the defaults provided in
-#' `PnETGenericDefaultParameters.txt` shipped with the extension. Allowed
-#' parameter names: `r .fmtKeys(.pnetGenericParameterKeys)`.
+#' `PnETGenericDefaultParameters.txt` shipped with the extension. Names are
+#' matched ignoring case. A species parameter set here applies to every
+#' species: `r .fmtKeys(.pnetSpeciesKeys)`. These are set only here:
+#' `r .fmtKeys(.pnetGenericOnlyKeys)`. An ecoregion parameter set here applies
+#' to every ecoregion: `r .fmtKeys(.pnetEcoregionKeys)`.
 #'
 #' @param params Named list (or two-column `data.frame` with columns `name` and
 #'   `value`) of generic-parameter settings. Names must be drawn from the
-#'   allowed parameter list above. Boolean values are coerced via [yesno()].
+#'   allowed parameter lists above and are written in upstream casing. Values
+#'   for `r .fmtKeys(.pnetBooleanKeys)` are written `true` or `false` via
+#'   [truefalse()]; `Parallel` takes `TRUE`, `FALSE` or a whole number of
+#'   threads >= 1. Ecoregion parameters must lie in the ranges the extension
+#'   enforces.
 #'
 #' @template param_path
 #'
@@ -553,28 +470,26 @@ prepPnETGenericParameters <- function(params = NULL, path, filename = "PnETGener
   }
 
   stopifnot(is.list(params), !is.null(names(params)))
-  unknown <- setdiff(names(params), .pnetGenericParameterKeys)
+  keys <- c(.pnetSpeciesKeys, .pnetGenericOnlyKeys, .pnetEcoregionKeys)
+  matched <- .pnetKeyMatch(names(params), keys)
+  unknown <- names(params)[is.na(matched)]
   if (length(unknown) > 0L) {
     stop(
       "unknown PnETGenericParameters: ",
       paste(unknown, collapse = ", "),
       ". Allowed: ",
-      paste(.pnetGenericParameterKeys, collapse = ", ")
+      paste(keys, collapse = ", ")
     )
   }
+  dups <- unique(matched[duplicated(matched)])
+  if (length(dups) > 0L) {
+    stop("PnETGenericParameters provided twice: ", paste(dups, collapse = ", "))
+  }
+  names(params) <- matched
+  .pnetCheckRanges(params, rep("the generic file", length(params)), "PnETGenericParameters")
 
-  rendered <- vapply(
-    names(params),
-    function(k) {
-      v <- params[[k]]
-      if (is.logical(v)) {
-        v <- yesno(v)
-      }
-      paste0(k, "  ", format(v, scientific = FALSE))
-    },
-    character(1),
-    USE.NAMES = FALSE
-  )
+  values <- vapply(matched, function(k) .pnetGenericValue(k, params[[k]]), character(1))
+  rendered <- paste0(matched, "  ", values)
 
   file <- file.path(path, filename)
   writeLines(
@@ -594,9 +509,12 @@ prepPnETGenericParameters <- function(params = NULL, path, filename = "PnETGener
 #' Prepare PnET-Succession Species Parameters file
 #'
 #' Writes the PnET species parameters file (§8 of the user guide). One
-#' row per species. Required columns are listed in
-#' [.pnetSpeciesRequiredCols]; allowed optional columns are listed in
-#' [.pnetSpeciesOptionalCols]. Unknown columns trigger an error.
+#' row per species, keyed by `SpeciesCode`. Allowed columns, matched ignoring
+#' case and written in upstream casing: `r .fmtKeys(.pnetSpeciesKeys)`.
+#' Unknown columns trigger an error, as do missing values and values containing
+#' whitespace. Columns may be left out when the generic parameters file sets
+#' them; `r .fmtKeys(.pnetRequiredKeys)` have no default and must be set in one
+#' of the two files.
 #'
 #' @param df `data.frame` with one row per species. The first column must be
 #'   `SpeciesCode` (species name as it appears in the LANDIS-II species file).
@@ -611,52 +529,19 @@ prepPnETGenericParameters <- function(params = NULL, path, filename = "PnETGener
 #'
 #' @export
 prepPnETSpeciesParameters <- function(df = NULL, path, filename = "PnETSpeciesParameters.txt") {
-  stopifnot(is.data.frame(df), nrow(df) > 0L)
-
-  cols <- colnames(df)
-  missing_required <- setdiff(.pnetSpeciesRequiredCols, cols)
-  if (length(missing_required) > 0L) {
-    stop(
-      "missing required PnETSpeciesParameters columns: ",
-      paste(missing_required, collapse = ", ")
-    )
-  }
-  unknown <- setdiff(cols, c(.pnetSpeciesRequiredCols, .pnetSpeciesOptionalCols))
-  if (length(unknown) > 0L) {
-    stop(
-      "unknown PnETSpeciesParameters columns: ",
-      paste(unknown, collapse = ", "),
-      ". Allowed: ",
-      paste(c(.pnetSpeciesRequiredCols, .pnetSpeciesOptionalCols), collapse = ", ")
-    )
-  }
-
-  ## SpeciesCode first; remaining columns in df-supplied order
-  cols <- c("SpeciesCode", setdiff(cols, "SpeciesCode"))
-  df <- df[, cols, drop = FALSE]
-
-  file <- file.path(path, filename)
-  writeLines(
-    c(
-      insertLandisData("PnETSpeciesParameters"),
-      paste("PnETSpeciesParameters", paste(cols[-1L], collapse = "  ")),
-      paste(">>", paste(rep("----------", length(cols)), collapse = "  ")),
-      apply(df, 1L, function(x) paste(x, collapse = "  ")),
-      ""
-    ),
-    file
-  )
-
-  return(file)
+  df <- .pnetTableColumns(df, "SpeciesCode", .pnetSpeciesKeys, "PnETSpeciesParameters")
+  .pnetWriteTable(df, "PnETSpeciesParameters", file.path(path, filename))
 }
 
 #' Prepare PnET-Succession Ecoregion Parameters file
 #'
 #' Writes the PnET ecoregion parameters file (§9 of the user guide).
-#' One row per active ecoregion. Required columns are listed in
-#' [.pnetEcoregionRequiredCols]; allowed optional columns are listed in
-#' [.pnetEcoregionOptionalCols]. `ClimateFileName` is required when the
-#' top-level `ClimateConfigFile` is not in use.
+#' One row per active ecoregion. Required columns: `EcoregionName`,
+#' `r .fmtKeys(.pnetEcoregionRequired)`. Other allowed columns, matched
+#' ignoring case: `r .fmtKeys(.pnetEcoregionKeys)`. `ClimateFileName` is
+#' required when the top-level `ClimateConfigFile` is not in use. Values must
+#' lie in the ranges the extension enforces, e.g. `RootingDepth` 0 to 1000 and
+#' `Latitude` 0 to 90.
 #'
 #' @param df `data.frame` with one row per ecoregion. The first column must be
 #'   `EcoregionName` (matching the ecoregion names in the LANDIS-II ecoregion
@@ -672,39 +557,13 @@ prepPnETSpeciesParameters <- function(df = NULL, path, filename = "PnETSpeciesPa
 #'
 #' @export
 prepPnETEcoregionParameters <- function(df = NULL, path, filename = "EcoregionParameters.txt") {
-  stopifnot(is.data.frame(df), nrow(df) > 0L)
-
-  cols <- colnames(df)
-  missing_required <- setdiff(.pnetEcoregionRequiredCols, cols)
+  df <- .pnetTableColumns(df, "EcoregionName", .pnetEcoregionKeys, "EcoregionParameters")
+  missing_required <- setdiff(.pnetEcoregionRequired, names(df))
   if (length(missing_required) > 0L) {
     stop("missing required EcoregionParameters columns: ", paste(missing_required, collapse = ", "))
   }
-  unknown <- setdiff(cols, c(.pnetEcoregionRequiredCols, .pnetEcoregionOptionalCols))
-  if (length(unknown) > 0L) {
-    stop(
-      "unknown EcoregionParameters columns: ",
-      paste(unknown, collapse = ", "),
-      ". Allowed: ",
-      paste(c(.pnetEcoregionRequiredCols, .pnetEcoregionOptionalCols), collapse = ", ")
-    )
-  }
-
-  cols <- c("EcoregionName", setdiff(cols, "EcoregionName"))
-  df <- df[, cols, drop = FALSE]
-
-  file <- file.path(path, filename)
-  writeLines(
-    c(
-      insertLandisData("EcoregionParameters"),
-      paste("EcoregionParameters", paste(cols[-1L], collapse = "  ")),
-      paste(">>", paste(rep("----------", length(cols)), collapse = "  ")),
-      apply(df, 1L, function(x) paste(x, collapse = "  ")),
-      ""
-    ),
-    file
-  )
-
-  return(file)
+  .pnetCheckRanges(df[-1L], as.character(df[[1L]]), "EcoregionParameters")
+  .pnetWriteTable(df, "EcoregionParameters", file.path(path, filename))
 }
 
 #' Default PnET-Succession `DisturbanceReductions` table
@@ -736,9 +595,10 @@ defaultPnETDisturbanceReductions <- function() {
 #'
 #' Writes the disturbance reductions file (§10 of the user guide),
 #' which specifies how each disturbance partitions biomass into / out of the
-#' dead pools. Rows correspond to the five reductions in
-#' [.pnetDisturbancePools]; remaining columns are the disturbance types
-#' active in the scenario (e.g. `fire`, `wind`, `harvest`, `bda`).
+#' dead pools. Rows are any of the five reductions in
+#' [.pnetDisturbancePools], written in that order; the other columns are any
+#' of the disturbance types the extension reads: `fire`, `wind`, `bda`,
+#' `harvest` (matched ignoring case).
 #'
 #' @param df `data.frame` whose first column is `Pool` (with values in
 #'   [.pnetDisturbancePools]) and whose remaining columns are disturbance
@@ -758,36 +618,41 @@ prepPnETDisturbanceReductions <- function(df = NULL, path, filename = "Disturban
   if (is.null(df)) {
     df <- defaultPnETDisturbanceReductions()
   }
-
-  stopifnot(
-    is.data.frame(df),
-    "Pool" %in% colnames(df),
-    ncol(df) >= 2L,
-    all(df$Pool %in% .pnetDisturbancePools),
-    all(.pnetDisturbancePools %in% df$Pool)
-  )
+  stopifnot(is.data.frame(df), nrow(df) > 0L, "Pool" %in% colnames(df), ncol(df) >= 2L)
+  df <- as.data.frame(df)
 
   disturb_cols <- setdiff(colnames(df), "Pool")
+  unknown <- disturb_cols[!tolower(disturb_cols) %in% .pnetDisturbanceTypes]
+  if (length(unknown) > 0L) {
+    stop(
+      "unknown DisturbanceReductions columns: ",
+      paste(unknown, collapse = ", "),
+      ". Allowed: ",
+      paste(.pnetDisturbanceTypes, collapse = ", ")
+    )
+  }
+  if (anyDuplicated(tolower(disturb_cols))) {
+    stop("DisturbanceReductions columns provided twice: ", paste(disturb_cols, collapse = ", "))
+  }
+  names(df)[match(disturb_cols, names(df))] <- tolower(disturb_cols)
+  disturb_cols <- tolower(disturb_cols)
+
+  bad_pools <- setdiff(df$Pool, .pnetDisturbancePools)
+  if (length(bad_pools) > 0L || anyDuplicated(df$Pool)) {
+    stop(
+      "DisturbanceReductions Pool values must be distinct and drawn from ",
+      paste(.pnetDisturbancePools, collapse = ", ")
+    )
+  }
   for (col in disturb_cols) {
-    stopifnot(all(df[[col]] >= 0.0), all(df[[col]] <= 1.0))
+    if (!is.numeric(df[[col]]) || any(df[[col]] < 0 | df[[col]] > 1, na.rm = TRUE)) {
+      stop("DisturbanceReductions values must be numbers from 0 to 1, not so in column ", col)
+    }
   }
 
-  ## ensure rows are in canonical pool order
-  df <- df[match(.pnetDisturbancePools, df$Pool), c("Pool", disturb_cols), drop = FALSE]
-
-  file <- file.path(path, filename)
-  writeLines(
-    c(
-      insertLandisData("DisturbanceReductions"),
-      paste("DisturbanceReductions", paste(disturb_cols, collapse = "  ")),
-      paste(">>", paste(rep("----------", ncol(df)), collapse = "  ")),
-      apply(df, 1L, function(x) paste(x, collapse = "  ")),
-      ""
-    ),
-    file
-  )
-
-  return(file)
+  ## rows in canonical pool order
+  df <- df[order(match(df$Pool, .pnetDisturbancePools)), c("Pool", disturb_cols), drop = FALSE]
+  .pnetWriteTable(df, "DisturbanceReductions", file.path(path, filename))
 }
 
 #' Prepare PnET-Succession Climate input file
@@ -799,8 +664,10 @@ prepPnETDisturbanceReductions <- function(df = NULL, path, filename = "Disturban
 #' observations in chronological order. Ozone (`O3`) is optional.
 #'
 #' @param df `data.frame` with columns `Year`, `Month`, `TMax`, `TMin`, `PAR`,
-#'   `Prec`, `CO2`, and optionally `O3`. `Year` may be a 4-digit integer or a
-#'   range string of the form `"1700-1979"` (see §6.3.1).
+#'   `Prec`, `CO2`, and optionally `O3`, matched ignoring case; other columns
+#'   are dropped with a message. `Year` may be a 4-digit integer or a range
+#'   string of the form `"1700-1979"` (see §6.3.1). As the extension requires,
+#'   `TMax` must lie from -80 to 80 and `TMin` from -80 to `TMax`.
 #'
 #' @template param_path
 #'
@@ -812,30 +679,60 @@ prepPnETDisturbanceReductions <- function(df = NULL, path, filename = "Disturban
 #'
 #' @export
 prepPnETClimateFile <- function(df = NULL, path, filename = "PnET_climate.txt") {
-  required_cols <- c("Year", "Month", "TMax", "TMin", "PAR", "Prec", "CO2")
-  stopifnot(
-    is.data.frame(df),
-    all(required_cols %in% colnames(df)),
-    all(colnames(df) %in% c(required_cols, "O3"))
-  )
+  stopifnot(is.data.frame(df), nrow(df) > 0L)
+  df <- as.data.frame(df)
 
-  ## enforce header column order; O3 trails when present
-  cols <- c(required_cols, intersect("O3", colnames(df)))
-  df <- df[, cols, drop = FALSE]
+  cols <- c("Year", "Month", "TMax", "TMin", "PAR", "Prec", "CO2", "O3")
+  matched <- .pnetKeyMatch(names(df), cols)
+  if (anyNA(matched)) {
+    message(
+      "prepPnETClimateFile(): dropping columns the climate file does not use: ",
+      paste(names(df)[is.na(matched)], collapse = ", ")
+    )
+  }
+  df <- df[!is.na(matched)]
+  names(df) <- matched[!is.na(matched)]
+  if (anyDuplicated(names(df))) {
+    stop(
+      "climate columns provided twice: ",
+      paste(unique(names(df)[duplicated(names(df))]), collapse = ", ")
+    )
+  }
+  missing_cols <- setdiff(cols[-8L], names(df))
+  if (length(missing_cols) > 0L) {
+    stop("missing climate columns: ", paste(missing_cols, collapse = ", "))
+  }
+  ## header in canonical order; O3 trails when present
+  df <- df[intersect(cols, names(df))]
+
+  year <- as.character(df$Year)
+  bad_year <- !grepl("^[0-9]{4}$|^[0-9]{4}-[0-9]{4}$", year)
+  if (any(bad_year)) {
+    stop(
+      "Year must be a 4-digit year or a range such as 1700-1979, not: ",
+      paste(unique(year[bad_year]), collapse = ", ")
+    )
+  }
+  out <- .pnetFormatTable(df)
 
   stopifnot(
     all(df$Month >= 1L),
     all(df$Month <= 12L),
+    all(df$Month == round(df$Month)),
     all(df$PAR >= 0),
     all(df$Prec >= 0),
     all(df$CO2 > 0)
   )
+  if (any(df$TMax < -80 | df$TMax > 80)) {
+    stop("TMax must lie from -80 to 80")
+  }
+  bad_tmin <- df$TMin < -80 | df$TMin > df$TMax
+  if (any(bad_tmin)) {
+    stop("TMin must lie from -80 to TMax; not so in rows ", paste(which(bad_tmin), collapse = ", "))
+  }
 
   file <- file.path(path, filename)
-  writeLines(
-    c(paste(cols, collapse = " "), apply(df, 1L, function(x) paste(x, collapse = " "))),
-    file
-  )
+  writeLines(c(paste(names(df), collapse = " "), do.call(paste, unname(out))), file)
 
   return(file)
 }
@@ -890,20 +787,94 @@ prepPNEToutputsites <- function(
   }
   df <- df[, expected, drop = FALSE]
 
-  header <- paste("PNEToutputsites", paste(expected[-1L], collapse = "  "))
-  rule <- paste(">>", paste(rep("----------", length(expected)), collapse = "  "))
+  .pnetWriteTable(df, "PNEToutputsites", file.path(path, filename))
+}
 
-  file <- file.path(path, filename)
-  writeLines(
-    c(
-      insertLandisData("PNEToutputsites"),
-      header,
-      rule,
-      apply(df, 1L, function(x) paste(x, collapse = "  ")),
-      ""
-    ),
-    file
+#' Default PnET-Succession Saxton and Rawls soil parameters
+#'
+#' The soil texture table PnET-Succession uses to derive water-retention curves
+#' when no `SaxtonAndRawlsParameters` file is given: one row per soil code
+#' (the `SoilType` values of the ecoregion parameters file), with sand and clay
+#' fractions, percent organic matter, a density factor and the gravel fraction.
+#'
+#' @returns tibble with columns `SoilCode`, `Sand`, `Clay`, `PctOM`,
+#'   `DensFactor` and `Gravel`.
+#'
+#' @source `deploy/Defaults/SaxtonAndRawlsParameters.txt` of
+#'   <https://github.com/LANDIS-II-Foundation/Extension-PnET-Succession>, commit
+#'   `a1b02ac0f28bd1843584fa7f16512e76b26295f8`; Apache License 2.0.
+#'
+#' @family PnET Succession helpers
+#'
+#' @export
+defaultPnETSaxtonRawls <- function() {
+  tibble::tribble(
+    ~SoilCode , ~Sand , ~Clay , ~PctOM , ~DensFactor , ~Gravel ,
+    "SAND"    , 0.85  , 0.04  , 2.08   ,           1 ,       0 ,
+    "LOSA"    , 0.80  , 0.05  , 2.33   ,           1 ,       0 ,
+    "SALO"    , 0.63  , 0.10  , 2.52   ,           1 ,       0 ,
+    "LOAM"    , 0.41  , 0.19  , 3.06   ,           1 ,       0 ,
+    "SILO"    , 0.15  , 0.18  , 3.05   ,           1 ,       0 ,
+    "SILT"    , 0.05  , 0.10  , 1.89   ,           1 ,       0 ,
+    "SNCL"    , 0.53  , 0.26  , 2.29   ,           1 ,       0 ,
+    "CLLO"    , 0.29  , 0.32  , 3.51   ,           1 ,       0 ,
+    "SLCL"    , 0.09  , 0.32  , 4.06   ,           1 ,       0 ,
+    "SACL"    , 0.50  , 0.40  , 2.50   ,           1 ,       0 ,
+    "SICL"    , 0.08  , 0.47  , 3.59   ,           1 ,       0 ,
+    "CLAY"    , 0.13  , 0.55  , 2.88   ,           1 ,       0 ,
+    "BEDR"    , 0.10  , 0.10  , 1.00   ,           1 ,       1
   )
+}
 
-  return(file)
+#' Prepare PnET-Succession Saxton and Rawls soil parameters file
+#'
+#' Writes the soil texture table PnET-Succession reads through the main input
+#' file's `SaxtonAndRawlsParameters` keyword. Without one, the extension uses
+#' its own copy of [defaultPnETSaxtonRawls()]; write one to add soil codes or
+#' change a texture.
+#'
+#' @param df `data.frame` with columns `SoilCode`, `Sand`, `Clay`, `PctOM`,
+#'   `DensFactor` and `Gravel` (matched ignoring case), or `NULL` for
+#'   [defaultPnETSaxtonRawls()]. `Sand`, `Clay` and `Gravel` are fractions from
+#'   0 to 1, with `Sand + Clay <= 1`; soil codes must be distinct.
+#'
+#' @template param_path
+#'
+#' @template param_filename
+#'
+#' @template return_file
+#'
+#' @family PnET Succession helpers
+#'
+#' @export
+prepPnETSaxtonRawlsParameters <- function(
+  df = NULL,
+  path,
+  filename = "SaxtonAndRawlsParameters.txt"
+) {
+  df <- df %||% defaultPnETSaxtonRawls()
+  keys <- c("Sand", "Clay", "PctOM", "DensFactor", "Gravel")
+  df <- .pnetTableColumns(df, "SoilCode", keys, "SaxtonAndRawlsParameters")
+  missing_cols <- setdiff(keys, names(df))
+  if (length(missing_cols) > 0L) {
+    stop("missing SaxtonAndRawlsParameters columns: ", paste(missing_cols, collapse = ", "))
+  }
+  df <- df[c("SoilCode", keys)]
+
+  dups <- unique(df$SoilCode[duplicated(df$SoilCode)])
+  if (length(dups) > 0L) {
+    stop("SaxtonAndRawlsParameters soil codes provided twice: ", paste(dups, collapse = ", "))
+  }
+  for (k in c("Sand", "Clay", "Gravel")) {
+    bad <- !is.na(df[[k]]) & (df[[k]] < 0 | df[[k]] > 1)
+    if (any(bad)) {
+      stop(k, " must lie from 0 to 1; not so for ", paste(df$SoilCode[bad], collapse = ", "))
+    }
+  }
+  bad <- !is.na(df$Sand + df$Clay) & df$Sand + df$Clay > 1
+  if (any(bad)) {
+    stop("Sand + Clay exceeds 1 for ", paste(df$SoilCode[bad], collapse = ", "))
+  }
+
+  .pnetWriteTable(df, "SaxtonAndRawlsParameters", file.path(path, filename))
 }

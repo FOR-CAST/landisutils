@@ -6,9 +6,11 @@
 \description{
 Companion output extension to \link{PnETSuccession}; both share the same user
 guide. §11 of the v6.0 guide documents the \verb{LandisData "Output-PnET"}
-input file format and the supported output keywords (e.g. \code{Biomass},
+input file format and the supported output keywords (e.g. \code{WoodBiomass},
 \code{LeafAreaIndex}, the \verb{Monthly*} keywords, etc.); §11.5 covers the
 output-file-name templates and the \code{{species}} / \code{{timestep}} placeholders.
+The keywords and template rules here follow the extension's parser
+(Output-PnET 6.1), which differs from the guide in places.
 }
 \references{
 LANDIS-II PnET-Succession v6.0 Extension User Guide (§11
@@ -20,7 +22,10 @@ covers the Output-PnET input file)
 fields here consume PnET-specific cohort state).
 
 Other PnET Output helpers:
-\code{\link[=defaultPnETOutputFiles]{defaultPnETOutputFiles()}}
+\code{\link[=defaultPnETOutputFiles]{defaultPnETOutputFiles()}},
+\code{\link[=list_pnet_output_maps]{list_pnet_output_maps()}},
+\code{\link[=pnet_output_units]{pnet_output_units()}},
+\code{\link[=read_pnet_output_tables]{read_pnet_output_tables()}}
 }
 \concept{PnET Output helpers}
 \section{Super class}{
@@ -65,9 +70,13 @@ patterns.}
       \item{\code{Timestep}}{Integer. Years between output snapshots.}
       \item{\code{Species}}{Character vector of species codes, or \code{"all"} / \code{"none"}.}
       \item{\code{Outputs}}{Named list mapping LANDIS-II output keywords (any of
-\code{Biomass}, \code{BelowgroundBiomass}, \code{WoodBiomass}, \code{FoliageBiomass}, \code{RootBiomass}, \code{WoodySenescence}, \code{FoliageSenescence}, \code{AgeDistribution}, \code{CohortsPerSpecies}, \code{CohortBalance}, \code{LeafAreaIndex}, \code{MonthlyAvgLAI}, \code{Water}, \code{MonthlyAvgWater}, \code{MonthlyEvap}, \code{MonthlyInterception}, \code{MonthlyActualTrans}, \code{MonthlyPotentialTrans}, \code{MonthlyPotentialEvap}, \code{MonthlyLeakage}, \code{MonthlyRunoff}, \code{MonthlyAET}, \code{AET}, \code{AETAvg}, \code{PET}, \code{AnnualPsn}, \code{MonthlyNetPsn}, \code{MonthlyGrossPsn}, \code{MonthlyFolResp}, \code{MonthlyMaintResp}, \code{NSC}, \code{WoodyDebris}, \code{Litter}, \code{SubCanopyPAR}, \code{Albedo}, \code{MonthlyActiveLayerDepth}, \code{MonthlyFrostDepth}, \code{MonthlyAvgSnowPack}, \code{EstablishmentTable}, \code{EstablishmentProbability}, \code{Establishment}, \code{MortalityTable}, \code{SiteMossDepth}) to character file
-patterns. Each pattern may contain \code{{timestep}}, \code{{species}},
-\code{{month}}, or \code{{year}} placeholders depending on the keyword.
+\code{Wood-RootBiomass}, \code{Wood-FoliageBiomass}, \code{WoodBiomass}, \code{WoodySenescence}, \code{FoliageSenescence}, \code{AET}, \code{AETAvg}, \code{LeafAreaIndex}, \code{Establishment}, \code{EstablishmentProbability}, \code{MonthlyNetPsn}, \code{MonthlyFolResp}, \code{MonthlyGrossPsn}, \code{MonthlyMaintResp}, \code{Albedo}, \code{MonthlyActiveLayerDepth}, \code{MonthlyFrostDepth}, \code{MonthlyAvgSnowPack}, \code{MonthlyAvgWater}, \code{MonthlyAvgLAI}, \code{MonthlyEvap}, \code{MonthlyInterception}, \code{MonthlyActualTrans}, \code{MonthlyLeakage}, \code{MonthlyRunoff}, \code{MonthlyAET}, \code{MonthlyPotentialEvap}, \code{MonthlyPotentialTrans}, \code{Water}, \code{SubCanopyPAR}, \code{RootBiomass}, \code{FoliageBiomass}, \code{CohortsPerSpecies}, \code{AnnualPsn}, \code{WoodyDebris}, \code{Litter}, \code{AgeDistribution}, \code{CohortBalance}, \code{EstablishmentTable}, \code{MortalityTable}, \code{NSC}, \code{PET}, \code{SiteMossDepth}) to character file
+templates. The only placeholders are \code{{species}} and \code{{timestep}}.
+Tables (\code{CohortBalance}, \code{EstablishmentTable}, \code{MortalityTable}) end in \code{.csv} or
+\code{.txt}; every other output is a map ending in \code{.img}, and
+\code{PET}, \code{AETAvg}, \code{AnnualPsn}, \code{MonthlyNetPsn}, \code{Albedo}, \code{MonthlyActiveLayerDepth}, \code{MonthlyFrostDepth} must end in
+\verb{-\{timestep\}.img} or \verb{_\{timestep\}.img}, from which the extension
+derives the name of its summary CSV. No whitespace.
 Use \code{defaultPnETOutputFiles()} for a sensible default set.}
     }
     \if{html}{\out{</div>}}

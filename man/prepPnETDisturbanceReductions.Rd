@@ -27,18 +27,27 @@ created as a side effect of the function.
 \description{
 Writes the disturbance reductions file (§10 of the user guide),
 which specifies how each disturbance partitions biomass into / out of the
-dead pools. Rows correspond to the five reductions in
-\link{.pnetDisturbancePools}; remaining columns are the disturbance types
-active in the scenario (e.g. \code{fire}, \code{wind}, \code{harvest}, \code{bda}).
+dead pools. Rows are any of the five reductions in
+\link{.pnetDisturbancePools}, written in that order; the other columns are any
+of the disturbance types the extension reads: \code{fire}, \code{wind}, \code{bda},
+\code{harvest} (matched ignoring case).
 }
 \seealso{
 Other PnET Succession helpers:
 \code{\link{PnETSuccession}},
+\code{\link[=check_pnet_parameters]{check_pnet_parameters()}},
 \code{\link[=defaultPnETDisturbanceReductions]{defaultPnETDisturbanceReductions()}},
+\code{\link[=defaultPnETSaxtonRawls]{defaultPnETSaxtonRawls()}},
+\code{\link[=pnet_output_units]{pnet_output_units()}},
 \code{\link[=prepPNEToutputsites]{prepPNEToutputsites()}},
 \code{\link[=prepPnETClimateFile]{prepPnETClimateFile()}},
 \code{\link[=prepPnETEcoregionParameters]{prepPnETEcoregionParameters()}},
 \code{\link[=prepPnETGenericParameters]{prepPnETGenericParameters()}},
-\code{\link[=prepPnETSpeciesParameters]{prepPnETSpeciesParameters()}}
+\code{\link[=prepPnETSaxtonRawlsParameters]{prepPnETSaxtonRawlsParameters()}},
+\code{\link[=prepPnETSpeciesParameters]{prepPnETSpeciesParameters()}},
+\code{\link[=read_pnet_cohort_output]{read_pnet_cohort_output()}},
+\code{\link[=read_pnet_establishment]{read_pnet_establishment()}},
+\code{\link[=read_pnet_parameters]{read_pnet_parameters()}},
+\code{\link[=read_pnet_site_output]{read_pnet_site_output()}}
 }
 \concept{PnET Succession helpers}
