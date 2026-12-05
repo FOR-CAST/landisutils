@@ -165,6 +165,10 @@ landis_directive <- function(file, directive, default = NA_character_) {
 #'     deliberately row-less empty-community code that
 #'     [dedup_community_snapshot()] creates; and the CSV is small enough that the
 #'     LANDIS-II parser will not exhaust the container's memory reading it.
+#'   \item **Output map names**: LANDIS-II creates output maps only with the
+#'     file extensions `.bin`, `.bmp`, `.gis`, `.img`, `.ingr`, `.tif` and
+#'     `.vrt`, in lower case, so a map template ending in `.tiff` or `.TIF`
+#'     would stop the run at its first output step.
 #' }
 #'
 #' @section Detecting a mirrored map:
@@ -333,6 +337,9 @@ validate_landis_scenario <- function(
 
   ## --- climate files -----------------------------------------------------------------------------
   problems <- c(problems, .landis_check_climate(path, refs, scenario_file))
+
+  ## --- output map names --------------------------------------------------------------------------
+  problems <- c(problems, .landis_check_output_maps(path, configs))
 
   ## --- per-extension contracts -------------------------------------------------------------------
   problems <- c(problems, .landis_check_extensions(path, configs, refs, masks))
@@ -621,7 +628,8 @@ validate_landis_scenario <- function(
   }
 
   ## Map codes are packed into 16 bits by ForC (InitialBiomass.cs:89-92), PnET (PlugIn.cs:773) and
-  ## Biomass Succession with spin-up (InitialBiomass.cs:168-171), so codes 65536 apart share cohorts.
+  ## Biomass Succession with spin-up (InitialBiomass.cs:168-171), so codes 65536 apart share
+  ## cohorts.
   packs16 <- succ %in%
     c("ForC Succession", "PnET-Succession") ||
     (identical(succ, "Biomass Succession") &&
@@ -791,8 +799,8 @@ validate_landis_scenario <- function(
   unique(problems)
 }
 
-## Names of the active ecoregions in a core `LandisData "Ecoregions"` file: rows are Active, MapCode,
-## Name, Description, with names possibly quoted.
+## Names of the active ecoregions in a core `LandisData "Ecoregions"` file: rows are Active,
+## MapCode, Name, Description, with names possibly quoted.
 #' @keywords internal
 .landis_active_ecoregions <- function(file) {
   lines <- .landis_config_lines(file)
@@ -978,4 +986,54 @@ validate_landis_scenario <- function(
     rows[[length(rows) + 1L]] <- tok[nzchar(tok)]
   }
   rows
+}
+
+## File extensions the core can create output maps with. Model.CreateRaster looks the extension up,
+## case-sensitively, among the ones bound to a GDAL driver and otherwise throws "Unknown file
+## extension" at the first output step (Library-Core v8 6da4194,
+## src/Implementation/main/Model.cs:97-103; Library-Spatial 5f0a7ee,
+## src/RasterIO.Gdal/RasterFactory.cs:76-92). Input maps open by content (GdalInputRaster.cs:38),
+## so only names LANDIS-II writes are checked.
+.LANDIS_OUTPUT_MAP_EXTENSIONS <- c(".bin", ".bmp", ".gis", ".img", ".ingr", ".tif", ".vrt")
+
+## Output map names (an output directive's value, or a `{...}` template) that end in a raster
+## extension LANDIS-II cannot create.
+.landis_check_output_maps <- function(path, configs) {
+  rasterish <- unique(c(paste0(".", .LANDIS_RASTER_EXTENSIONS), .LANDIS_OUTPUT_MAP_EXTENSIONS))
+  problems <- character(0)
+  for (cfg in unique(configs)) {
+    for (line in .landis_config_lines(fs::path(path, cfg))) {
+      tokens <- .unquote(strsplit(trimws(line), "[[:space:]]+")[[1L]])
+      if (length(tokens) < 2L) {
+        next
+      }
+      directive <- tokens[[1L]]
+      for (tok in tokens[-1L]) {
+        ext <- regmatches(tok, regexpr("\\.[^./\\\\]*$", tok))
+        if (
+          length(ext) == 0L ||
+            !(tolower(ext) %in% rasterish) ||
+            ext %in% .LANDIS_OUTPUT_MAP_EXTENSIONS ||
+            !(directive %in% .LANDIS_OUTPUT_DIRECTIVES || grepl("[{}]", tok))
+        ) {
+          next
+        }
+        problems <- c(
+          problems,
+          paste0(
+            cfg,
+            " [",
+            directive,
+            "]: output map ",
+            tok,
+            " ends in ",
+            ext,
+            "; LANDIS-II creates maps only as ",
+            ".bin, .bmp, .gis, .img, .ingr, .tif or .vrt (lower case)"
+          )
+        )
+      }
+    }
+  }
+  problems
 }

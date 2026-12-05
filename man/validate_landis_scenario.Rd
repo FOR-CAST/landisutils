@@ -57,6 +57,10 @@ raster resolves to rows in the initial-communities CSV, allowing the one
 deliberately row-less empty-community code that
 \code{\link[=dedup_community_snapshot]{dedup_community_snapshot()}} creates; and the CSV is small enough that the
 LANDIS-II parser will not exhaust the container's memory reading it.
+\item \strong{Output map names}: LANDIS-II creates output maps only with the
+file extensions \code{.bin}, \code{.bmp}, \code{.gis}, \code{.img}, \code{.ingr}, \code{.tif} and
+\code{.vrt}, in lower case, so a map template ending in \code{.tiff} or \code{.TIF}
+would stop the run at its first output step.
 }
 }
 \section{Detecting a mirrored map}{

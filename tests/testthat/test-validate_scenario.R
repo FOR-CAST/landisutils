@@ -138,6 +138,34 @@ test_that("files LANDIS-II writes are not reported as missing inputs", {
   expect_equal(validate_landis_scenario(dir, error = FALSE), character(0))
 })
 
+test_that("output maps LANDIS-II cannot create are caught", {
+  skip_if_not_installed("terra")
+  dir <- local_landis_scenario()
+
+  ## The core creates output maps only for seven extensions, matched case-sensitively; input maps
+  ## open by content, so `.tiff` is fine for an input.
+  writeLines(
+    c(
+      readLines(fs::path(dir, "biomass-succession.txt")),
+      "MapNames    biomass/{species}-{timestep}.tiff",
+      "BiomassMaps biomass/total-{timestep}.TIF",
+      "MapFileNames biomass/age-{timestep}.img",
+      "LogFile     biomass-succession-log.csv"
+    ),
+    fs::path(dir, "biomass-succession.txt")
+  )
+
+  problems <- validate_landis_scenario(dir, error = FALSE)
+  expect_length(problems, 2L)
+  expect_match(
+    problems[1],
+    "[MapNames]: output map biomass/{species}-{timestep}.tiff",
+    fixed = TRUE
+  )
+  expect_match(problems[2], "[BiomassMaps]: output map biomass/total-{timestep}.TIF", fixed = TRUE)
+  expect_match(problems, ".bin, .bmp, .gis, .img, .ingr, .tif or .vrt", fixed = TRUE)
+})
+
 ## --- initial communities ----------------------------------------------------
 
 test_that("unresolved initial-communities map codes are caught, but one empty community is not", {
