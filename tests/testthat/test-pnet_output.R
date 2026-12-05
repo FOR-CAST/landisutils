@@ -348,3 +348,20 @@ testthat::test_that("read_pnet_output_tables gives NA units where the file has n
   testthat::expect_identical(a$units, rep(NA_character_, 3))
   testthat::expect_equal(a$value, c(10, 20, 30))
 })
+
+testthat::test_that("list_pnet_output_maps finds maps written to the run directory itself", {
+  run <- withr::local_tempdir()
+  file.copy(
+    file.path(pnet_output_run(), "output", "WoodBiomass", "WoodBiomass-AllSpecies-5.img"),
+    file.path(run, "lai-3.img")
+  )
+  cfg <- OutputBiomassPnET$new(
+    path = run,
+    Timestep = 1L,
+    Outputs = list(LeafAreaIndex = "lai-{timestep}.img")
+  )
+
+  m <- list_pnet_output_maps(run, config = cfg)
+  testthat::expect_identical(m$path, file.path(run, "lai-3.img"))
+  testthat::expect_identical(m$timestep, 3L)
+})
