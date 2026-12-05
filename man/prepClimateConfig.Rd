@@ -17,12 +17,17 @@ prepClimateConfig(path, ...)
 \item \code{SpinUpClimateFile} (required);
 \item \code{GenerateClimateOutputFiles};
 \item \code{UsingFireClimate}; when yes, the next five are written as settings,
-otherwise as comments;
-\item \code{FineFuelMoistureCode};
-\item \code{DuffMoistureCode};
-\item \code{DroughtCode};
-\item \code{FirstDayFire};
-\item \code{LastDayFire};
+otherwise as comments, and \code{ClimateTimeSeries} must be a \code{Daily_} series
+(the Climate Library computes fire weather only from daily data);
+\item \code{FineFuelMoistureCode} (a whole number from 0 to 102);
+\item \code{DuffMoistureCode} (0 to 500);
+\item \code{DroughtCode} (0 to 365);
+\item \code{FirstDayFire} (day of year, 1 to 365);
+\item \code{LastDayFire} (day of year, from \code{FirstDayFire} to 365);
+\item \code{AtmosphericPressure} (kPa, a whole number from 30 to 120); written as a
+setting only when given. Give it when the climate file has specific
+humidity but no relative humidity: the library computes relative humidity
+from it.
 }}
 }
 \value{

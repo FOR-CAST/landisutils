@@ -16,5 +16,10 @@ Character string(s) specifying suitable LANDIS-II input file(s),
 created as a side effect of the function.
 }
 \description{
-Simple wrapper around \code{\link[utils:write.csv]{utils::write.csv()}}.
+Checks the table as the LANDIS-II Climate Library reads it, then writes it
+with \code{\link[utils:write.csv]{utils::write.csv()}}. The columns must start \code{Year}, \code{Month}, \code{Variable}
+(monthly data) or \code{Year}, \code{Month}, \code{Day}, \code{Variable} (daily data), followed
+by one column per ecoregion. Each year needs 12 months (or 365 or 366 days);
+minimum and maximum temperature and precipitation are needed at every time
+step, and any other variable at every time step or none.
 }

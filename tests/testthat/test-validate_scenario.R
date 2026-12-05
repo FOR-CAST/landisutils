@@ -601,3 +601,78 @@ test_that("map codes above 65535 are caught for succession extensions that pack 
   problems <- validate_landis_scenario(dir, error = FALSE)
   expect_match(problems, "map codes above 65535", all = FALSE, fixed = TRUE)
 })
+
+## Climate files against the Climate Library (Library-Climate 39a520c, src/ClimateDataParser.cs:
+## 47-67 header and ecoregion names, :113-118 and AnnualClimate.cs active ecoregions with no column)
+.add_climate <- function(
+  dir,
+  header = "Year,Month,Variable,eco1,eco2",
+  vars = c("Tmin", "Tmax", "precip"),
+  series = "Monthly_RandomYears"
+) {
+  n_eco <- length(strsplit(header, ",")[[1]]) - 3L
+  rows <- unlist(lapply(1:12, function(m) {
+    paste0("2000,", m, ",", vars, ",", paste(rep("1", n_eco), collapse = ","))
+  }))
+  writeLines(c(header, rows), fs::path(dir, "climate.csv"))
+  writeLines(
+    c(
+      'LandisData  "Climate Config"',
+      paste("ClimateTimeSeries", series),
+      "ClimateFile  climate.csv",
+      paste("SpinUpClimateTimeSeries", series),
+      "SpinUpClimateFile  climate.csv"
+    ),
+    fs::path(dir, "climate-config.txt")
+  )
+  bs <- fs::path(dir, "biomass-succession.txt")
+  writeLines(c(readLines(bs), "ClimateConfigFile  climate-config.txt"), bs)
+  invisible(dir)
+}
+
+test_that("climate files whose columns match the active ecoregions validate", {
+  skip_if_not_installed("terra")
+  dir <- .add_climate(local_landis_scenario())
+  expect_equal(validate_landis_scenario(dir, error = FALSE), character(0))
+})
+
+test_that("climate files missing an active ecoregion or naming an unknown one are caught", {
+  skip_if_not_installed("terra")
+  dir <- .add_climate(local_landis_scenario(), header = "Year,Month,Variable,eco1,eco3")
+  problems <- validate_landis_scenario(dir, error = FALSE)
+  expect_match(
+    problems,
+    "climate.csv has no column for active ecoregion(s): eco2",
+    all = FALSE,
+    fixed = TRUE
+  )
+  expect_match(
+    problems,
+    "climate.csv columns that are not active ecoregions: eco3",
+    all = FALSE,
+    fixed = TRUE
+  )
+})
+
+test_that("a climate file whose columns do not fit its time series is caught", {
+  skip_if_not_installed("terra")
+  dir <- .add_climate(local_landis_scenario(), series = "Daily_RandomYears")
+  problems <- validate_landis_scenario(dir, error = FALSE)
+  expect_match(
+    problems,
+    "Daily_RandomYears needs columns Year,Month,Day,Variable",
+    all = FALSE,
+    fixed = TRUE
+  )
+})
+
+test_that("specific humidity without relative humidity needs AtmosphericPressure", {
+  skip_if_not_installed("terra")
+  dir <- .add_climate(local_landis_scenario(), vars = c("Tmin", "Tmax", "precip", "SH"))
+  problems <- validate_landis_scenario(dir, error = FALSE)
+  expect_match(problems, "AtmosphericPressure", all = FALSE, fixed = TRUE)
+
+  cfg <- fs::path(dir, "climate-config.txt")
+  writeLines(c(readLines(cfg), "AtmosphericPressure  95"), cfg)
+  expect_equal(validate_landis_scenario(dir, error = FALSE), character(0))
+})

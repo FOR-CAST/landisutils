@@ -331,6 +331,9 @@ validate_landis_scenario <- function(
     )
   )
 
+  ## --- climate files -----------------------------------------------------------------------------
+  problems <- c(problems, .landis_check_climate(path, refs, scenario_file))
+
   ## --- per-extension contracts -------------------------------------------------------------------
   problems <- c(problems, .landis_check_extensions(path, configs, refs, masks))
 
@@ -691,6 +694,113 @@ validate_landis_scenario <- function(
     return(NULL)
   }
   list(name = hit[[1L]][[2L]], config = fs::path(path, hit[[1L]][[3L]]))
+}
+
+## Climate files against the ecoregions and the climate config (Library-Climate 39a520c,
+## src/ClimateDataParser.cs): the header fits the time series (:54-59); every column after the keys
+## names an active ecoregion (:61-67; the v5 build also fails on an inactive one), and every active
+## ecoregion has a column, or the run fails with an index error naming none (:113-118,
+## AnnualClimate.cs:95); specific humidity without relative humidity needs AtmosphericPressure, or
+## relative humidity is computed from a pressure of 0 (:326-340, InputParameters.cs:29).
+#' @keywords internal
+.landis_check_climate <- function(path, refs, scenario_file) {
+  problems <- character(0)
+  cfg <- refs$abs[refs$directive == "ClimateConfigFile"]
+  eco_file <- refs$abs[refs$config == scenario_file & refs$directive == "Ecoregions"]
+  if (length(cfg) == 0L || length(eco_file) == 0L) {
+    return(problems)
+  }
+  cfg <- cfg[[1L]]
+  eco_file <- eco_file[[1L]]
+  if (!fs::file_exists(cfg) || !fs::file_exists(eco_file)) {
+    return(problems) ## already reported as missing
+  }
+  eco <- .landis_active_ecoregions(eco_file)
+  atm <- landis_directive(cfg, "AtmosphericPressure")
+
+  for (pair in list(
+    c("ClimateTimeSeries", "ClimateFile"),
+    c("SpinUpClimateTimeSeries", "SpinUpClimateFile")
+  )) {
+    series <- landis_directive(cfg, pair[[1L]])
+    file <- landis_directive(cfg, pair[[2L]])
+    f <- fs::path(path, file)
+    if (is.na(series) || is.na(file) || !fs::file_exists(f) || fs::file_size(f) == 0) {
+      next
+    }
+    header <- gsub("[[:space:]]", "", strsplit(readLines(f, n = 1L, warn = FALSE), ",")[[1L]])
+    keys <- if (startsWith(tolower(series), "daily")) {
+      c("Year", "Month", "Day", "Variable")
+    } else {
+      c("Year", "Month", "Variable")
+    }
+    if (!identical(tolower(header[seq_along(keys)]), tolower(keys))) {
+      problems <- c(
+        problems,
+        sprintf(
+          "%s: %s needs columns %s first, not %s",
+          basename(f),
+          series,
+          paste(keys, collapse = ","),
+          paste(utils::head(header, length(keys)), collapse = ",")
+        )
+      )
+      next
+    }
+    cols <- header[-seq_along(keys)]
+    miss <- setdiff(eco, cols)
+    if (length(miss) > 0L) {
+      problems <- c(
+        problems,
+        sprintf(
+          "%s has no column for active ecoregion(s): %s",
+          basename(f),
+          paste(miss, collapse = ", ")
+        )
+      )
+    }
+    extra <- setdiff(cols, eco)
+    if (length(extra) > 0L) {
+      problems <- c(
+        problems,
+        sprintf(
+          "%s columns that are not active ecoregions: %s",
+          basename(f),
+          paste(extra, collapse = ", ")
+        )
+      )
+    }
+    vars <- data.table::fread(f, select = length(keys), showProgress = FALSE)[[1L]]
+    vars <- tolower(gsub("_", "", unique(vars)))
+    has_rh <- "rh" %in% vars || all(c("minrh", "maxrh") %in% vars)
+    if (any(vars %in% c("sh", "specifichumidity")) && !has_rh && is.na(atm)) {
+      problems <- c(
+        problems,
+        sprintf(
+          paste0(
+            "%s gives specific humidity but no relative humidity, and %s sets no ",
+            "AtmosphericPressure: the Climate Library then computes relative humidity from a ",
+            "pressure of 0. Set AtmosphericPressure in prepClimateConfig()."
+          ),
+          basename(f),
+          basename(cfg)
+        )
+      )
+    }
+  }
+  unique(problems)
+}
+
+## Names of the active ecoregions in a core `LandisData "Ecoregions"` file: rows are Active, MapCode,
+## Name, Description, with names possibly quoted.
+#' @keywords internal
+.landis_active_ecoregions <- function(file) {
+  lines <- .landis_config_lines(file)
+  lines <- lines[!grepl("^[[:space:]]*LandisData", lines)]
+  tok <- lapply(lines, function(l) scan(text = l, what = "", quiet = TRUE))
+  tok <- Filter(function(x) length(x) >= 3L, tok)
+  active <- vapply(tok, function(x) tolower(x[[1L]]) %in% c("yes", "true"), logical(1))
+  vapply(tok[active], `[[`, "", 3L)
 }
 
 ## Longevity by species from a core `LandisData "Species"` file: the first two tokens of each row.
