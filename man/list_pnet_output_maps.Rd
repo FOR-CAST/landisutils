@@ -15,7 +15,10 @@ in \code{run_dir}.}
 }
 \value{
 A tibble with one row per map: \code{keyword} (the output it belongs
-to), \code{species} (\code{NA} where the template has no \code{{species}}), \code{timestep}
+to), \code{species} (\code{NA} where the map is not by species: the template has no
+\code{{species}}, or the extension fills it with nothing, as it does for the
+monthly maps and for outputs such as \code{Water} and \code{AgeDistribution}),
+\code{timestep}
 (integer), \code{month} (integer, 1 to 12; \code{NA} for an annual map) and \code{path}.
 }
 \description{
@@ -24,7 +27,7 @@ template in its input file against the files in \code{run_dir}. A template's
 \code{{species}} is the species name, or \code{AllSpecies} for the total over
 species; its \code{{timestep}} is the output time. The \verb{Monthly*} outputs and
 \code{Albedo} write one map per month, with the month's abbreviation (\code{jan} to
-\code{dec}) added before \code{.img}. Open a listed map with \code{\link[=read_landis_raster]{read_landis_raster()}},
+\code{dec}) added before the file extension. Open a listed map with \code{\link[=read_landis_raster]{read_landis_raster()}},
 not \code{\link[terra:rast]{terra::rast()}}, which mirrors it vertically.
 }
 \seealso{

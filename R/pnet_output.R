@@ -127,7 +127,17 @@ read_pnet_establishment <- function(run_dir, sites = NULL) {
     x <- .pnetReadCsv(f)
     cbind(data.table::data.table(site = rep(s, nrow(x))), x)
   })
-  tibble::as_tibble(data.table::rbindlist(out, fill = TRUE))
+  empty <- data.table::data.table(
+    site = character(),
+    year = integer(),
+    species = character(),
+    pest = numeric(),
+    fwater_avg = numeric(),
+    frad_avg = numeric(),
+    active_months = integer(),
+    est = logical()
+  )
+  tibble::as_tibble(data.table::rbindlist(c(list(empty), out), fill = TRUE))
 }
 
 #' Units of PnET-Succession and Output-PnET table columns
@@ -206,7 +216,8 @@ pnet_output_units <- function() {
 #'   - `mortality`: `time`, `cause` (`Succession`, `Cold`, `Harvest`, `Fire`,
 #'     `Wind` or `Other`), `species` and `n`, the number of cohorts that died
 #'     of that cause since the previous output time;
-#'   - `all_years`: `keyword`, `time`, `species`, `value` and `units`: a
+#'   - `all_years`: `keyword`, `time`, `species`, `value` and `units` (`NA`
+#'     where the file gives none): a
 #'     landscape summary for each species, and in `"AllSpp"` the sum over
 #'     species. Most are means over the active sites, but `CohortsPerSpecies`
 #'     is a sum, `LeafAreaIndex` is a mean over the sites where the species
@@ -284,13 +295,16 @@ read_pnet_output_tables <- function(run_dir, config = NULL) {
 #' `{species}` is the species name, or `AllSpecies` for the total over
 #' species; its `{timestep}` is the output time. The `Monthly*` outputs and
 #' `Albedo` write one map per month, with the month's abbreviation (`jan` to
-#' `dec`) added before `.img`. Open a listed map with [read_landis_raster()],
+#' `dec`) added before the file extension. Open a listed map with [read_landis_raster()],
 #' not [terra::rast()], which mirrors it vertically.
 #'
 #' @inheritParams read_pnet_output_tables
 #'
 #' @returns A tibble with one row per map: `keyword` (the output it belongs
-#'   to), `species` (`NA` where the template has no `{species}`), `timestep`
+#'   to), `species` (`NA` where the map is not by species: the template has no
+#'   `{species}`, or the extension fills it with nothing, as it does for the
+#'   monthly maps and for outputs such as `Water` and `AgeDistribution`),
+#'   `timestep`
 #'   (integer), `month` (integer, 1 to 12; `NA` for an annual map) and `path`.
 #'
 #' @family PnET Output helpers
@@ -320,7 +334,7 @@ list_pnet_output_maps <- function(run_dir, config = NULL) {
 ## source builds it, else Output/<site>/ as the released v8 images write it. A site directory is
 ## one that holds Site.csv.
 .pnetSiteDirs <- function(run_dir, sites = NULL) {
-  stopifnot(is.character(run_dir), length(run_dir) == 1L)
+  .pnetCheckRunDir(run_dir)
   dirs <- character(0)
   for (root in file.path(run_dir, "Output", c("PNEToutputsites", ""))) {
     d <- list.dirs(root, recursive = FALSE)
@@ -355,20 +369,30 @@ list_pnet_output_maps <- function(run_dir, config = NULL) {
 }
 
 ## Read one PnET output table. Cohort tables end every line with a comma, which a csv reader
-## takes for an extra, empty column: keep only the columns the header names.
+## takes for an extra, empty column: keep only the columns the header names. Ecoregion and soil
+## type are names, read as text even when they look like numbers.
 .pnetReadCsv <- function(file) {
   header <- .pnetHeader(file)
-  x <- data.table::fread(file, header = TRUE, fill = TRUE, sep = ",", showProgress = FALSE)
+  x <- data.table::fread(
+    file,
+    header = TRUE,
+    fill = TRUE,
+    sep = ",",
+    colClasses = list(character = intersect(header, c("Ecoregion", "SoilType"))),
+    showProgress = FALSE
+  )
   x <- x[, seq_along(header), with = FALSE]
   data.table::setnames(x, .pnetCleanNames(header))
   x
 }
 
-## Clean PnET column names: drop the units in parentheses, read a leading # as n_, then snake_case
-## at each lower-case letter or digit followed by a capital (Tday(C) -> tday, FWater_Avg ->
-## fwater_avg, #Cohorts -> n_cohorts).
+## Clean PnET column names: drop the units in parentheses, read a leading # as n_, keep a leading
+## f (a PnET growth factor) joined to the next word, then snake_case at each lower-case letter or
+## digit followed by a capital (Tday(C) -> tday, FWater_Avg -> fwater_avg, fTemp_psn ->
+## ftemp_psn, #Cohorts -> n_cohorts).
 .pnetCleanNames <- function(x) {
   x <- sub("^#", "n_", trimws(gsub("\\([^)]*\\)", "", x)))
+  x <- sub("^f([A-Z])", "F\\1", x)
   tolower(gsub("([a-z0-9])([A-Z])", "\\1_\\2", x))
 }
 
@@ -495,6 +519,7 @@ list_pnet_output_maps <- function(run_dir, config = NULL) {
 ## The Output-PnET output keywords and their file templates: from an OutputBiomassPnET object, or
 ## read from its input file (`keyword  template` lines; `>>` starts a comment).
 .pnetOutputTemplates <- function(run_dir, config = NULL) {
+  .pnetCheckRunDir(run_dir)
   if (is.null(config)) {
     config <- file.path(run_dir, "output-biomass-pnet.txt")
   }
@@ -580,18 +605,18 @@ list_pnet_output_maps <- function(run_dir, config = NULL) {
   } else {
     units <- sub("^AllSpp_", "", h[length(h)])
     x <- .pnetMelt(f, "time", substr(h, 1L, nchar(h) - nchar(units) - 1L), "species", "value")
-    x$units <- rep(units, nrow(x))
+    x$units <- rep(if (nzchar(units)) units else NA_character_, nrow(x))
   }
   cbind(data.table::data.table(keyword = rep(keyword, nrow(x))), x)
 }
 
 ## Maps written for one output keyword, found by matching its template against the files under
-## the template's fixed leading directory. Monthly outputs insert the month before `.img`
+## the template's fixed leading directory. Monthly outputs insert the month before the extension
 ## (WriteMonthlyOutput in PlugIn.cs). An empty `{species}` (as monthly maps write it) is NA.
 .pnetMatchMaps <- function(run_dir, keyword, template) {
   months <- c("jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec")
   if (keyword == "Albedo" || startsWith(keyword, "Monthly")) {
-    template <- sub("\\.img$", "{month}.img", template)
+    template <- sub("(\\.[^./]*)$", "{month}\\1", template)
   }
   ph <- regmatches(template, gregexpr("\\{(species|timestep|month)\\}", template))[[1L]]
   rx <- gsub("([.\\\\+*?^$()|{}\\[\\]])", "\\\\\\1", template, perl = TRUE)
@@ -639,3 +664,11 @@ list_pnet_output_maps <- function(run_dir, config = NULL) {
   "AverageNSC(gC/m2)",
   "AverageAET(mm)"
 )
+
+## Stop unless `run_dir` is one existing directory.
+.pnetCheckRunDir <- function(run_dir) {
+  stopifnot(is.character(run_dir), length(run_dir) == 1L)
+  if (!dir.exists(run_dir)) {
+    stop("run directory not found: ", run_dir)
+  }
+}
