@@ -903,8 +903,8 @@ testthat::test_that("writeClimateData() writes an unquoted CSV without row names
   )
 })
 
-## NOTE: the rules below are those of the LANDIS-II Climate Library: Library-Climate 39a520c, with the
-## stricter limit of its v5 and v6 builds where they differ (src/Utility/InputParameters.cs,
+## NOTE: the rules below are those of the LANDIS-II Climate Library: Library-Climate 39a520c, with
+## the stricter limit of its v5 and v6 builds where they differ (src/Utility/InputParameters.cs,
 ## src/ClimateDataParser.cs).
 .climate_table <- function(
   years = 2000:2001,

@@ -129,10 +129,11 @@ dedup_community_snapshot <- function(csv, tif, out_csv = csv, out_tif = tif, qui
   ## anything still unmapped was inactive to begin with: restore the 0 / NA it originally carried
   r2 <- terra::cover(r2, r)
 
-  ## The shared code gets one NA row, which the parser reads as an empty community (Library-Initial-
-  ## Community 5dc6dd2 DatasetParser.cs:109-114). With no row at all, Biomass and NECN leave the site
-  ## empty, but DGS stops initialising sites at that code (PlugIn.cs:608-613, no error) and ForC and
-  ## PnET abort with "Unknown map code". Only MapCode and SpeciesName of an NA row are read.
+  ## The shared code gets one NA row, which the parser reads as an empty community
+  ## (Library-Initial-Community 5dc6dd2 DatasetParser.cs:109-114). With no row at all, Biomass and
+  ## NECN leave the site empty, but DGS stops initialising sites at that code (PlugIn.cs:608-613, no
+  ## error) and ForC and PnET abort with "Unknown map code". Only MapCode and SpeciesName of an NA
+  ## row are read.
   if (!is.na(empty_code) && "SpeciesName" %in% cohort_cols) {
     na_row <- lapply(stats::setNames(nm = cohort_cols), function(col) {
       if (col == "SpeciesName") {

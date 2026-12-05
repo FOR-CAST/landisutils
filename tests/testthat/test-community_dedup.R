@@ -280,8 +280,9 @@ test_that("quiet = FALSE reports the reduction, and the empty-community code whe
   expect_match(msg, "2 -> 1 map codes \\(2\\.0x\\), 2 -> 1 rows; CSV 0 MB -> 0\\.0 MB\n$")
 })
 
-## LANDIS-II v8 initial-communities parser, Library-Initial-Community 5dc6dd2 DatasetParser.cs:109-114:
-## a row whose SpeciesName is NA makes an empty community for its map code.
+## LANDIS-II v8 initial-communities parser, Library-Initial-Community 5dc6dd2
+## DatasetParser.cs:109-114: a row whose SpeciesName is NA makes an empty community for its map
+## code.
 test_that("the shared empty-community code gets an NA row, and NA rows stay NA", {
   dir <- withr::local_tempdir()
   comms <- list("1" = .coh("Pinu_con", 50L, 1), "4" = .coh("NA", 0L, 0))

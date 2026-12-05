@@ -140,8 +140,8 @@ test_that("prepInitialCommunities() rejects bad inputs before writing anything",
 
 ## NOTE: the rules below are those of the LANDIS-II v8 initial-communities parser,
 ## Library-Initial-Community 5dc6dd2 (DatasetParser.cs), and of the succession extensions that read
-## the map: DGS stops initialising sites at the first map code with no community (PlugIn.cs:608-613),
-## ForC and PnET abort with "Unknown map code".
+## the map: DGS stops initialising sites at the first map code with no community
+## (PlugIn.cs:608-613), ForC and PnET abort with "Unknown map code".
 test_that("prepInitialCommunities() writes an empty community for map codes with no cohorts", {
   tmp_pth <- withr::local_tempdir("test_prepIC_empty_")
 

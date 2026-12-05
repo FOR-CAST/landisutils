@@ -56,8 +56,9 @@
 
 ## Collect problems with a LANDIS-II input and stop once, listing all of them (internal).
 ## `add(bad, what, ids, detail)` records "what: id (detail), ..." for the elements where `bad` is
-## TRUE (NA counts as FALSE); `ids` and `detail` are the same length as `bad`. `stop_if_any(subject)`
-## stops with every problem recorded so far. Long lists are cut to the first 10 items.
+## TRUE (NA counts as FALSE); `ids` and `detail` are the same length as `bad`.
+## `stop_if_any(subject)` stops with every problem recorded so far. Long lists are cut to the first
+## 10 items.
 .landisProblems <- function() {
   msgs <- character(0)
   list(

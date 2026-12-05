@@ -88,7 +88,12 @@ test_that("get_clim_monthly_terraclim reuses its cached partition", {
 ## January and February 2001 (or the given months) for ecoregions "A" and "B", written the way
 ## get_clim_monthly_terraclim() writes them.
 write_terraclim_dataset <- function(dir, vars = c("ppt", "tmax", "aet"), months = 1:2) {
-  rows <- expand.grid(EcoID = c("A", "B"), Month = months, Variable = vars, stringsAsFactors = FALSE)
+  rows <- expand.grid(
+    EcoID = c("A", "B"),
+    Month = months,
+    Variable = vars,
+    stringsAsFactors = FALSE
+  )
   rows$Year <- 2001L
   rows$Value <- 10 * match(rows$EcoID, c("A", "B")) + rows$Month
   arrow::write_dataset(dplyr::group_by(rows, Variable, Year), dir, format = "csv")
