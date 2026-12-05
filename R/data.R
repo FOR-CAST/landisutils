@@ -43,14 +43,14 @@
 #' }
 #'
 #' The other rows of Table 1 are left out. `MaxFracFol` reads "Start by setting
-#' this equal to `FracFol`, raise as needed", which [pnet_starting_params()] does.
+#' this equal to `FracFol` raise as needed", which [pnet_starting_params()] does.
 #' `CFracBiomass` has no firm values ("0.5??", "more study needed", "0.45",
 #' "0.4??").
 #'
 #' @source LANDIS-II PnET-Succession v6.0 User Guide (January 21, 2026),
 #'   section 18, "Appendix. Calibration tips." (dated August 8, 2023; contacts
 #'   Eric Gustafson and Brian Sturtevant), Table 1, pp. 74--75,
-#'   <https://github.com/LANDIS-II-Foundation/Extension-PnET-Succession/blob/master/deploy/docs/LANDIS-II%20PnET-Succession%20v6.0%20User%20Guide%20Jan21%202026.pdf>.
+#'   <https://github.com/LANDIS-II-Foundation/Extension-PnET-Succession/blob/a1b02ac/deploy/docs/LANDIS-II%20PnET-Succession%20v6.0%20User%20Guide%20Jan21%202026.pdf>.
 #'   Two `FracFol` cells are misprinted: "0.014/0.055-" (somewhat tolerant) is
 #'   read as 0.014/0.055 and "0.017-0.065" (somewhat intolerant) as 0.017/0.065
 #'   (deciduous/conifer), so that the conifer values run from 0.05 to 0.07 in

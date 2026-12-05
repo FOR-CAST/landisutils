@@ -2,7 +2,7 @@
 
 ## Calibration
 
-* `pnet_senescence_start()` gives starting values for `PsnAgeRed` and `Longevity` from each species' typical and maximum age, so that photosynthesis starts to decline at the typical age and the cohort dies at the maximum age, following the analytical start of Clement Hardy's PnET-Succession calibration tool. A single `PsnAgeRed` for all species can be given instead.
+* `pnet_senescence_start()` gives starting values for `PsnAgeRed` and `Longevity` from each species' typical and maximum age, following the analytical start of Clement Hardy's PnET-Succession calibration tool: photosynthesis starts to decline at the typical age and has fallen by 40% at the maximum age, which Hardy's tool treats as the age of death. A single `PsnAgeRed` for all species can be given instead.
 * `pnet_starting_params()` looks up starting values for `HalfSat`, `FolN`, `SLWmax`, `FracFol`, `MaxFracFol`, `FracBelowG`, `EstRad` and `BFolResp` in Table 1 of the PnET-Succession user guide, by each species' LANDIS-II shade tolerance code and leaf type, and sets `H1` to `H4` from a table of water stress classes. These are a starting point for calibration when there are no measured values or other priors; any column can be replaced before the table goes to `prepPnETSpeciesParameters()`.
 * `pnet_starting_targets()` gives the calibration targets in Table 1 for each species: the upper limit for leaf area index and the wood biomass at age 14.
 * `pnet_table1` holds Table 1 of the PnET-Succession user guide, the guide's general starting values for calibration by shade tolerance class and leaf type.

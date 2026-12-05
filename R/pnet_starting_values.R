@@ -8,7 +8,7 @@
 #' [prepPnETSpeciesParameters()].
 #'
 #' `MaxFracFol` is set equal to `FracFol`, as Table 1 advises ("Start by setting
-#' this equal to `FracFol`, raise as needed").
+#' this equal to `FracFol` raise as needed").
 #'
 #' Water stress parameters `H1` to `H4` are not in Table 1. Give each species a
 #' class in `water_class` and the classes' values in `water_table` to set them;
@@ -167,8 +167,8 @@ pnet_starting_targets <- function(species, shade) {
 #'   `PsnTOpt` (sections 8.17 and 8.18).
 #'
 #' @source LANDIS-II PnET-Succession v6.0 User Guide (January 21, 2026),
-#'   appendix steps 5 to 7, p. 72, and sections 8.16 to 8.18, p. 44,
-#'   <https://github.com/LANDIS-II-Foundation/Extension-PnET-Succession/blob/master/deploy/docs/LANDIS-II%20PnET-Succession%20v6.0%20User%20Guide%20Jan21%202026.pdf>.
+#'   appendix steps 5 to 7, p. 72, and sections 8.16 to 8.18, p. 45,
+#'   <https://github.com/LANDIS-II-Foundation/Extension-PnET-Succession/blob/a1b02ac/deploy/docs/LANDIS-II%20PnET-Succession%20v6.0%20User%20Guide%20Jan21%202026.pdf>.
 #'
 #' @seealso [prepPnETSpeciesParameters()] to write the PnET species file.
 #'
@@ -239,8 +239,8 @@ pnet_temperature_params <- function(
 #'
 #' (`Library-PnET-Cohort`, `src/Cohort.cs`, line 294). Following the analytical
 #' start of Clement Hardy's PnET-Succession calibration tool, this function
-#' places the start of decline (`fAge` = 0.9) at `typical_age` and death
-#' (`fAge` = 0.6) at `max_age`:
+#' sets `fAge` to 0.9 at `typical_age`, where decline begins, and to 0.6 at
+#' `max_age`, which Hardy's tool treats as the age of death:
 #'
 #' - `PsnAgeRed = log(4) / log(max_age / typical_age)`;
 #' - `Longevity = typical_age / 0.1^(1 / PsnAgeRed)`, rounded to whole years.
@@ -250,14 +250,23 @@ pnet_temperature_params <- function(
 #' `PsnAgeRed` and refine both values by simulation; this function gives only
 #' the analytical start.
 #'
-#' `Longevity` belongs in the LANDIS-II core species file, not the PnET
-#' species file; `PsnAgeRed` belongs in the PnET species file.
+#' In the model itself a cohort dies when its non-structural carbon falls
+#' below 1% of its other biomass pools (guide section 8.14, p. 45), not at a
+#' set `fAge`. The guide's calibration appendix (item 17, p. 75) notes that
+#' leaf area declines once `fAge` falls below about 0.6.
+#'
+#' `Longevity` is the age at which `fAge` reaches 0, so it is always greater
+#' than `max_age`. Section 8.14 asks for longevity "under optimal conditions
+#' because the various reduction factors will combine to almost always result
+#' in cohort death prior to the specified longevity age". `Longevity` belongs
+#' in the LANDIS-II core species file, not the PnET species file; `PsnAgeRed`
+#' belongs in the PnET species file.
 #'
 #' @inheritParams pnet_starting_params
-#' @param typical_age Each species' typical age at death, in years: the age at
-#'   which decline begins.
-#' @param max_age Each species' maximum age, in years. Must be greater than
-#'   `typical_age`.
+#' @param typical_age Each species' typical lifespan, in years (Hardy's
+#'   "typical mortality"): the age at which photosynthesis starts to decline.
+#' @param max_age Each species' maximum age, in years (Hardy's "maximum
+#'   mortality"). Must be greater than `typical_age`.
 #' @param psn_age_red A single `PsnAgeRed` value for all species, used instead
 #'   of `max_age`. Give exactly one of `max_age` and `psn_age_red`.
 #'

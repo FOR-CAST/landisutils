@@ -1,7 +1,7 @@
 ## Table 1 of the LANDIS-II PnET-Succession v6.0 user guide (Jan 21 2026), section 18,
 ## "Appendix. Calibration tips." (dated August 8, 2023), pp. 74-75: starting values for
 ## calibration by shade-tolerance class and leaf type.
-## <https://github.com/LANDIS-II-Foundation/Extension-PnET-Succession/blob/master/deploy/docs/LANDIS-II%20PnET-Succession%20v6.0%20User%20Guide%20Jan21%202026.pdf>
+## <https://github.com/LANDIS-II-Foundation/Extension-PnET-Succession/blob/a1b02ac/deploy/docs/LANDIS-II%20PnET-Succession%20v6.0%20User%20Guide%20Jan21%202026.pdf>
 ##
 ## Two FracFol cells are misprinted. "0.014/0.055-" (somewhat tolerant) is read as
 ## 0.014/0.055 and "0.017-0.065" (somewhat intolerant) as 0.017/0.065 (deciduous/conifer):

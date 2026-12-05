@@ -21,11 +21,11 @@ pnet_senescence_start(species, typical_age, max_age = NULL, psn_age_red = NULL)
 \item{species}{Character vector of unique species codes, written as the
 \code{SpeciesCode} column.}
 
-\item{typical_age}{Each species' typical age at death, in years: the age at
-which decline begins.}
+\item{typical_age}{Each species' typical lifespan, in years (Hardy's
+"typical mortality"): the age at which photosynthesis starts to decline.}
 
-\item{max_age}{Each species' maximum age, in years. Must be greater than
-\code{typical_age}.}
+\item{max_age}{Each species' maximum age, in years (Hardy's "maximum
+mortality"). Must be greater than \code{typical_age}.}
 
 \item{psn_age_red}{A single \code{PsnAgeRed} value for all species, used instead
 of \code{max_age}. Give exactly one of \code{max_age} and \code{psn_age_red}.}
@@ -44,8 +44,8 @@ photosynthesis by
 
 (\code{Library-PnET-Cohort}, \code{src/Cohort.cs}, line 294). Following the analytical
 start of Clement Hardy's PnET-Succession calibration tool, this function
-places the start of decline (\code{fAge} = 0.9) at \code{typical_age} and death
-(\code{fAge} = 0.6) at \code{max_age}:
+sets \code{fAge} to 0.9 at \code{typical_age}, where decline begins, and to 0.6 at
+\code{max_age}, which Hardy's tool treats as the age of death:
 \itemize{
 \item \code{PsnAgeRed = log(4) / log(max_age / typical_age)};
 \item \code{Longevity = typical_age / 0.1^(1 / PsnAgeRed)}, rounded to whole years.
@@ -56,8 +56,17 @@ set so that decline starts at \code{typical_age}. Hardy's tool goes on to bound
 \code{PsnAgeRed} and refine both values by simulation; this function gives only
 the analytical start.
 
-\code{Longevity} belongs in the LANDIS-II core species file, not the PnET
-species file; \code{PsnAgeRed} belongs in the PnET species file.
+In the model itself a cohort dies when its non-structural carbon falls
+below 1\% of its other biomass pools (guide section 8.14, p. 45), not at a
+set \code{fAge}. The guide's calibration appendix (item 17, p. 75) notes that
+leaf area declines once \code{fAge} falls below about 0.6.
+
+\code{Longevity} is the age at which \code{fAge} reaches 0, so it is always greater
+than \code{max_age}. Section 8.14 asks for longevity "under optimal conditions
+because the various reduction factors will combine to almost always result
+in cohort death prior to the specified longevity age". \code{Longevity} belongs
+in the LANDIS-II core species file, not the PnET species file; \code{PsnAgeRed}
+belongs in the PnET species file.
 }
 \examples{
 pnet_senescence_start(

@@ -50,7 +50,7 @@ with your own values before passing the table to
 }
 \details{
 \code{MaxFracFol} is set equal to \code{FracFol}, as Table 1 advises ("Start by setting
-this equal to \code{FracFol}, raise as needed").
+this equal to \code{FracFol} raise as needed").
 
 Water stress parameters \code{H1} to \code{H4} are not in Table 1. Give each species a
 class in \code{water_class} and the classes' values in \code{water_table} to set them;

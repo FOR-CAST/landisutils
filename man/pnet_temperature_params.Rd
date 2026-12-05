@@ -5,8 +5,8 @@
 \title{PnET-Succession temperature parameters from range-edge Tday}
 \source{
 LANDIS-II PnET-Succession v6.0 User Guide (January 21, 2026),
-appendix steps 5 to 7, p. 72, and sections 8.16 to 8.18, p. 44,
-\url{https://github.com/LANDIS-II-Foundation/Extension-PnET-Succession/blob/master/deploy/docs/LANDIS-II\%20PnET-Succession\%20v6.0\%20User\%20Guide\%20Jan21\%202026.pdf}.
+appendix steps 5 to 7, p. 72, and sections 8.16 to 8.18, p. 45,
+\url{https://github.com/LANDIS-II-Foundation/Extension-PnET-Succession/blob/a1b02ac/deploy/docs/LANDIS-II\%20PnET-Succession\%20v6.0\%20User\%20Guide\%20Jan21\%202026.pdf}.
 }
 \usage{
 pnet_temperature_params(
