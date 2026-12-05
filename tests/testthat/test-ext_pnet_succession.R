@@ -827,3 +827,14 @@ testthat::test_that("PnETSuccession$write() names a file it needs that does not 
   testthat::expect_error(ext_pnet$write(), "not found: EcoregionParameters")
   testthat::expect_false(file.exists(file.path(tmp_pth, ext_pnet$files[1])))
 })
+
+## Library-Initial-Community 5dc6dd2 DatasetParser.cs:80-85: the v8 initial-communities library,
+## which PnET Succession reads, refuses a file whose extension is not ".csv" (case-sensitive).
+testthat::test_that("PnETSuccession refuses an initial communities file that is not .csv", {
+  tmp <- withr::local_tempdir()
+  ext <- PnETSuccession$new(path = tmp)
+  testthat::expect_error(ext$InitialCommunities <- "initial-communities.txt", "must end in .csv")
+  testthat::expect_error(ext$InitialCommunities <- "initial-communities.CSV", "must end in .csv")
+  ext$InitialCommunities <- file.path(tmp, "initial-communities.csv")
+  testthat::expect_identical(ext$InitialCommunities, "initial-communities.csv")
+})

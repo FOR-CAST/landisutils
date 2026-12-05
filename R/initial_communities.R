@@ -173,10 +173,7 @@ prepInitialCommunities <- function(cohortData, pixelGroupMap, path) {
 #'
 #' @export
 insertInitialCommunities <- function(files) {
-  ## Library-Initial-Community 5dc6dd2 DatasetParser.cs:80-85: the extension must be ".csv"
-  if (!grepl("\\.csv$", files[1])) {
-    stop("the initial communities file must end in .csv (lower case): ", files[1], call. = FALSE)
-  }
+  .checkCommunitiesCsv(files[1])
   c(
     insertValue("InitialCommunities", files[1], blank_line = FALSE),
     insertValue("InitialCommunitiesMap", files[2], blank_line = FALSE),
@@ -203,4 +200,14 @@ insertInitialCommunities <- function(files) {
   key <- paste(x$MapCode, x$SpeciesName, x$CohortAge)
   probs$add(duplicated(key), "cohort listed twice with different biomass", key)
   probs$stop_if_any("initial communities")
+}
+
+## Every v8 succession extension reads initial communities through Library-Initial-Community, which
+## refuses a file whose extension is not ".csv", matched case-sensitively (5dc6dd2
+## DatasetParser.cs:80-85). NULL (not yet set) passes.
+.checkCommunitiesCsv <- function(file) {
+  if (!is.null(file) && !grepl("\\.csv$", file)) {
+    stop("the initial communities file must end in .csv (lower case): ", file, call. = FALSE)
+  }
+  invisible(file)
 }

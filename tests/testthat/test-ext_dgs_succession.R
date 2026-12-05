@@ -13,7 +13,7 @@ testthat::test_that("DGS Succession inputs are properly created", {
     f
   }
 
-  ic_txt <- touch("initial-communities.txt")
+  ic_csv <- touch("initial-communities.csv")
   ic_map <- touch("initial-communities.tif")
   climate_cfg <- touch("climate-generator-baseline.txt")
   shaw_gipl_cfg <- touch("ShawGiplConfig.txt")
@@ -67,7 +67,7 @@ testthat::test_that("DGS Succession inputs are properly created", {
     ClimateConfigFile = climate_cfg,
     AtmosphericNSlope = 0.0008,
     AtmosphericNIntercept = 0.003,
-    InitialCommunities = ic_txt,
+    InitialCommunities = ic_csv,
     InitialCommunitiesMap = ic_map,
     Latitude = 65.6,
     ShawGiplConfigFile = shaw_gipl_cfg,
@@ -200,4 +200,15 @@ testthat::test_that("prepDGSFireReductionParameters takes a table and bounds its
 
   own$FireSeverity[2] <- 11
   testthat::expect_error(prepDGSFireReductionParameters(own), "<= 10L", fixed = TRUE)
+})
+
+## Library-Initial-Community 5dc6dd2 DatasetParser.cs:80-85: the v8 initial-communities library,
+## which DGS Succession reads, refuses a file whose extension is not ".csv" (case-sensitive).
+testthat::test_that("DGSSuccession refuses an initial communities file that is not .csv", {
+  tmp <- withr::local_tempdir()
+  ext <- DGSSuccession$new(path = tmp)
+  testthat::expect_error(ext$InitialCommunities <- "initial-communities.txt", "must end in .csv")
+  testthat::expect_error(ext$InitialCommunities <- "initial-communities.CSV", "must end in .csv")
+  ext$InitialCommunities <- file.path(tmp, "initial-communities.csv")
+  testthat::expect_identical(ext$InitialCommunities, "initial-communities.csv")
 })
