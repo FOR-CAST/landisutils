@@ -14,8 +14,8 @@
 ##
 ## The helpers here read a LANDIS-II output back in its written row order and
 ## attach the CRS + extent of a study area's rasterToMatch, so the raw outputs
-## become analysis-ready layers. De-duplicated from the BC_HRV /
-## gitanyow-partial-harvest Phase-6 output-reading templates.
+## become analysis-ready layers. De-duplicated from two projects' output-reading
+## templates.
 
 #' Does GDAL see this file as south-up (first row at the BOTTOM)?
 #'
