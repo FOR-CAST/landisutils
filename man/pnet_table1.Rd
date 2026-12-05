@@ -62,7 +62,8 @@ up rows of this table for a set of species.
 \seealso{
 Other PnET calibration helpers:
 \code{\link[=pnet_starting_params]{pnet_starting_params()}},
-\code{\link[=pnet_starting_targets]{pnet_starting_targets()}}
+\code{\link[=pnet_starting_targets]{pnet_starting_targets()}},
+\code{\link[=pnet_temperature_params]{pnet_temperature_params()}}
 }
 \concept{PnET calibration helpers}
 \keyword{datasets}

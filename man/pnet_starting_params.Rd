@@ -83,6 +83,7 @@ pnet_starting_params(
 
 Other PnET calibration helpers:
 \code{\link[=pnet_starting_targets]{pnet_starting_targets()}},
-\code{\link{pnet_table1}}
+\code{\link{pnet_table1}},
+\code{\link[=pnet_temperature_params]{pnet_temperature_params()}}
 }
 \concept{PnET calibration helpers}

@@ -175,3 +175,28 @@ testthat::test_that("pnet_starting_targets gives Table 1 LAI and wood targets", 
   testthat::expect_equal(tg$wood_age14, c(560, 235))
   testthat::expect_error(pnet_starting_targets("Pice_mar", 2.5), "whole number from 1.*Pice_mar")
 })
+
+testthat::test_that("pnet_temperature_params applies the guide's range-edge rules", {
+  tp <- pnet_temperature_params(c("a", "b"), c(10, 6), c(22, 20), c(26, 24))
+
+  testthat::expect_s3_class(tp, "tbl_df")
+  testthat::expect_named(tp, c("SpeciesCode", "PsnTMin", "PsnTOpt", "PsnTMax"))
+  testthat::expect_identical(tp$SpeciesCode, c("a", "b"))
+  testthat::expect_equal(tp$PsnTMin, c(2.5, 1.5))
+  testthat::expect_equal(tp$PsnTOpt, c(20.5, 18.5))
+  testthat::expect_equal(tp$PsnTMax, c(30, 28))
+
+  tp0 <- pnet_temperature_params("a", 10, 22, 26, opt_offset = 0, max_offset = 2)
+  testthat::expect_equal(tp0$PsnTOpt, 22)
+  testthat::expect_equal(tp0$PsnTMax, 28)
+
+  testthat::expect_equal(pnet_temperature_params("a", -4, 22, 26)$PsnTMin, -1)
+})
+
+testthat::test_that("pnet_temperature_params rejects an inverted temperature order", {
+  testthat::expect_error(pnet_temperature_params("a", 80, 21, 30), "PsnTOpt.*PsnTMin.*a")
+  testthat::expect_error(pnet_temperature_params("b", 8, 30, 20), "PsnTMax.*PsnTOpt.*b")
+  testthat::expect_error(pnet_temperature_params("a", NA, 21, 30), "tday_april_north")
+  testthat::expect_error(pnet_temperature_params(c("a", "b"), 8, c(21, 20), c(30, 28)), "length")
+  testthat::expect_error(pnet_temperature_params("a", 8, 21, 30, opt_offset = NA), "opt_offset")
+})
