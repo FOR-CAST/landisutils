@@ -329,6 +329,7 @@ PnETSuccession <- R6Class(
       if (missing(value)) {
         return(private$.InitialCommunities)
       } else {
+        .checkCommunitiesCsv(value)
         private$.InitialCommunities <- if (is.null(value)) NULL else .relPath(value, self$path)
       }
     },

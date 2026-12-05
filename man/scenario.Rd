@@ -24,9 +24,11 @@ scenario(
 
 \item{...}{Arguments passed to other functions:
 \itemize{
-\item \code{CellLength} Numeric. Size of ecoregion raster cells (in $m$);
+\item \code{CellLength} Numeric. Size of ecoregion raster cells (in $m$). Required; it must equal
+the ecoregions map's cell size when that map has a projected CRS;
 \item \code{DisturbancesRandomOrder} Logical. Should disturbances be applied in a random order?
-\item \code{Duration} Numeric. Number of years to run the simulation;
+Defaults to \code{FALSE}, as in LANDIS-II;
+\item \code{Duration} Numeric. Number of years to run the simulation (a whole number, 0 or more);
 \item \code{EcoregionsFiles} List of length 2 containing character file paths;
 \item \code{RandomNumberSeed} Integer. Seed used to initialize the LANDIS-II random number generator;
 \item \code{SpeciesInputFile} Character. Path to input file;

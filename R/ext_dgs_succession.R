@@ -334,6 +334,7 @@ DGSSuccession <- R6Class(
       if (missing(value)) {
         return(private$.InitialCommunities)
       } else {
+        .checkCommunitiesCsv(value)
         private$.InitialCommunities <- .relPath(value, self$path)
       }
     },

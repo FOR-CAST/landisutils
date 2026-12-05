@@ -371,6 +371,7 @@ NECNSuccession <- R6Class(
       if (missing(value)) {
         return(private$.InitialCommunitiesCSV)
       } else {
+        .checkCommunitiesCsv(value)
         private$.InitialCommunitiesCSV <- .relPath(value, self$path)
       }
     },

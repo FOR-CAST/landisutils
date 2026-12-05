@@ -119,12 +119,24 @@ prepInitialCommunities <- function(cohortData, pixelGroupMap, path) {
   cols2keep <- c("MapCode", "SpeciesName", "CohortAge", "CohortBiomass")
   initialCommunities <- initialCommunities[, cols2keep, with = FALSE]
   initialCommunities <- unique(initialCommunities)
+  .checkCommunityRows(initialCommunities)
   setkeyv(initialCommunities, cols2keep[1:3])
+
+  ## A map code with no cohorts needs an NA row (an empty community): without one, DGS Succession
+  ## stops initialising sites at that code and ForC and PnET abort with "Unknown map code".
+  mapCodes <- terra::unique(pixelGroupMap)[[1]]
+  emptyCodes <- sort(setdiff(
+    as.integer(mapCodes[!is.na(mapCodes) & mapCodes > 0]),
+    initialCommunities$MapCode
+  ))
   initialCommunities <- list(
     data.table(MapCode = 0L, SpeciesName = "NA", CohortAge = 0L, CohortBiomass = 0L),
-    initialCommunities
+    initialCommunities,
+    data.table(MapCode = emptyCodes, SpeciesName = "NA", CohortAge = 0L, CohortBiomass = 0L)
   ) |>
     rbindlist()
+  ## stable: map code 0 stays first, and each code's cohorts keep their order
+  data.table::setorderv(initialCommunities, "MapCode")
 
   initialCommunitiesMap <- terra::deepcopy(pixelGroupMap) |> terra::as.int()
 
@@ -161,9 +173,41 @@ prepInitialCommunities <- function(cohortData, pixelGroupMap, path) {
 #'
 #' @export
 insertInitialCommunities <- function(files) {
+  .checkCommunitiesCsv(files[1])
   c(
     insertValue("InitialCommunities", files[1], blank_line = FALSE),
     insertValue("InitialCommunitiesMap", files[2], blank_line = FALSE),
     glue::glue("") ## add blank line after each item group
   )
+}
+
+## Check initial-community rows as the LANDIS-II v8 initial-communities parser reads them
+## (Library-Initial-Community 5dc6dd2, DatasetParser.cs):
+## - :103-118: MapCode, CohortAge and CohortBiomass are converted to Int32, so none may be missing;
+## - :123-124: "Ages must be > 0." (a negative age wraps to a large ushort and the cohort dies);
+## - :118: CohortBiomass is read with no range check; a negative value is kept as is;
+## - :151-159: repeated (MapCode, SpeciesName, CohortAge) rows become separate cohorts.
+## `x` has columns MapCode, SpeciesName, CohortAge, CohortBiomass, after unique().
+.checkCommunityRows <- function(x) {
+  probs <- .landisProblems()
+  id <- paste(x$MapCode, x$SpeciesName)
+  probs$add(is.na(x$MapCode), "MapCode (pixelGroup) is missing", id)
+  probs$add(is.na(x$SpeciesName) | !nzchar(x$SpeciesName), "SpeciesName is missing", x$MapCode)
+  probs$add(is.na(x$CohortAge), "CohortAge is missing (or too large for an integer)", id)
+  probs$add(x$CohortAge < 1, "CohortAge must be 1 or more", id, x$CohortAge)
+  probs$add(is.na(x$CohortBiomass), "CohortBiomass is missing (or too large for an integer)", id)
+  probs$add(x$CohortBiomass < 0, "CohortBiomass must be 0 or more", id, x$CohortBiomass)
+  key <- paste(x$MapCode, x$SpeciesName, x$CohortAge)
+  probs$add(duplicated(key), "cohort listed twice with different biomass", key)
+  probs$stop_if_any("initial communities")
+}
+
+## Every v8 succession extension reads initial communities through Library-Initial-Community, which
+## refuses a file whose extension is not ".csv", matched case-sensitively (5dc6dd2
+## DatasetParser.cs:80-85). NULL (not yet set) passes.
+.checkCommunitiesCsv <- function(file) {
+  if (!is.null(file) && !grepl("\\.csv$", file)) {
+    stop("the initial communities file must end in .csv (lower case): ", file, call. = FALSE)
+  }
+  invisible(file)
 }

@@ -165,6 +165,10 @@ landis_directive <- function(file, directive, default = NA_character_) {
 #'     deliberately row-less empty-community code that
 #'     [dedup_community_snapshot()] creates; and the CSV is small enough that the
 #'     LANDIS-II parser will not exhaust the container's memory reading it.
+#'   \item **Output map names**: LANDIS-II creates output maps only with the
+#'     file extensions `.bin`, `.bmp`, `.gis`, `.img`, `.ingr`, `.tif` and
+#'     `.vrt`, in lower case, so a map template ending in `.tiff` or `.TIF`
+#'     would stop the run at its first output step.
 #' }
 #'
 #' @section Detecting a mirrored map:
@@ -319,7 +323,23 @@ validate_landis_scenario <- function(
   ## --- initial communities -----------------------------------------------------------------------
   ## The ecoregion mask scopes the map-code check to cells LANDIS-II will actually initialise.
   .eco_mask <- if (nrow(eco) > 0L) masks[[eco$abs[[1L]]]] else NULL
-  problems <- c(problems, .landis_check_initial_communities(path, refs, max_ic_csv_mb, .eco_mask))
+  problems <- c(
+    problems,
+    .landis_check_initial_communities(
+      path,
+      refs,
+      max_ic_csv_mb,
+      .eco_mask,
+      species_file = refs$abs[refs$config == scenario_file & refs$directive == "Species"][1],
+      succession = .landis_succession(path, scenario_file)
+    )
+  )
+
+  ## --- climate files -----------------------------------------------------------------------------
+  problems <- c(problems, .landis_check_climate(path, refs, scenario_file))
+
+  ## --- output map names --------------------------------------------------------------------------
+  problems <- c(problems, .landis_check_output_maps(path, configs))
 
   ## --- per-extension contracts -------------------------------------------------------------------
   problems <- c(problems, .landis_check_extensions(path, configs, refs, masks))
@@ -347,7 +367,11 @@ validate_landis_scenario <- function(
 #' @keywords internal
 .landis_scenario_configs <- function(path, scenario_file) {
   lines <- .landis_config_lines(fs::path(path, scenario_file))
-  ext <- regmatches(lines, regexpr('"[^"]+"[[:space:]]+[^[:space:]]+\\.txt', lines))
+  ## an init file path is quoted when it contains whitespace (see .quotePath())
+  ext <- regmatches(
+    lines,
+    regexpr('"[^"]+"[[:space:]]+("[^"]+\\.txt"|[^[:space:]"]+\\.txt)', lines)
+  )
   ext <- .unquote(sub('^"[^"]+"[[:space:]]+', "", ext))
   unique(ext[nzchar(ext)])
 }
@@ -387,8 +411,10 @@ validate_landis_scenario <- function(
         next
       }
       for (tok in .unquote(tokens[-1L])) {
-        ## `{timestep}`-style templates name files LANDIS-II writes, not inputs
-        if (!grepl("\\.(tif|csv|txt|img)$", tok, ignore.case = TRUE) || grepl("[{}]", tok)) {
+        ## `{timestep}`-style templates name files LANDIS-II writes, not inputs. Maps in every
+        ## format in .LANDIS_RASTER_EXTENSIONS count, not only GeoTIFF and IMAGINE.
+        ext <- tolower(tools::file_ext(tok))
+        if (!(ext %in% c("csv", "txt", .LANDIS_RASTER_EXTENSIONS)) || grepl("[{}]", tok)) {
           next
         }
         if (fs::path_tidy(tok) %in% produced) {
@@ -499,7 +525,14 @@ validate_landis_scenario <- function(
 
 ## Initial-communities map/CSV integrity.
 #' @keywords internal
-.landis_check_initial_communities <- function(path, refs, max_ic_csv_mb, eco_mask = NULL) {
+.landis_check_initial_communities <- function(
+  path,
+  refs,
+  max_ic_csv_mb,
+  eco_mask = NULL,
+  species_file = NA,
+  succession = NULL
+) {
   problems <- character(0)
   tif <- refs[refs$directive == "InitialCommunitiesMap", ]
   csv <- refs[refs$directive %in% c("InitialCommunities", "InitialCommunitiesCSV"), ]
@@ -555,10 +588,32 @@ validate_landis_scenario <- function(
   }
   present <- unique(v[v > 0])
   unresolved <- setdiff(present, unique(d[["MapCode"]]))
-  ## One unresolved code is legitimate: dedup_community_snapshot() assigns a single shared code to
-  ## active cells that have no cohorts, and that code deliberately has no CSV rows. More than one
-  ## means codes are genuinely missing, and LANDIS-II aborts on load with "Unknown map code".
-  if (length(unresolved) > 1L) {
+  succ <- succession$name %||% NA_character_
+  if (
+    length(unresolved) > 0L && succ %in% c("DGS Succession", "ForC Succession", "PnET-Succession")
+  ) {
+    ## Biomass and NECN leave such a site empty; DGS returns from its site loop at the first one
+    ## (PlugIn.cs:608-613), ForC and PnET throw (PlugIn.cs:493-495, :767-769)
+    problems <- c(
+      problems,
+      sprintf(
+        paste0(
+          "%d initial-communities map code(s) have no rows in %s (e.g. %s). %s. Write one NA row ",
+          "per empty map code, as prepInitialCommunities() and dedup_community_snapshot() do."
+        ),
+        length(unresolved),
+        basename(csv),
+        paste(utils::head(sort(unresolved), 5L), collapse = ", "),
+        if (succ == "DGS Succession") {
+          "DGS Succession stops initialising sites at the first such code, with no error"
+        } else {
+          paste0(succ, " aborts with \"Unknown map code for initial community\"")
+        }
+      )
+    )
+  } else if (length(unresolved) > 1L) {
+    ## One unresolved code is tolerated for Biomass and NECN, which leave the site empty: older
+    ## dedup_community_snapshot() output gave cells with no cohorts one shared code with no rows.
     problems <- c(
       problems,
       sprintf(
@@ -573,7 +628,200 @@ validate_landis_scenario <- function(
       )
     )
   }
+
+  ## Map codes are packed into 16 bits by ForC (InitialBiomass.cs:89-92), PnET (PlugIn.cs:773) and
+  ## Biomass Succession with spin-up (InitialBiomass.cs:168-171), so codes 65536 apart share
+  ## cohorts.
+  packs16 <- succ %in%
+    c("ForC Succession", "PnET-Succession") ||
+    (identical(succ, "Biomass Succession") &&
+      identical(tolower(landis_directive(succession$config, "SpinupCohorts")), "yes"))
+  if (packs16 && length(present) > 0L && max(present) > 65535) {
+    problems <- c(
+      problems,
+      sprintf(
+        "initial-communities map codes above 65535 (largest %s): %s keeps only their low 16 bits, so codes 65536 apart get the same cohorts.",
+        format(max(present), scientific = FALSE),
+        succ
+      )
+    )
+  }
+
+  ## Species names and ages against the core species file (Library-Initial-Community 5dc6dd2,
+  ## DatasetParser.cs:120-129: an unknown name aborts the load; an age above Longevity is reset to
+  ## Longevity minus the succession time step, with only a console warning).
+  lon <- if (!is.na(species_file)) .landis_species_longevity(species_file) else numeric(0)
+  if (length(lon) > 0L && all(c("SpeciesName", "CohortAge") %in% names(d))) {
+    sp <- as.character(d[["SpeciesName"]])
+    cohort <- !is.na(sp) & sp != "NA"
+    unknown <- setdiff(unique(sp[cohort]), names(lon))
+    if (length(unknown) > 0L) {
+      problems <- c(
+        problems,
+        sprintf(
+          "initial-communities species not in %s: %s",
+          basename(species_file),
+          paste(utils::head(sort(unknown), 10L), collapse = ", ")
+        )
+      )
+    }
+    age <- d[["CohortAge"]]
+    old <- cohort & sp %in% names(lon) & age > lon[sp]
+    if (any(old, na.rm = TRUE)) {
+      old <- which(old)
+      problems <- c(
+        problems,
+        sprintf(
+          paste0(
+            "%d initial-communities cohort(s) older than the species' Longevity: %s. LANDIS-II resets ",
+            "such an age to Longevity minus the succession time step, with only a console warning."
+          ),
+          length(old),
+          paste(
+            utils::head(sprintf("%s %s > %s", sp[old], age[old], lon[sp[old]]), 5L),
+            collapse = ", "
+          )
+        )
+      )
+    }
+  }
   problems
+}
+
+## The scenario's succession extension: its name and the absolute path of its configuration file,
+## or NULL when no listed extension is one landisutils knows to be a succession extension.
+#' @keywords internal
+.landis_succession <- function(path, scenario_file) {
+  lines <- .landis_config_lines(fs::path(path, scenario_file))
+  m <- regmatches(
+    lines,
+    regexec('^[[:space:]]*"([^"]+)"[[:space:]]+"?([^"]*[^"[:space:]])"?[[:space:]]*$', lines)
+  )
+  m <- Filter(function(x) length(x) == 3L, m)
+  succ <- names(.landisExtensionTypes)[.landisExtensionTypes == "succession"]
+  hit <- Filter(function(x) x[[2L]] %in% succ, m)
+  if (length(hit) == 0L) {
+    return(NULL)
+  }
+  list(name = hit[[1L]][[2L]], config = fs::path(path, hit[[1L]][[3L]]))
+}
+
+## Climate files against the ecoregions and the climate config (Library-Climate 39a520c,
+## src/ClimateDataParser.cs): the header fits the time series (:54-59); every column after the keys
+## names an active ecoregion (:61-67; the v5 build also fails on an inactive one), and every active
+## ecoregion has a column, or the run fails with an index error naming none (:113-118,
+## AnnualClimate.cs:95); specific humidity without relative humidity needs AtmosphericPressure, or
+## relative humidity is computed from a pressure of 0 (:326-340, InputParameters.cs:29).
+#' @keywords internal
+.landis_check_climate <- function(path, refs, scenario_file) {
+  problems <- character(0)
+  cfg <- refs$abs[refs$directive == "ClimateConfigFile"]
+  eco_file <- refs$abs[refs$config == scenario_file & refs$directive == "Ecoregions"]
+  if (length(cfg) == 0L || length(eco_file) == 0L) {
+    return(problems)
+  }
+  cfg <- cfg[[1L]]
+  eco_file <- eco_file[[1L]]
+  if (!fs::file_exists(cfg) || !fs::file_exists(eco_file)) {
+    return(problems) ## already reported as missing
+  }
+  eco <- .landis_active_ecoregions(eco_file)
+  atm <- landis_directive(cfg, "AtmosphericPressure")
+
+  for (pair in list(
+    c("ClimateTimeSeries", "ClimateFile"),
+    c("SpinUpClimateTimeSeries", "SpinUpClimateFile")
+  )) {
+    series <- landis_directive(cfg, pair[[1L]])
+    file <- landis_directive(cfg, pair[[2L]])
+    f <- fs::path(path, file)
+    if (is.na(series) || is.na(file) || !fs::file_exists(f) || fs::file_size(f) == 0) {
+      next
+    }
+    header <- gsub("[[:space:]]", "", strsplit(readLines(f, n = 1L, warn = FALSE), ",")[[1L]])
+    keys <- if (startsWith(tolower(series), "daily")) {
+      c("Year", "Month", "Day", "Variable")
+    } else {
+      c("Year", "Month", "Variable")
+    }
+    if (!identical(tolower(header[seq_along(keys)]), tolower(keys))) {
+      problems <- c(
+        problems,
+        sprintf(
+          "%s: %s needs columns %s first, not %s",
+          basename(f),
+          series,
+          paste(keys, collapse = ","),
+          paste(utils::head(header, length(keys)), collapse = ",")
+        )
+      )
+      next
+    }
+    cols <- header[-seq_along(keys)]
+    miss <- setdiff(eco, cols)
+    if (length(miss) > 0L) {
+      problems <- c(
+        problems,
+        sprintf(
+          "%s has no column for active ecoregion(s): %s",
+          basename(f),
+          paste(miss, collapse = ", ")
+        )
+      )
+    }
+    extra <- setdiff(cols, eco)
+    if (length(extra) > 0L) {
+      problems <- c(
+        problems,
+        sprintf(
+          "%s columns that are not active ecoregions: %s",
+          basename(f),
+          paste(extra, collapse = ", ")
+        )
+      )
+    }
+    vars <- data.table::fread(f, select = length(keys), showProgress = FALSE)[[1L]]
+    vars <- tolower(gsub("_", "", unique(vars)))
+    has_rh <- "rh" %in% vars || all(c("minrh", "maxrh") %in% vars)
+    if (any(vars %in% c("sh", "specifichumidity")) && !has_rh && is.na(atm)) {
+      problems <- c(
+        problems,
+        sprintf(
+          paste0(
+            "%s gives specific humidity but no relative humidity, and %s sets no ",
+            "AtmosphericPressure: the Climate Library then computes relative humidity from a ",
+            "pressure of 0. Set AtmosphericPressure in prepClimateConfig()."
+          ),
+          basename(f),
+          basename(cfg)
+        )
+      )
+    }
+  }
+  unique(problems)
+}
+
+## Names of the active ecoregions in a core `LandisData "Ecoregions"` file: rows are Active,
+## MapCode, Name, Description, with names possibly quoted.
+#' @keywords internal
+.landis_active_ecoregions <- function(file) {
+  lines <- .landis_config_lines(file)
+  lines <- lines[!grepl("^[[:space:]]*LandisData", lines)]
+  tok <- lapply(lines, function(l) scan(text = l, what = "", quiet = TRUE))
+  tok <- Filter(function(x) length(x) >= 3L, tok)
+  active <- vapply(tok, function(x) tolower(x[[1L]]) %in% c("yes", "true"), logical(1))
+  vapply(tok[active], `[[`, "", 3L)
+}
+
+## Longevity by species from a core `LandisData "Species"` file: the first two tokens of each row.
+#' @keywords internal
+.landis_species_longevity <- function(file) {
+  lines <- .landis_config_lines(file)
+  lines <- lines[!grepl("^[[:space:]]*LandisData", lines)]
+  tok <- strsplit(trimws(lines), "[[:space:]]+")
+  tok <- Filter(function(x) length(x) >= 2L, tok)
+  lon <- suppressWarnings(as.numeric(gsub(",", "", vapply(tok, `[[`, "", 2L))))
+  stats::setNames(lon, vapply(tok, `[[`, "", 1L))[!is.na(lon)]
 }
 
 ## --- per-extension contracts --------------------------------------------------------------------
@@ -740,4 +988,54 @@ validate_landis_scenario <- function(
     rows[[length(rows) + 1L]] <- tok[nzchar(tok)]
   }
   rows
+}
+
+## File extensions the core can create output maps with. Model.CreateRaster looks the extension up,
+## case-sensitively, among the ones bound to a GDAL driver and otherwise throws "Unknown file
+## extension" at the first output step (Library-Core v8 6da4194,
+## src/Implementation/main/Model.cs:97-103; Library-Spatial 5f0a7ee,
+## src/RasterIO.Gdal/RasterFactory.cs:76-92). Input maps open by content (GdalInputRaster.cs:38),
+## so only names LANDIS-II writes are checked.
+.LANDIS_OUTPUT_MAP_EXTENSIONS <- c(".bin", ".bmp", ".gis", ".img", ".ingr", ".tif", ".vrt")
+
+## Output map names (an output directive's value, or a `{...}` template) that end in a raster
+## extension LANDIS-II cannot create.
+.landis_check_output_maps <- function(path, configs) {
+  rasterish <- unique(c(paste0(".", .LANDIS_RASTER_EXTENSIONS), .LANDIS_OUTPUT_MAP_EXTENSIONS))
+  problems <- character(0)
+  for (cfg in unique(configs)) {
+    for (line in .landis_config_lines(fs::path(path, cfg))) {
+      tokens <- .unquote(strsplit(trimws(line), "[[:space:]]+")[[1L]])
+      if (length(tokens) < 2L) {
+        next
+      }
+      directive <- tokens[[1L]]
+      for (tok in tokens[-1L]) {
+        ext <- regmatches(tok, regexpr("\\.[^./\\\\]*$", tok))
+        if (
+          length(ext) == 0L ||
+            !(tolower(ext) %in% rasterish) ||
+            ext %in% .LANDIS_OUTPUT_MAP_EXTENSIONS ||
+            !(directive %in% .LANDIS_OUTPUT_DIRECTIVES || grepl("[{}]", tok))
+        ) {
+          next
+        }
+        problems <- c(
+          problems,
+          paste0(
+            cfg,
+            " [",
+            directive,
+            "]: output map ",
+            tok,
+            " ends in ",
+            ext,
+            "; LANDIS-II creates maps only as ",
+            ".bin, .bmp, .gis, .img, .ingr, .tif or .vrt (lower case)"
+          )
+        )
+      }
+    }
+  }
+  problems
 }

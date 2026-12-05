@@ -99,6 +99,26 @@ test_that("a pixel type LANDIS-II cannot read is caught", {
   expect_match(problems, "landis_datatype", all = FALSE, fixed = TRUE)
 })
 
+test_that("input maps in formats other than GeoTIFF and IMAGINE are checked too", {
+  skip_if_not_installed("terra")
+  dir <- local_landis_scenario()
+  cfg <- fs::path(dir, "biomass-succession.txt")
+
+  eco <- terra::rast(fs::path(dir, "ecoregions.tif"))
+  terra::writeRaster(
+    eco,
+    fs::path(dir, "some-map.bin"),
+    filetype = "ENVI",
+    datatype = "INT4U",
+    overwrite = TRUE
+  )
+  writeLines(c(readLines(cfg), "SomeMap     some-map.bin", "OtherMap    missing-map.gis"), cfg)
+
+  problems <- validate_landis_scenario(dir, error = FALSE)
+  expect_match(problems, "[SomeMap]: pixel type INT4U", all = FALSE, fixed = TRUE)
+  expect_match(problems, "[OtherMap]: file not found: missing-map.gis", all = FALSE, fixed = TRUE)
+})
+
 test_that("missing and empty input files are caught", {
   skip_if_not_installed("terra")
   dir <- local_landis_scenario()
@@ -136,6 +156,34 @@ test_that("files LANDIS-II writes are not reported as missing inputs", {
   )
 
   expect_equal(validate_landis_scenario(dir, error = FALSE), character(0))
+})
+
+test_that("output maps LANDIS-II cannot create are caught", {
+  skip_if_not_installed("terra")
+  dir <- local_landis_scenario()
+
+  ## The core creates output maps only for seven extensions, matched case-sensitively; input maps
+  ## open by content, so `.tiff` is fine for an input.
+  writeLines(
+    c(
+      readLines(fs::path(dir, "biomass-succession.txt")),
+      "MapNames    biomass/{species}-{timestep}.tiff",
+      "BiomassMaps biomass/total-{timestep}.TIF",
+      "MapFileNames biomass/age-{timestep}.img",
+      "LogFile     biomass-succession-log.csv"
+    ),
+    fs::path(dir, "biomass-succession.txt")
+  )
+
+  problems <- validate_landis_scenario(dir, error = FALSE)
+  expect_length(problems, 2L)
+  expect_match(
+    problems[1],
+    "[MapNames]: output map biomass/{species}-{timestep}.tiff",
+    fixed = TRUE
+  )
+  expect_match(problems[2], "[BiomassMaps]: output map biomass/total-{timestep}.TIF", fixed = TRUE)
+  expect_match(problems, ".bin, .bmp, .gis, .img, .ingr, .tif or .vrt", fixed = TRUE)
 })
 
 ## --- initial communities ----------------------------------------------------
@@ -545,4 +593,173 @@ test_that(".landis_config_block() is empty without the file, the header, or a ro
   writeLines(c("LandisData  \"Dynamic Fire System\"", "SeasonTable"), f)
   expect_identical(.landis_config_block(f, "SeasonTable"), list())
   expect_identical(.landis_config_block(f, "FuelTypes"), list())
+})
+
+## The LANDIS-II v8 initial-communities parser (Library-Initial-Community 5dc6dd2, DatasetParser.cs:
+## 120-129) rejects unknown species and silently shortens cohorts older than the species' Longevity.
+test_that("initial-community species missing from the species file, or too old, are caught", {
+  skip_if_not_installed("terra")
+  dir <- local_landis_scenario()
+  csv <- fs::path(dir, "initial-communities.csv")
+  d <- data.table::fread(csv)
+  d$SpeciesName[4] <- "zzz"
+  d$CohortAge[3] <- 210L
+  data.table::fwrite(d, csv)
+
+  problems <- validate_landis_scenario(dir, error = FALSE)
+  expect_match(problems, "species not in species.txt: zzz", all = FALSE, fixed = TRUE)
+  expect_match(
+    problems,
+    "older than the species' Longevity: abiebals 210 > 200",
+    all = FALSE,
+    fixed = TRUE
+  )
+})
+
+test_that("map codes with no community are caught for succession extensions that need them", {
+  skip_if_not_installed("terra")
+  dir <- local_landis_scenario()
+  csv <- fs::path(dir, "initial-communities.csv")
+  d <- data.table::fread(csv)
+  data.table::fwrite(d[d$MapCode != 3L, ], csv)
+  scen <- fs::path(dir, "scenario.txt")
+  writeLines(sub('"Biomass Succession"', '"PnET-Succession"', readLines(scen)), scen)
+
+  problems <- validate_landis_scenario(dir, error = FALSE)
+  expect_match(problems, "PnET-Succession aborts", all = FALSE, fixed = TRUE)
+
+  writeLines(sub('"PnET-Succession"', '"DGS Succession"', readLines(scen)), scen)
+  problems <- validate_landis_scenario(dir, error = FALSE)
+  expect_match(problems, "DGS Succession stops initialising sites", all = FALSE, fixed = TRUE)
+})
+
+test_that("the species checks are skipped without a species file or a known succession extension", {
+  skip_if_not_installed("terra")
+  dir <- local_landis_scenario()
+  csv <- fs::path(dir, "initial-communities.csv")
+  d <- data.table::fread(csv)
+  d$SpeciesName[1] <- "notaspecies"
+  data.table::fwrite(d, csv)
+  scen <- fs::path(dir, "scenario.txt")
+  lines <- readLines(scen)
+  lines <- sub('"Biomass Succession"', '"Some Succession"', lines[!grepl("^Species\\b", lines)])
+  writeLines(lines, scen)
+
+  problems <- validate_landis_scenario(dir, error = FALSE)
+  expect_equal(grep("initial-communities", problems, value = TRUE), character(0))
+})
+
+test_that("map codes above 65535 are caught for succession extensions that pack them in 16 bits", {
+  skip_if_not_installed("terra")
+  dir <- local_landis_scenario()
+  tif <- fs::path(dir, "initial-communities.tif")
+  r <- read_landis_raster(tif)
+  r[r == 3] <- 70000L
+  terra::writeRaster(r, tif, datatype = "INT4S", overwrite = TRUE)
+  csv <- fs::path(dir, "initial-communities.csv")
+  d <- data.table::fread(csv)
+  d$MapCode[d$MapCode == 3L] <- 70000L
+  data.table::fwrite(d, csv)
+
+  ## Biomass Succession without spin-up reads the code in full
+  expect_equal(validate_landis_scenario(dir, error = FALSE), character(0))
+
+  scen <- fs::path(dir, "scenario.txt")
+  writeLines(sub('"Biomass Succession"', '"ForC Succession"', readLines(scen)), scen)
+  problems <- validate_landis_scenario(dir, error = FALSE)
+  expect_match(problems, "map codes above 65535", all = FALSE, fixed = TRUE)
+})
+
+## Climate files against the Climate Library (Library-Climate 39a520c, src/ClimateDataParser.cs:
+## 47-67 header and ecoregion names, :113-118 and AnnualClimate.cs active ecoregions with no column)
+.add_climate <- function(
+  dir,
+  header = "Year,Month,Variable,eco1,eco2",
+  vars = c("Tmin", "Tmax", "precip"),
+  series = "Monthly_RandomYears"
+) {
+  n_eco <- length(strsplit(header, ",")[[1]]) - 3L
+  rows <- unlist(lapply(1:12, function(m) {
+    paste0("2000,", m, ",", vars, ",", paste(rep("1", n_eco), collapse = ","))
+  }))
+  writeLines(c(header, rows), fs::path(dir, "climate.csv"))
+  writeLines(
+    c(
+      'LandisData  "Climate Config"',
+      paste("ClimateTimeSeries", series),
+      "ClimateFile  climate.csv",
+      paste("SpinUpClimateTimeSeries", series),
+      "SpinUpClimateFile  climate.csv"
+    ),
+    fs::path(dir, "climate-config.txt")
+  )
+  bs <- fs::path(dir, "biomass-succession.txt")
+  writeLines(c(readLines(bs), "ClimateConfigFile  climate-config.txt"), bs)
+  invisible(dir)
+}
+
+test_that("climate files whose columns match the active ecoregions validate", {
+  skip_if_not_installed("terra")
+  dir <- .add_climate(local_landis_scenario())
+  expect_equal(validate_landis_scenario(dir, error = FALSE), character(0))
+})
+
+test_that("climate files missing an active ecoregion or naming an unknown one are caught", {
+  skip_if_not_installed("terra")
+  dir <- .add_climate(local_landis_scenario(), header = "Year,Month,Variable,eco1,eco3")
+  problems <- validate_landis_scenario(dir, error = FALSE)
+  expect_match(
+    problems,
+    "climate.csv has no column for active ecoregion(s): eco2",
+    all = FALSE,
+    fixed = TRUE
+  )
+  expect_match(
+    problems,
+    "climate.csv columns that are not active ecoregions: eco3",
+    all = FALSE,
+    fixed = TRUE
+  )
+})
+
+test_that("a climate file whose columns do not fit its time series is caught", {
+  skip_if_not_installed("terra")
+  dir <- .add_climate(local_landis_scenario(), series = "Daily_RandomYears")
+  problems <- validate_landis_scenario(dir, error = FALSE)
+  expect_match(
+    problems,
+    "Daily_RandomYears needs columns Year,Month,Day,Variable",
+    all = FALSE,
+    fixed = TRUE
+  )
+})
+
+test_that("specific humidity without relative humidity needs AtmosphericPressure", {
+  skip_if_not_installed("terra")
+  dir <- .add_climate(local_landis_scenario(), vars = c("Tmin", "Tmax", "precip", "SH"))
+  problems <- validate_landis_scenario(dir, error = FALSE)
+  expect_match(problems, "AtmosphericPressure", all = FALSE, fixed = TRUE)
+
+  cfg <- fs::path(dir, "climate-config.txt")
+  writeLines(c(readLines(cfg), "AtmosphericPressure  95"), cfg)
+  expect_equal(validate_landis_scenario(dir, error = FALSE), character(0))
+})
+
+test_that("a missing climate config is reported once and its contents are not checked", {
+  skip_if_not_installed("terra")
+  dir <- .add_climate(local_landis_scenario())
+  fs::file_delete(fs::path(dir, "climate-config.txt"))
+
+  problems <- validate_landis_scenario(dir, error = FALSE)
+  expect_length(problems, 1L)
+  expect_match(problems, "file not found: climate-config.txt", fixed = TRUE)
+})
+
+test_that("a climate config without spin-up climate validates", {
+  skip_if_not_installed("terra")
+  dir <- .add_climate(local_landis_scenario())
+  cfg <- fs::path(dir, "climate-config.txt")
+  writeLines(grep("^SpinUp", readLines(cfg), value = TRUE, invert = TRUE), cfg)
+
+  expect_equal(validate_landis_scenario(dir, error = FALSE), character(0))
 })

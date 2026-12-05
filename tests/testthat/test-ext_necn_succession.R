@@ -289,3 +289,14 @@ testthat::test_that("prepNECNFireReductionParameters supplies five classes and b
   own$SOMReduction[2] <- 1.2
   testthat::expect_error(prepNECNFireReductionParameters(own), "df[[col]] <= 1", fixed = TRUE)
 })
+
+## Library-Initial-Community 5dc6dd2 DatasetParser.cs:80-85: the v8 initial-communities library,
+## which NECN Succession reads, refuses a file whose extension is not ".csv" (case-sensitive).
+testthat::test_that("NECNSuccession refuses an initial communities file that is not .csv", {
+  tmp <- withr::local_tempdir()
+  ext <- NECNSuccession$new(path = tmp)
+  testthat::expect_error(ext$InitialCommunitiesCSV <- "initial-communities.txt", "must end in .csv")
+  testthat::expect_error(ext$InitialCommunitiesCSV <- "initial-communities.CSV", "must end in .csv")
+  ext$InitialCommunitiesCSV <- file.path(tmp, "initial-communities.csv")
+  testthat::expect_identical(ext$InitialCommunitiesCSV, "initial-communities.csv")
+})

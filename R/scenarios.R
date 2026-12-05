@@ -14,6 +14,121 @@
     as.list()
 }
 
+## Scenario-file names of the extensions this package writes, and the table each belongs in. A
+## test reads `LandisData`, `scenarioName` and `type` from R/ext_*.R to keep this in step.
+.landisExtensionTypes <- c(
+  "Biomass Succession" = "succession",
+  "DGS Succession" = "succession",
+  "ForC Succession" = "succession",
+  "NECN Succession" = "succession",
+  "PnET-Succession" = "succession",
+  "Biomass Browse" = "disturbance",
+  "Biomass Harvest" = "disturbance",
+  "Climate BDA" = "disturbance",
+  "Dynamic Fire System" = "disturbance",
+  "Dynamic Fuel System" = "disturbance",
+  "EDA" = "disturbance",
+  "Forest Roads Simulation" = "disturbance",
+  "Hurricane" = "disturbance",
+  "Land Use Change" = "disturbance",
+  "Linear Wind" = "disturbance",
+  "Magic Harvest" = "disturbance",
+  "Original Fire" = "disturbance",
+  "Original Wind" = "disturbance",
+  "Root Rot" = "disturbance",
+  "Social Climate Fire" = "disturbance",
+  "Local Habitat Output" = "other",
+  "Output Biomass" = "other",
+  "Output Biomass Community" = "other",
+  "Output Biomass Reclass" = "other",
+  "Output Biomass-by-Age" = "other",
+  "Output Cohort Statistics" = "other",
+  "Output Landscape Habitat" = "other",
+  "Output Max Species Age" = "other",
+  "Output-PnET" = "other",
+  "Wildlife Habitat Output" = "other"
+)
+
+## Check a scenario file's values as the LANDIS-II v8 core reads them (Library-Core branch v8,
+## 6da4194, src/Implementation/main/):
+## - ScenarioParser.cs:49-53, EditableScenario.cs:65-70: Duration is an int >= StartTime (0);
+## - ScenarioParser.cs:67-70, EditableScenario.cs:164-166, Model.cs:326: CellLength > 0; the
+##   parser treats it as optional, but the run fails without it;
+## - Model.cs:325-327: the map's own cell size is never read, so CellLength must match it. Only
+##   maps with a projected CRS are compared: LANDIS-II's own maps carry no georeferencing;
+## - ScenarioParser.cs:104-113, 153-177: an extension in the wrong table is rejected (an output
+##   extension in the disturbance table ends that table, so it is refused here too);
+## - ScenarioParser.cs:178, 207-215: an extension may be listed once.
+## `exts` is a list of extension names by table: `succession`, `disturbance`, `other`.
+.checkScenarioInputs <- function(duration, cell_length, ecoregions_map, exts) {
+  probs <- .landisProblems()
+  num1 <- function(x) length(x) == 1L && is.numeric(x) && is.finite(x)
+
+  okDur <- num1(duration) &&
+    duration == round(duration) &&
+    duration >= 0 &&
+    duration <= .Machine$integer.max
+  probs$add(
+    !okDur,
+    "Duration must be a whole number of years, 0 or more",
+    "Duration",
+    deparse1(duration)
+  )
+
+  okCell <- num1(cell_length) && cell_length > 0
+  probs$add(
+    !okCell,
+    "CellLength must be a number greater than 0 (a run without it fails)",
+    "CellLength",
+    deparse1(cell_length)
+  )
+  r <- if (okCell && length(ecoregions_map) == 1L) {
+    tryCatch(terra::rast(ecoregions_map), error = function(e) NULL)
+  }
+  if (!is.null(r) && nzchar(terra::crs(r)) && !isTRUE(terra::is.lonlat(r))) {
+    res <- terra::res(r)
+    tol <- 1e-6 * cell_length
+    probs$add(
+      abs(res[1] - res[2]) > tol || abs(res[1] - cell_length) > tol,
+      "CellLength must equal the ecoregions map's square cell size",
+      "CellLength",
+      sprintf("%s m; map cells %s x %s", cell_length, res[1], res[2])
+    )
+  }
+
+  for (tbl in c("succession", "disturbance", "other")) {
+    nm <- as.character(exts[[tbl]])
+    type <- unname(.landisExtensionTypes[nm])
+    probs$add(
+      !is.na(type) & type != tbl,
+      sprintf("%s table lists an extension of another type", tbl),
+      nm,
+      type
+    )
+  }
+  sd <- as.character(c(exts$succession, exts$disturbance))
+  probs$add(duplicated(sd), "extension listed twice", sd)
+  oth <- as.character(exts$other)
+  probs$add(duplicated(oth), "extension listed twice", oth)
+  probs$stop_if_any("scenario inputs")
+
+  unknown <- setdiff(unlist(exts), names(.landisExtensionTypes))
+  if (length(unknown) > 0L) {
+    warning(
+      "extension names landisutils does not write, so cannot check: ",
+      paste(unknown, collapse = ", "),
+      call. = FALSE
+    )
+  }
+  invisible(TRUE)
+}
+
+## Quote a path for an extension table when it contains whitespace: the scenario parser reads one
+## word per column (Library-Core v8 src/Implementation/main/ScenarioParser.cs:197-202).
+.quotePath <- function(x) {
+  ifelse(grepl("[[:space:]]", x), paste0("\"", x, "\""), x)
+}
+
 #' Create LANDIS-II scenario files
 #'
 #' @param name Character. Label to use as a filename and label for this scenario.
@@ -25,9 +140,11 @@
 #' @template param_path
 #'
 #' @param ... Arguments passed to other functions:
-#'   - `CellLength` Numeric. Size of ecoregion raster cells (in $m$);
+#'   - `CellLength` Numeric. Size of ecoregion raster cells (in $m$). Required; it must equal
+#'     the ecoregions map's cell size when that map has a projected CRS;
 #'   - `DisturbancesRandomOrder` Logical. Should disturbances be applied in a random order?
-#'   - `Duration` Numeric. Number of years to run the simulation;
+#'     Defaults to `FALSE`, as in LANDIS-II;
+#'   - `Duration` Numeric. Number of years to run the simulation (a whole number, 0 or more);
 #'   - `EcoregionsFiles` List of length 2 containing character file paths;
 #'   - `RandomNumberSeed` Integer. Seed used to initialize the LANDIS-II random number generator;
 #'   - `SpeciesInputFile` Character. Path to input file;
@@ -89,10 +206,6 @@ scenario <- function(
     )
   }
 
-  if (!is.null(dots$CellLength)) {
-    stopifnot(length(dots$CellLength) == 1, is.numeric(dots$CellLength), dots$CellLength > 0)
-  }
-
   ## ensure *relative* file paths inserted into config files
   dots$SpeciesInputFile <- fs::path_rel(dots$SpeciesInputFile, path)
   dots$EcoregionsFiles <- fs::path_rel(dots$EcoregionsFiles, path)
@@ -107,6 +220,17 @@ scenario <- function(
   other_exts <- .exts_files_by_type(extensions, "other")
   names(other_exts) <- .exts_by_type(extensions, "other")
 
+  .checkScenarioInputs(
+    dots$Duration,
+    dots$CellLength,
+    dots$EcoregionsFiles[2],
+    list(
+      succession = names(succession_exts),
+      disturbance = names(disturbance_exts),
+      other = names(other_exts)
+    )
+  )
+
   file <- file.path(path, glue::glue("{name}.txt"))
   writeLines(
     c(
@@ -114,10 +238,11 @@ scenario <- function(
       insertValue("Duration", dots$Duration),
       insertSpeciesDataFile(dots$SpeciesInputFile, core = TRUE),
       insertEcoregionsFiles(dots$EcoregionsFiles),
-      insertValue("CellLength", dots$CellLength), ## TODO: get this from data
+      insertValue("CellLength", dots$CellLength),
       insertSuccessionExtensions(succession_exts),
       insertDisturbanceExtensions(disturbance_exts),
-      insertValue("DisturbancesRandomOrder", yesno(dots$DisturbancesRandomOrder)),
+      ## LANDIS-II defaults it to no (EditableScenario.cs:335-336)
+      insertValue("DisturbancesRandomOrder", yesno(dots$DisturbancesRandomOrder %||% FALSE)),
       insertOtherExtensions(other_exts),
       insertRandomNumberSeed(dots$RandomNumberSeed)
     ),
@@ -186,7 +311,7 @@ insertSuccessionExtensions <- function(exts = NULL) {
   c(
     glue::glue(">> Succession Extension    Initialization File"),
     glue::glue(">> --------------------    -------------------"),
-    glue::glue("   \"{names(exts)}\"        {exts}"),
+    glue::glue("   \"{names(exts)}\"        {.quotePath(exts)}"),
     glue::glue("") ## add blank line after each item group
   )
 }
@@ -199,7 +324,7 @@ insertDisturbanceExtensions <- function(exts = NULL) {
       glue::glue(">> Disturbance Extensions    Initialization File"),
       glue::glue(">> ----------------------    -------------------"),
       lapply(names(exts), function(x) {
-        glue::glue("   \"{x}\"        {exts[[x]]}")
+        glue::glue("   \"{x}\"        {.quotePath(exts[[x]])}")
       }) |>
         unlist(),
       glue::glue("") ## add blank line after each item group
@@ -221,7 +346,7 @@ insertOtherExtensions <- function(exts = NULL) {
       glue::glue(">> Other Extensions            Initialization File"),
       glue::glue(">> ------------------------    -----------------------"),
       lapply(names(exts), function(x) {
-        glue::glue("   \"{x}\"        {exts[[x]]}")
+        glue::glue("   \"{x}\"        {.quotePath(exts[[x]])}")
       }) |>
         unlist(),
       glue::glue("") ## add blank line after each item group
@@ -276,7 +401,9 @@ insertRandomNumberSeed <- function(seed) {
 #'
 #' @param path Character. Scenario directory path (absolute or relative).
 #' @param duration Integer. Simulation duration in years.
-#' @param cell_length Integer. Raster cell size in metres.
+#' @param cell_length Numeric. Raster cell size in metres. It must equal the
+#'   cell size of the ecoregions map when that map has a projected CRS:
+#'   LANDIS-II takes cell area from this value, not from the map.
 #' @param species_file Character. Path to the core species input file.
 #' @param ecoregions_files Character vector of length 2: paths to the
 #'   ecoregions text file and the ecoregions raster map.
@@ -334,13 +461,24 @@ write_landis_scenario_file <- function(
   disturbance_rel <- make_rel_list(disturbance_ext_files)
   other_rel <- make_rel_list(other_ext_files)
 
+  .checkScenarioInputs(
+    duration,
+    cell_length,
+    ecoregions_files[2],
+    list(
+      succession = names(succession_rel),
+      disturbance = names(disturbance_rel),
+      other = names(other_rel)
+    )
+  )
+
   writeLines(
     c(
       insertLandisData("Scenario"),
       insertValue("Duration", as.integer(duration)),
       insertSpeciesDataFile(fs::path_rel(fs::path_real(species_file), path), core = TRUE),
       insertEcoregionsFiles(fs::path_rel(fs::path_real(ecoregions_files), path)),
-      insertValue("CellLength", as.integer(cell_length)),
+      insertValue("CellLength", cell_length),
       insertSuccessionExtensions(succession_rel),
       insertDisturbanceExtensions(disturbance_rel),
       insertValue("DisturbancesRandomOrder", yesno(FALSE)),

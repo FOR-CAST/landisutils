@@ -22,7 +22,9 @@ write_landis_scenario_file(
 
 \item{duration}{Integer. Simulation duration in years.}
 
-\item{cell_length}{Integer. Raster cell size in metres.}
+\item{cell_length}{Numeric. Raster cell size in metres. It must equal the
+cell size of the ecoregions map when that map has a projected CRS:
+LANDIS-II takes cell area from this value, not from the map.}
 
 \item{species_file}{Character. Path to the core species input file.}
 
