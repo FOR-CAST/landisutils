@@ -26,7 +26,8 @@
 #'   stress class, matching `water_table$class`.
 #' @param water_table Optional `data.frame` with one row per water stress class:
 #'   a `class` column and any of `H1`, `H2`, `H3` and `H4`, in metres of
-#'   pressure head. Values must not decrease from `H1` to `H4`.
+#'   pressure head. Values must not decrease from `H1` to `H4`; columns not
+#'   given are checked as the extension's defaults (0, 3.64, 150 and 150).
 #'
 #' @return A [tibble::tibble()] with one row per species, in input order, and
 #'   columns `SpeciesCode`, `HalfSat`, `FolN`, `SLWmax`, `FracFol`,
@@ -326,10 +327,18 @@ pnet_senescence_start <- function(species, typical_age, max_age = NULL, psn_age_
     psn_age_red <- rep(psn_age_red, length(species))
   }
 
+  longevity <- round(typical_age / 0.1^(1 / psn_age_red))
+  bad <- longevity > .Machine$integer.max
+  if (any(bad)) {
+    stop(
+      "Longevity is too large to store as whole years; PsnAgeRed is too small for: ",
+      paste0(species[bad], " (PsnAgeRed ", signif(psn_age_red[bad], 4), ")", collapse = ", ")
+    )
+  }
   tibble::tibble(
     SpeciesCode = species,
     PsnAgeRed = psn_age_red,
-    Longevity = as.integer(round(typical_age / 0.1^(1 / psn_age_red)))
+    Longevity = as.integer(longevity)
   )
 }
 
@@ -421,15 +430,21 @@ pnet_senescence_start <- function(species, typical_age, max_age = NULL, psn_age_
   if (length(bad) > 0L) {
     stop("water_table columns must be numeric with no NA: ", paste(bad, collapse = ", "))
   }
-  ## guide section 8.13: "successively larger", but its defaults set H3 = H4, so equal is allowed
-  if (length(hcols) > 1L) {
-    decreasing <- apply(as.matrix(h), 1L, \(x) any(diff(x) < 0))
-    if (any(decreasing)) {
-      stop(
-        "H1 to H4 must not decrease (guide section 8.13); they do for water class: ",
-        paste(cls[decreasing], collapse = ", ")
-      )
-    }
+  ## guide section 8.13: "successively larger", but its defaults set H3 = H4, so equal is allowed.
+  ## Columns not given take the extension's defaults (deploy/Defaults/
+  ## PnETGenericDefaultParameters.txt), so the check uses them too: ComputeFWater()
+  ## (Library-PnET-Cohort src/Cohort.cs) returns nonsense, without an error, when H decreases.
+  hdefaults <- c(H1 = 0, H2 = 3.64, H3 = 150, H4 = 150)
+  full <- matrix(hdefaults, nrow(h), 4L, byrow = TRUE, dimnames = list(NULL, hkeys))
+  full[, hcols] <- as.matrix(h)
+  decreasing <- apply(full, 1L, \(x) any(diff(x) < 0))
+  if (any(decreasing)) {
+    vals <- apply(full, 1L, \(x) paste(hkeys, x, collapse = ", "))
+    stop(
+      "H1 to H4 must not decrease (guide section 8.13; columns not given take the ",
+      "extension's defaults, H1 0, H2 3.64, H3 150, H4 150); they do for water class: ",
+      paste0(cls[decreasing], " (", vals[decreasing], ")", collapse = ", ")
+    )
   }
   h <- h[match(water_class, cls), , drop = FALSE]
   rownames(h) <- NULL

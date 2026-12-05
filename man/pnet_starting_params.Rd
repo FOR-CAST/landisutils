@@ -32,7 +32,8 @@ stress class, matching \code{water_table$class}.}
 
 \item{water_table}{Optional \code{data.frame} with one row per water stress class:
 a \code{class} column and any of \code{H1}, \code{H2}, \code{H3} and \code{H4}, in metres of
-pressure head. Values must not decrease from \code{H1} to \code{H4}.}
+pressure head. Values must not decrease from \code{H1} to \code{H4}; columns not
+given are checked as the extension's defaults (0, 3.64, 150 and 150).}
 }
 \value{
 A \code{\link[tibble:tibble]{tibble::tibble()}} with one row per species, in input order, and

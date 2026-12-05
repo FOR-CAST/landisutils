@@ -156,6 +156,28 @@ testthat::test_that("pnet_starting_params rejects incomplete water inputs", {
     pnet_starting_params(sp, shade, leaf, water_class = c("intol", "tol"), water_table = wt[1]),
     "none of the columns"
   )
+  ## a partial table is checked against the extension's defaults for the missing columns
+  ## (H1 0, H2 3.64, H3 150, H4 150): H3 = 2 falls below the default H2
+  testthat::expect_error(
+    pnet_starting_params(
+      sp,
+      shade,
+      leaf,
+      water_class = c("dry", "dry"),
+      water_table = data.frame(class = "dry", H3 = 2, H4 = 160)
+    ),
+    "dry.*H2 3.64.*H3 2"
+  )
+  testthat::expect_error(
+    pnet_starting_params(
+      sp,
+      shade,
+      leaf,
+      water_class = c("dry", "dry"),
+      water_table = data.frame(class = "dry", H3 = 160)
+    ),
+    "dry.*H3 160.*H4 150"
+  )
   bad <- wt
   bad$H2[bad$class == "intol"] <- -1
   testthat::expect_error(
@@ -251,9 +273,16 @@ testthat::test_that("pnet_senescence_start rejects impossible ages", {
   testthat::expect_error(pnet_senescence_start(c("a", "b"), 100, c(200, 150)), "length")
 })
 
+testthat::test_that("pnet_senescence_start rejects a Longevity beyond the integer range", {
+  testthat::expect_error(
+    pnet_senescence_start(c("Pice_mar", "Popu_tre"), c(100, 80), psn_age_red = 0.01),
+    "Longevity.*Pice_mar.*Popu_tre"
+  )
+})
+
 testthat::test_that("starting values write to a PnET species file and read back unchanged", {
   sp <- c("Pice_mar", "Popu_tre")
-  wt <- data.frame(class = c("wet", "dry"), H1 = c(-0.75, 0), H2 = c(3, 4), H4 = c(160, 145))
+  wt <- data.frame(class = c("wet", "dry"), H1 = c(-0.75, 0), H2 = c(3, 4), H4 = c(160, 155))
   p <- cbind(
     pnet_starting_params(sp, c(2L, 1L), c("conifer", "deciduous"), c("dry", "wet"), wt),
     pnet_temperature_params(sp, c(4, 6), c(18, 20), c(24, 26))[-1],
