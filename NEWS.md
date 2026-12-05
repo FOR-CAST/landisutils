@@ -336,7 +336,7 @@
 
 # landisutils 0.0.143
 
-* `growth_structure_cell_curves()` orders the `composition` label by the OLDEST cohort rather than alphabetically, so `Hw+Ba` and `Ba+Hw` are different mixtures instead of the same one. They are not interchangeable: measured on the Gitanyow landscape, the `Ba+Hw` pool carried 14,555 communities against 1,256 for `Hw+Ba`, so the single alphabetical panel was an average over two populations differing more than tenfold in extent. Ties break alphabetically, so equal starting ages give a deterministic order.
+* `growth_structure_cell_curves()` orders the `composition` label by the OLDEST cohort rather than alphabetically, so `Hw+Ba` and `Ba+Hw` are different mixtures instead of the same one. They are not interchangeable: measured on one production landscape, the `Ba+Hw` pool carried 14,555 communities against 1,256 for `Hw+Ba`, so the single alphabetical panel was an average over two populations differing more than tenfold in extent. Ties break alphabetically, so equal starting ages give a deterministic order.
 * A new `oldest_species` column records which species the cell's oldest cohort belongs to, carried through `growth_structure_summary()` and `growth_structure_cohort_table()`.
 * `plot_growth_structures()` selects a species' panels on `oldest_species` instead of on mere presence, so a structure appears in exactly ONE species' figure and the focal species always leads its own labels. Selecting on presence drew every mixture in both species' figures as the same panel, which read as a duplicate. A summary built before `oldest_species` existed still plots, with the previous behaviour.
 
@@ -369,7 +369,7 @@
 
 # landisutils 0.0.137
 
-* `validate_landis_scenario()` scopes the initial-communities map-code check to cells the ecoregion map calls ACTIVE. A map code is only reachable where the cell is active, since LANDIS-II never resolves a community for an inactive one, so testing the whole raster read deliberate non-vegetated land-cover codes as missing communities and rejected input that runs. `landisbc` writes distinct herb, shrub, bryoid, exposed-land and water codes into inactive cells and none of them has CSV rows, because none of them is a community: measured on an 890,400-cell landscape, 140,597 cells carry four such codes and not one is ecoregion-active, while both scenarios staged from that map run to completion. Without a readable ecoregions map it falls back to the whole raster, which can over-report but never under-report.
+* `validate_landis_scenario()` scopes the initial-communities map-code check to cells the ecoregion map calls ACTIVE. A map code is only reachable where the cell is active, since LANDIS-II never resolves a community for an inactive one, so testing the whole raster read deliberate non-vegetated land-cover codes as missing communities and rejected input that runs. Land-cover data preparation can write distinct herb, shrub, bryoid, exposed-land and water codes into inactive cells and none of them has CSV rows, because none of them is a community: measured on an 890,400-cell landscape, 140,597 cells carry four such codes and not one is ecoregion-active, while both scenarios staged from that map run to completion. Without a readable ecoregions map it falls back to the whole raster, which can over-report but never under-report.
 * This fix was written against 0.0.132 and stranded on an unpushed commit while the package moved on to 0.0.136, so it was absent from every released version. Restored here unchanged apart from a comment.
 
 # landisutils 0.0.136

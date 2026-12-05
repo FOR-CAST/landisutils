@@ -81,7 +81,7 @@ higher flipped, and flipping swaps the pair exactly. No absolute threshold is
 involved, which is what makes this robust: it is two measurements of the same
 landscape rather than a tuned constant.
 
-Measured on the two assembled BC_HRV scenarios, as-is versus flipped:
+Measured on two assembled production scenarios, as-is versus flipped:
 initial communities 0.9720/0.7605 and 0.9798/0.4945; fire ecoregions
 1.0000/0.7799 and 1.0000/0.4940.
 

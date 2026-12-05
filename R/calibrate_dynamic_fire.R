@@ -5771,7 +5771,7 @@ calibrate_dynamic_fire <- function(observed_targets_path, scenario_template, cfg
 ## the goodness-of-fit section of a model-calibration report. Reuses the same
 ## scenario template, scratch root, and Docker pool plumbing as the main
 ## calibration loop ([sim_landis()] / [landis_pool_start()]). De-duplicated
-## from the BC_HRV / gitanyow-partial-harvest report-pipeline templates;
+## from two projects' report-pipeline templates;
 ## succession-backend-agnostic.
 
 ## Fork only after a garbage collection.

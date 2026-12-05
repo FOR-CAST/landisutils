@@ -93,9 +93,9 @@ landis_directive <- function(file, directive, default = NA_character_) {
 
 ## Map directives whose raster is CONTINUOUS: 0 is a legitimate value on an active cell, so the
 ## non-zero mask is not a footprint and comparing it against the ecoregion mask says nothing.
-## Measured on NRD_Quesnel, uphill slope azimuth agrees with the ecoregion mask on 0.5929 of cells
-## as-is and 0.5929 flipped -- no discrimination whatsoever. These are checked for existence, pixel
-## type and dimensions, but deliberately not for orientation.
+## Measured on one production landscape, uphill slope azimuth agrees with the ecoregion mask on
+## 0.5929 of cells as-is and 0.5929 flipped -- no discrimination whatsoever. These are checked for
+## existence, pixel type and dimensions, but deliberately not for orientation.
 .LANDIS_CONTINUOUS_MAP_DIRECTIVES <- c(
   "AccidentalIgnitionsMap",
   "AccidentalSuppressionMap",
@@ -188,7 +188,7 @@ landis_directive <- function(file, directive, default = NA_character_) {
 #' involved, which is what makes this robust: it is two measurements of the same
 #' landscape rather than a tuned constant.
 #'
-#' Measured on the two assembled BC_HRV scenarios, as-is versus flipped:
+#' Measured on two assembled production scenarios, as-is versus flipped:
 #' initial communities 0.9720/0.7605 and 0.9798/0.4945; fire ecoregions
 #' 1.0000/0.7799 and 1.0000/0.4940.
 #'
@@ -301,8 +301,8 @@ validate_landis_scenario <- function(
     }
   }
 
-  ## Read each map's active mask once: several checks need them and the largest BC_HRV landscape is
-  ## 4.7M cells per map.
+  ## Read each map's active mask once: several checks need them and the largest production landscape
+  ## so far is 4.7M cells per map.
   masks <- stats::setNames(lapply(maps$abs, .landis_cell_mask), maps$abs)
 
   ## --- dimensions and orientation, against the ecoregions map ------------------------------------
@@ -574,7 +574,7 @@ validate_landis_scenario <- function(
   ## A map code is only REACHABLE where the ecoregion map says the cell is active: LANDIS-II never
   ## resolves a community for an inactive cell. Scoping the test to active cells is what lets a
   ## landscape carry several deliberate non-vegetated land-cover codes without their being read as
-  ## missing communities -- landisbc writes herb / shrub / bryoid / exposed /
+  ## missing communities -- land-cover data preparation can write herb / shrub / bryoid / exposed /
   ## water codes into the initial-communities map, and none of them has CSV rows because none of
   ## them is a community. Measured on an 890,400-cell BC landscape, 140,597 cells carry four such
   ## codes and not one is ecoregion-active; both scenarios staged from that map run to completion.

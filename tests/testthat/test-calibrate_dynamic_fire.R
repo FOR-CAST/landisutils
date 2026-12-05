@@ -261,9 +261,8 @@ test_that("parse_dynamic_fire_logs() excludes severity == 1 cells (active-but-un
   ## 2 = burned with no cohort damaged, and severity + 2 for a damaged cell. The helper must use
   ## `severity > 1` (NOT `> 0`); otherwise it counts every active cell as
   ## burned and trains `L_area_fuel` against landscape-fuel composition
-  ## rather than burned area. Same `> 1` convention as the consuming
-  ## projects (gitanyow R/landis_results_fire.R:50,85; BC_HRV
-  ## R/landis_outputs.R:82,115).
+  ## rather than burned area. Same `> 1` convention as the projects that
+  ## consume these outputs.
   rep_dir <- withr::local_tempdir()
   fs::dir_create(fs::path(rep_dir, "fire"))
   fs::file_copy(
@@ -461,7 +460,7 @@ test_that(".chi_sq_area_by_fuel uses cell-based path when some reps have 0 event
   ## `all(has_cell_attr)` was strict-NULL, so any zero-event rep (which
   ## correctly returns area_by_fuel_ha = NULL because no severity/FuelType
   ## tifs are written) flipped the whole trial into the legacy event-based
-  ## fallback. In low-fire-rate calibrations (e.g. FRU59 here -- gitanyow,
+  ## fallback. In low-fire-rate calibrations (e.g. one fire regime unit with
   ## ~1 event per rep-year), most trials had at least one zero-event rep,
   ## so cell-based attribution NEVER engaged in practice. Worse, the gate
   ## was stochastic: a trial where all reps fired returned a tiny chi-sq
@@ -2995,8 +2994,8 @@ test_that("pre-flight: accepts size_tail as a known weight component (regression
   ## whitelist was not updated until v0.0.55. Until then, every
   ## calibration ran with size_tail silently stripped from cfg$weights
   ## (effective weight = 0), so DEoptim was optimising against a
-  ## different loss surface than the project intended. The 2026-06-25
-  ## gitanyow re-calibration burned 9h on this -- after the cell-gate
+  ## different loss surface than the project intended. One project's
+  ## 2026-06-25 re-calibration burned 9h on this -- after the cell-gate
   ## fix landed but with size_tail still stripped.
   cfg <- .make_default_cfg()
   cfg$weights <- c(count = 1, size = 1, size_tail = 1, area_fuel = 0, severity = 0)

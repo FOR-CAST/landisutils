@@ -428,7 +428,7 @@ test_that("row-less map codes on INACTIVE cells are not reported as missing comm
   skip_if_not_installed("terra")
   dir <- local_landis_scenario()
 
-  ## `landisbc::GetNonVegData()` writes distinct non-vegetated land-cover codes -- herb, shrub,
+  ## Land-cover data preparation can write distinct non-vegetated land-cover codes -- herb, shrub,
   ## exposed land, water -- into the cells the ecoregion map calls inactive. None of them has CSV
   ## rows, because none of them is a community, and LANDIS-II never resolves a community for an
   ## inactive cell. Reading them as missing communities rejected production input that runs.

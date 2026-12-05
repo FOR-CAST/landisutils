@@ -115,9 +115,10 @@ dedup_community_snapshot <- function(csv, tif, out_csv = csv, out_tif = tif, qui
 
   ## EMPTY COMMUNITIES. A snapshot legitimately contains active cells whose map code has no CSV rows:
   ## a cell with no cohorts (recently disturbed, or active but unforested). Biomass Succession emits
-  ## these itself -- the NRD_Quesnel spinup had 95,063 of them. They are active landscape and must stay
-  ## active, so they collapse to ONE shared code rather than being zeroed; zeroing them would silently
-  ## shrink the simulated landscape (by 3.4% in that case). That shared code gets one NA row below.
+  ## these itself -- one production spin-up had 95,063 of them. They are active landscape and must
+  ## stay active, so they collapse to ONE shared code rather than being zeroed; zeroing them would
+  ## silently shrink the simulated landscape (by 3.4% in that case). That shared code gets one NA
+  ## row below.
   empty_code <- NA_integer_
   active_before <- !is.na(r) & r > 0
   unmapped <- active_before & is.na(r2)

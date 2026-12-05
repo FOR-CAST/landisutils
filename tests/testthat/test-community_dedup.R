@@ -140,7 +140,8 @@ test_that("a MapCode-less CSV errors rather than writing a broken pair", {
 
 test_that("empty communities stay ACTIVE and collapse to one shared code", {
   ## Regression: active cells whose map code has no CSV rows are legitimate (a cell with no cohorts).
-  ## Zeroing them silently shrinks the simulated landscape -- 95,063 cells / 3.4% on NRD_Quesnel.
+  ## Zeroing them silently shrinks the simulated landscape -- 95,063 cells / 3.4% on one production
+  ## landscape.
   dir <- withr::local_tempdir()
   comms <- list("1" = .coh("Pinu_con", 50L, 1), "2" = .coh("Pinu_con", 50L, 1))
   ## codes 5 and 6 appear in the raster but NOT in the CSV; 0 is genuinely inactive
