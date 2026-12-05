@@ -1,6 +1,6 @@
 Package: landisutils
 Title: Utilities for Running LANDIS-II Simulations
-Version: 0.0.192
+Version: 0.0.193
 Authors@R: 
     person(c("Alex", "M"), "Chubaty", , "achubaty@for-cast.ca", role = c("aut", "cre"),
            comment = c(ORCID = "0000-0001-7146-8135"))
@@ -147,6 +147,7 @@ Collate:
     'plot_transitions.R'
     'pnet_output.R'
     'pnet_parameters.R'
+    'pnet_starting_values.R'
     'provenance.R'
     'scenarios.R'
     'species.R'
