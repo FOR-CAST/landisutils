@@ -15,7 +15,7 @@ character scalar — a 16-character hex hash.
 \description{
 Returns a short hexadecimal hash (\code{xxhash64}) of the serialized object, used
 to namespace climate caches so that distinct study areas don't collide.
-Two study-area objects that are equal under \code{\link[=identical]{identical()}} return the same
+Two study-area objects that are equal under \code{\link[base:identical]{base::identical()}} return the same
 hash; otherwise the hashes differ.
 }
 \keyword{internal}
