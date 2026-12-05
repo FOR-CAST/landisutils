@@ -40,7 +40,10 @@ utils::globalVariables(c("MapCode", ".sig", ".new"))
 #' code has no CSV rows at all (no cohorts -- recently disturbed, or active but
 #' unforested). Biomass Succession emits these itself. They are active landscape,
 #' so they are collapsed to one shared code and left active rather than zeroed;
-#' the active-cell count is asserted unchanged before anything is written.
+#' the active-cell count is asserted unchanged before anything is written. That
+#' code gets one `NA` row in the CSV, which LANDIS-II reads as an empty
+#' community: without it, DGS Succession leaves every later site uninitialised
+#' and ForC and PnET Succession abort with "Unknown map code".
 #'
 #' The rewritten raster is written with the smallest pixel type LANDIS-II accepts
 #' that holds the largest new code: `INT1U` (GDAL `Byte`), `INT2S` (`Int16`) or
@@ -114,8 +117,7 @@ dedup_community_snapshot <- function(csv, tif, out_csv = csv, out_tif = tif, qui
   ## a cell with no cohorts (recently disturbed, or active but unforested). Biomass Succession emits
   ## these itself -- the NRD_Quesnel spinup had 95,063 of them. They are active landscape and must stay
   ## active, so they collapse to ONE shared code rather than being zeroed; zeroing them would silently
-  ## shrink the simulated landscape (by 3.4% in that case). That shared code deliberately has no rows
-  ## in the CSV, exactly as the codes it replaces had none.
+  ## shrink the simulated landscape (by 3.4% in that case). That shared code gets one NA row below.
   empty_code <- NA_integer_
   active_before <- !is.na(r) & r > 0
   unmapped <- active_before & is.na(r2)
@@ -126,6 +128,26 @@ dedup_community_snapshot <- function(csv, tif, out_csv = csv, out_tif = tif, qui
   }
   ## anything still unmapped was inactive to begin with: restore the 0 / NA it originally carried
   r2 <- terra::cover(r2, r)
+
+  ## The shared code gets one NA row, which the parser reads as an empty community (Library-Initial-
+  ## Community 5dc6dd2 DatasetParser.cs:109-114). With no row at all, Biomass and NECN leave the site
+  ## empty, but DGS stops initialising sites at that code (PlugIn.cs:608-613, no error) and ForC and
+  ## PnET abort with "Unknown map code". Only MapCode and SpeciesName of an NA row are read.
+  if (!is.na(empty_code) && "SpeciesName" %in% cohort_cols) {
+    na_row <- lapply(stats::setNames(nm = cohort_cols), function(col) {
+      if (col == "SpeciesName") {
+        "NA"
+      } else if (is.numeric(out[[col]])) {
+        0L
+      } else {
+        NA
+      }
+    })
+    out <- data.table::rbindlist(
+      list(out, data.table::as.data.table(c(list(MapCode = empty_code), na_row))),
+      use.names = TRUE
+    )
+  }
   names(r2) <- names(r)
 
   ## Verify before writing: every code left in the raster must resolve in the CSV (or be the shared
@@ -163,6 +185,12 @@ dedup_community_snapshot <- function(csv, tif, out_csv = csv, out_tif = tif, qui
   datatype <- landis_datatype(max(c(out$MapCode, empty_code), na.rm = TRUE))
 
   size_before <- file.size(csv) ## capture BEFORE writing: out_csv defaults to csv
+  ## fread() read the parser's "NA" species as missing, and fwrite() would write it back as an empty
+  ## field, which the parser takes for a species name and rejects. (fwrite(na = "NA") would instead
+  ## quote every text field.)
+  if ("SpeciesName" %in% names(out)) {
+    out[is.na(SpeciesName), SpeciesName := "NA"]
+  }
   data.table::fwrite(out, out_csv)
   terra::writeRaster(r2, out_tif, datatype = datatype, overwrite = TRUE)
 

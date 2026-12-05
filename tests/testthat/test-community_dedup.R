@@ -156,8 +156,8 @@ test_that("empty communities stay ACTIVE and collapse to one shared code", {
   expect_equal(after[3], after[4]) ## both empty cells share one code
   expect_true(after[3] > 0) ## and remain ACTIVE
   expect_equal(after[5], 0L) ## genuinely inactive cell untouched
-  ## the shared code is deliberately absent from the CSV, as the codes it replaced were
-  expect_false(res$empty_code %in% data.table::fread(s$csv)$MapCode)
+  ## the shared code has one NA row: an empty community every succession extension accepts
+  expect_true(paste0(res$empty_code, ",NA,0,0") %in% readLines(s$csv))
 })
 
 test_that("a snapshot with no empty communities reports empty_code = NA", {
@@ -268,7 +268,7 @@ test_that("quiet = FALSE reports the reduction, and the empty-community code whe
   expect_message(
     dedup_community_snapshot(s$csv, s$tif, quiet = FALSE),
     paste0(
-      "^dedup_community_snapshot: 2 -> 1 map codes \\(2\\.0x\\), 2 -> 1 rows; ",
+      "^dedup_community_snapshot: 2 -> 1 map codes \\(2\\.0x\\), 2 -> 2 rows; ",
       "CSV 0 MB -> 0\\.0 MB; 2 empty-community cell\\(s\\) -> code 2"
     )
   )
@@ -278,4 +278,19 @@ test_that("quiet = FALSE reports the reduction, and the empty-community code whe
   msg <- testthat::capture_messages(dedup_community_snapshot(s2$csv, s2$tif, quiet = FALSE))
   expect_length(msg, 1L)
   expect_match(msg, "2 -> 1 map codes \\(2\\.0x\\), 2 -> 1 rows; CSV 0 MB -> 0\\.0 MB\n$")
+})
+
+## LANDIS-II v8 initial-communities parser, Library-Initial-Community 5dc6dd2 DatasetParser.cs:109-114:
+## a row whose SpeciesName is NA makes an empty community for its map code.
+test_that("the shared empty-community code gets an NA row, and NA rows stay NA", {
+  dir <- withr::local_tempdir()
+  comms <- list("1" = .coh("Pinu_con", 50L, 1), "4" = .coh("NA", 0L, 0))
+  s <- .mk_snapshot(dir, c(1L, 4L, 5L, 0L), comms, nrow_grid = 2)
+
+  res <- dedup_community_snapshot(s$csv, s$tif, quiet = TRUE)
+  out <- readLines(s$csv)
+
+  expect_identical(out[1], "MapCode,SpeciesName,CohortAge,CohortBiomass")
+  expect_true(paste0(res$empty_code, ",NA,0,0") %in% out)
+  expect_false(any(grepl("^[0-9]+,,", out)))
 })

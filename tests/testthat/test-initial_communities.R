@@ -137,3 +137,52 @@ test_that("prepInitialCommunities() rejects bad inputs before writing anything",
 
   expect_length(list.files(tmp_pth), 0L)
 })
+
+## NOTE: the rules below are those of the LANDIS-II v8 initial-communities parser,
+## Library-Initial-Community 5dc6dd2 (DatasetParser.cs), and of the succession extensions that read
+## the map: DGS stops initialising sites at the first map code with no community (PlugIn.cs:608-613),
+## ForC and PnET abort with "Unknown map code".
+test_that("prepInitialCommunities() writes an empty community for map codes with no cohorts", {
+  tmp_pth <- withr::local_tempdir("test_prepIC_empty_")
+
+  files <- prepInitialCommunities(ic_cohorts(), ic_map(c(1, 2, 3, NA)), tmp_pth)
+
+  expect_identical(
+    readLines(files[1]),
+    c(
+      "MapCode,SpeciesName,CohortAge,CohortBiomass",
+      "0,NA,0,0",
+      "1,Pice_gla,80,2000",
+      "1,Pinu_con,50,1000",
+      "2,Popu_tre,30,500",
+      "3,NA,0,0"
+    )
+  )
+})
+
+test_that("prepInitialCommunities() stops on cohorts LANDIS-II rejects", {
+  tmp_pth <- withr::local_tempdir("test_prepIC_rows_")
+  prep <- function(cd) prepInitialCommunities(cd, ic_map(), tmp_pth)
+  edit <- function(col, value, i = 3L) {
+    cd <- ic_cohorts()
+    cd[[col]][i] <- value
+    cd
+  }
+
+  expect_error(prep(edit("age", 0L)), "CohortAge must be 1 or more: 2 Popu_tre \\(0\\)")
+  expect_error(prep(edit("age", NA)), "CohortAge is missing .*: 2 Popu_tre")
+  expect_error(prep(edit("B", -5)), "CohortBiomass must be 0 or more: 2 Popu_tre \\(-5\\)")
+  expect_error(prep(edit("B", NA)), "CohortBiomass is missing .*: 2 Popu_tre")
+  expect_error(prep(edit("speciesCode", NA)), "SpeciesName is missing: 2")
+  expect_error(
+    prep(edit("B", 999, i = 4L)),
+    "cohort listed twice with different biomass: 1 Pinu_con 50"
+  )
+  expect_length(list.files(tmp_pth), 0L)
+})
+
+test_that("insertInitialCommunities() requires a .csv community file", {
+  expect_error(insertInitialCommunities(c("ic.txt", "ic.tif")), "must end in .csv")
+  expect_error(insertInitialCommunities(c("ic.CSV", "ic.tif")), "must end in .csv")
+  expect_match(insertInitialCommunities(c("ic.csv", "ic.tif"))[1], "ic.csv")
+})

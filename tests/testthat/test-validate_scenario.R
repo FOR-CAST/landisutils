@@ -546,3 +546,58 @@ test_that(".landis_config_block() is empty without the file, the header, or a ro
   expect_identical(.landis_config_block(f, "SeasonTable"), list())
   expect_identical(.landis_config_block(f, "FuelTypes"), list())
 })
+
+## The LANDIS-II v8 initial-communities parser (Library-Initial-Community 5dc6dd2, DatasetParser.cs:
+## 120-129) rejects unknown species and silently shortens cohorts older than the species' Longevity.
+test_that("initial-community species missing from the species file, or too old, are caught", {
+  skip_if_not_installed("terra")
+  dir <- local_landis_scenario()
+  csv <- fs::path(dir, "initial-communities.csv")
+  d <- data.table::fread(csv)
+  d$SpeciesName[4] <- "zzz"
+  d$CohortAge[3] <- 210L
+  data.table::fwrite(d, csv)
+
+  problems <- validate_landis_scenario(dir, error = FALSE)
+  expect_match(problems, "species not in species.txt: zzz", all = FALSE, fixed = TRUE)
+  expect_match(
+    problems,
+    "older than the species' Longevity: abiebals 210 > 200",
+    all = FALSE,
+    fixed = TRUE
+  )
+})
+
+test_that("map codes with no community are caught for succession extensions that need them", {
+  skip_if_not_installed("terra")
+  dir <- local_landis_scenario()
+  csv <- fs::path(dir, "initial-communities.csv")
+  d <- data.table::fread(csv)
+  data.table::fwrite(d[d$MapCode != 3L, ], csv)
+  scen <- fs::path(dir, "scenario.txt")
+  writeLines(sub('"Biomass Succession"', '"PnET-Succession"', readLines(scen)), scen)
+
+  problems <- validate_landis_scenario(dir, error = FALSE)
+  expect_match(problems, "PnET-Succession aborts", all = FALSE, fixed = TRUE)
+})
+
+test_that("map codes above 65535 are caught for succession extensions that pack them in 16 bits", {
+  skip_if_not_installed("terra")
+  dir <- local_landis_scenario()
+  tif <- fs::path(dir, "initial-communities.tif")
+  r <- read_landis_raster(tif)
+  r[r == 3] <- 70000L
+  terra::writeRaster(r, tif, datatype = "INT4S", overwrite = TRUE)
+  csv <- fs::path(dir, "initial-communities.csv")
+  d <- data.table::fread(csv)
+  d$MapCode[d$MapCode == 3L] <- 70000L
+  data.table::fwrite(d, csv)
+
+  ## Biomass Succession without spin-up reads the code in full
+  expect_equal(validate_landis_scenario(dir, error = FALSE), character(0))
+
+  scen <- fs::path(dir, "scenario.txt")
+  writeLines(sub('"Biomass Succession"', '"ForC Succession"', readLines(scen)), scen)
+  problems <- validate_landis_scenario(dir, error = FALSE)
+  expect_match(problems, "map codes above 65535", all = FALSE, fixed = TRUE)
+})
