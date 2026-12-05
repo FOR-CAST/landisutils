@@ -8,7 +8,7 @@
 #' [prepPnETSpeciesParameters()].
 #'
 #' `MaxFracFol` is set equal to `FracFol`, as Table 1 advises ("Start by setting
-#' this equal to FracFol, raise as needed").
+#' this equal to `FracFol`, raise as needed").
 #'
 #' Water stress parameters `H1` to `H4` are not in Table 1. Give each species a
 #' class in `water_class` and the classes' values in `water_table` to set them;
@@ -96,8 +96,8 @@ pnet_starting_params <- function(species, shade, leaf, water_class = NULL, water
 
 #' PnET-Succession calibration targets by shade class
 #'
-#' Looks up Table 1's calibration targets in [pnet_table1] for each species'
-#' shade tolerance: the upper limit for leaf area index and the wood biomass to
+#' Looks up the calibration targets of Table 1 in [pnet_table1] for each
+#' species' shade tolerance: the upper limit for leaf area index and the wood biomass to
 #' aim for at age 14. Like [pnet_starting_params()], these are a starting point
 #' when you have no measured values or other priors; replace them with your
 #' own targets where you have them. They are targets for checking calibration
@@ -106,8 +106,8 @@ pnet_starting_params <- function(species, shade, leaf, water_class = NULL, water
 #' @inheritParams pnet_starting_params
 #'
 #' @return A [tibble::tibble()] with one row per species, in input order, and
-#'   columns `SpeciesCode`, `lai_max` (upper limit for leaf area index, m2/m2)
-#'   and `wood_age14` (wood biomass at age 14, g/m2).
+#'   columns `SpeciesCode`, `lai_max` (upper limit for leaf area index)
+#'   and `wood_age14` (wood biomass at age 14, g m-2).
 #'
 #' @source LANDIS-II PnET-Succession v6.0 User Guide (January 21, 2026),
 #'   Table 1, pp. 74--75; see [pnet_table1].
@@ -139,7 +139,7 @@ pnet_starting_targets <- function(species, shade) {
 #' - `PsnTMax` = July Tday at the southern range boundary + `max_offset` (step 7:
 #'   "I typically add 4 degrees").
 #'
-#' Step 6's primary rule is the mean Tday of the three warmest months at the
+#' The primary rule of step 6 is the mean Tday of the three warmest months at the
 #' range centre; pass that as `tday_july_centre` with `opt_offset = 0` to use
 #' it. A negative April Tday gives a negative `PsnTMin`, which the extension
 #' accepts. For the most realistic response to high temperature, step 7
@@ -265,12 +265,12 @@ pnet_temperature_params <- function(
 #'   columns `SpeciesCode`, `PsnAgeRed` and `Longevity` (integer years).
 #'
 #' @source Age reduction: `Library-PnET-Cohort` `src/Cohort.cs`, line 294
-#'   (commit b45008f),
+#'   (commit `b45008f`),
 #'   <https://github.com/LANDIS-II-Foundation/Library-PnET-Cohort/blob/b45008f/src/Cohort.cs#L294>.
 #'   Senescence rule: C. Hardy, PnET-Succession calibration tool,
 #'   `calibrate_senescence()` in
 #'   `calibrationJupyterBook/StartingCalibrationTest/functionsForCalibration.py`,
-#'   lines 8330--8331 (commit 3eb0b2c),
+#'   lines 8330--8331 (commit `3eb0b2c`),
 #'   <https://github.com/Klemet/PnET-Succession_Calibration_Tool>.
 #'   Re-implemented here, not copied.
 #'

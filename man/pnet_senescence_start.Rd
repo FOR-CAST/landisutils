@@ -5,12 +5,12 @@
 \title{PnET-Succession senescence starting values from longevity}
 \source{
 Age reduction: \code{Library-PnET-Cohort} \code{src/Cohort.cs}, line 294
-(commit b45008f),
+(commit \code{b45008f}),
 \url{https://github.com/LANDIS-II-Foundation/Library-PnET-Cohort/blob/b45008f/src/Cohort.cs#L294}.
 Senescence rule: C. Hardy, PnET-Succession calibration tool,
 \code{calibrate_senescence()} in
 \code{calibrationJupyterBook/StartingCalibrationTest/functionsForCalibration.py},
-lines 8330--8331 (commit 3eb0b2c),
+lines 8330--8331 (commit \verb{3eb0b2c}),
 \url{https://github.com/Klemet/PnET-Succession_Calibration_Tool}.
 Re-implemented here, not copied.
 }

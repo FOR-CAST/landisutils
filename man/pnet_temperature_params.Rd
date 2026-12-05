@@ -57,7 +57,7 @@ a degree or two from the July Tday value");
 "I typically add 4 degrees").
 }
 
-Step 6's primary rule is the mean Tday of the three warmest months at the
+The primary rule of step 6 is the mean Tday of the three warmest months at the
 range centre; pass that as \code{tday_july_centre} with \code{opt_offset = 0} to use
 it. A negative April Tday gives a negative \code{PsnTMin}, which the extension
 accepts. For the most realistic response to high temperature, step 7

@@ -12,28 +12,28 @@ then conifer), and 12 columns:
 \describe{
 \item{\code{shade}}{LANDIS-II shade tolerance code, 1 (intolerant) to 5
 (tolerant).}
-\item{\code{shade_class}}{Table 1's name for the class.}
+\item{\code{shade_class}}{The class name in Table 1.}
 \item{\code{leaf}}{\code{"deciduous"} or \code{"conifer"}.}
 \item{\code{HalfSat}}{Half-saturation light level for photosynthesis, in the PAR
 units of the climate file (guide section 8.12; Table 1 labels it
 "mmol").}
 \item{\code{FolN}}{Foliar nitrogen, percent by weight.}
-\item{\code{SLWmax}}{Specific leaf weight at the top of the canopy, g/m2
+\item{\code{SLWmax}}{Specific leaf weight at the top of the canopy, g m-2
 (approximate, per Table 1).}
 \item{\code{FracFol}}{Foliage as a fraction of active woody biomass, per year.}
 \item{\code{FracBelowG}}{Fraction of non-foliar biomass allocated below ground.}
 \item{\code{EstRad}}{Scaling of light's effect on establishment, a proportion.}
 \item{\code{BFolResp}}{Base foliar respiration as a fraction of maximum
-photosynthesis (Table 1's "BFoliarResp").}
-\item{\code{lai_max}}{Upper limit for leaf area index, m2/m2. Table 1 prints it
+photosynthesis (\code{BFoliarResp} in Table 1).}
+\item{\code{lai_max}}{Upper limit for leaf area index. Table 1 prints it
 as "<5.0", "<4.5" and so on. A calibration target, not the optional
 PnET parameter \code{MaxLAI}.}
-\item{\code{wood_age14}}{Target wood biomass at age 14, g/m2. The guide says
+\item{\code{wood_age14}}{Target wood biomass at age 14, g m-2. The guide says
 exceptionally slow-growing species should not be forced to meet it.}
 }
 
-Table 1's other rows are left out. \code{MaxFracFol} reads "Start by setting this
-equal to FracFol, raise as needed", which \code{\link[=pnet_starting_params]{pnet_starting_params()}} does.
+The other rows of Table 1 are left out. \code{MaxFracFol} reads "Start by setting
+this equal to \code{FracFol}, raise as needed", which \code{\link[=pnet_starting_params]{pnet_starting_params()}} does.
 \code{CFracBiomass} has no firm values ("0.5??", "more study needed", "0.45",
 "0.4??").
 }

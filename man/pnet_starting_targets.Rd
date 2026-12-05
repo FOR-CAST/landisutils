@@ -20,12 +20,12 @@ in the core species file): a whole number from 1 (intolerant) to 5
 }
 \value{
 A \code{\link[tibble:tibble]{tibble::tibble()}} with one row per species, in input order, and
-columns \code{SpeciesCode}, \code{lai_max} (upper limit for leaf area index, m2/m2)
-and \code{wood_age14} (wood biomass at age 14, g/m2).
+columns \code{SpeciesCode}, \code{lai_max} (upper limit for leaf area index)
+and \code{wood_age14} (wood biomass at age 14, g m-2).
 }
 \description{
-Looks up Table 1's calibration targets in \link{pnet_table1} for each species'
-shade tolerance: the upper limit for leaf area index and the wood biomass to
+Looks up the calibration targets of Table 1 in \link{pnet_table1} for each
+species' shade tolerance: the upper limit for leaf area index and the wood biomass to
 aim for at age 14. Like \code{\link[=pnet_starting_params]{pnet_starting_params()}}, these are a starting point
 when you have no measured values or other priors; replace them with your
 own targets where you have them. They are targets for checking calibration
