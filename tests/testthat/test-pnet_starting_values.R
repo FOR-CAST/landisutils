@@ -152,6 +152,10 @@ testthat::test_that("pnet_starting_params rejects incomplete water inputs", {
     ),
     "H5"
   )
+  testthat::expect_error(
+    pnet_starting_params(sp, shade, leaf, water_class = c("intol", "tol"), water_table = wt[1]),
+    "none of the columns"
+  )
   bad <- wt
   bad$H2[bad$class == "intol"] <- -1
   testthat::expect_error(
@@ -199,6 +203,10 @@ testthat::test_that("pnet_temperature_params rejects an inverted temperature ord
   testthat::expect_error(pnet_temperature_params("a", NA, 21, 30), "tday_april_north")
   testthat::expect_error(pnet_temperature_params(c("a", "b"), 8, c(21, 20), c(30, 28)), "length")
   testthat::expect_error(pnet_temperature_params("a", 8, 21, 30, opt_offset = NA), "opt_offset")
+  testthat::expect_error(
+    pnet_temperature_params("a", 8, 21, 30, opt_offset = c(1, 2)),
+    "single number"
+  )
 })
 
 testthat::test_that("pnet_senescence_start places decline and death at the typical and maximum ages", {
