@@ -1,6 +1,6 @@
 ## NOTE: reference values from the LANDIS-II PnET-Succession v6.0 user guide (Jan 21 2026),
 ## deploy/docs/LANDIS-II PnET-Succession v6.0 User Guide Jan21 2026.pdf (master a1b02ac):
-## <https://github.com/LANDIS-II-Foundation/Extension-PnET-Succession/blob/master/deploy/docs/LANDIS-II%20PnET-Succession%20v6.0%20User%20Guide%20Jan21%202026.pdf>
+## <https://github.com/LANDIS-II-Foundation/Extension-PnET-Succession/blob/a1b02ac/deploy/docs/LANDIS-II%20PnET-Succession%20v6.0%20User%20Guide%20Jan21%202026.pdf>
 ## - appendix "Calibration tips", Table 1, pp. 74-75 (starting values by shade class);
 ## - appendix steps 5-7, p. 72, and sections 8.13-8.18, pp. 44-45 (H1-H4, PsnAgeRed, PsnT*).
 ## The age-related decline is fAge = max(0, 1 - (Age / Longevity)^PsnAgeRed), from
@@ -198,8 +198,14 @@ testthat::test_that("pnet_temperature_params applies the guide's range-edge rule
 })
 
 testthat::test_that("pnet_temperature_params rejects an inverted temperature order", {
-  testthat::expect_error(pnet_temperature_params("a", 80, 21, 30), "PsnTOpt.*PsnTMin.*a")
-  testthat::expect_error(pnet_temperature_params("b", 8, 30, 20), "PsnTMax.*PsnTOpt.*b")
+  testthat::expect_error(
+    pnet_temperature_params("Pice_mar", 80, 21, 30),
+    "PsnTOpt must be greater than PsnTMin.*Pice_mar \\(PsnTMin 20, PsnTOpt 19.5, PsnTMax 34\\)"
+  )
+  testthat::expect_error(
+    pnet_temperature_params("Pice_mar", 8, 30, 20),
+    "PsnTMax must be greater than PsnTOpt.*Pice_mar \\(PsnTMin 2, PsnTOpt 28.5, PsnTMax 24\\)"
+  )
   testthat::expect_error(pnet_temperature_params("a", NA, 21, 30), "tday_april_north")
   testthat::expect_error(pnet_temperature_params(c("a", "b"), 8, c(21, 20), c(30, 28)), "length")
   testthat::expect_error(pnet_temperature_params("a", 8, 21, 30, opt_offset = NA), "opt_offset")
@@ -228,8 +234,14 @@ testthat::test_that("pnet_senescence_start uses a common PsnAgeRed", {
 })
 
 testthat::test_that("pnet_senescence_start rejects impossible ages", {
-  testthat::expect_error(pnet_senescence_start("a", 100, 100), "max_age.*greater.*a")
-  testthat::expect_error(pnet_senescence_start("a", 100, 90), "max_age.*greater.*a")
+  testthat::expect_error(
+    pnet_senescence_start("Pice_mar", 100, 100),
+    "max_age.*greater.*Pice_mar \\(100, 100\\)"
+  )
+  testthat::expect_error(
+    pnet_senescence_start("Pice_mar", 100, 90),
+    "max_age.*greater.*Pice_mar \\(100, 90\\)"
+  )
   testthat::expect_error(pnet_senescence_start("a", 0, 100), "typical_age")
   testthat::expect_error(pnet_senescence_start("a", NA, 100), "typical_age")
   testthat::expect_error(pnet_senescence_start("a", 100, 200, psn_age_red = 2), "one of")
@@ -241,8 +253,9 @@ testthat::test_that("pnet_senescence_start rejects impossible ages", {
 
 testthat::test_that("starting values write to a PnET species file and read back unchanged", {
   sp <- c("Pice_mar", "Popu_tre")
+  wt <- data.frame(class = c("wet", "dry"), H1 = c(-0.75, 0), H2 = c(3, 4), H4 = c(160, 145))
   p <- cbind(
-    pnet_starting_params(sp, c(2L, 1L), c("conifer", "deciduous")),
+    pnet_starting_params(sp, c(2L, 1L), c("conifer", "deciduous"), c("dry", "wet"), wt),
     pnet_temperature_params(sp, c(4, 6), c(18, 20), c(24, 26))[-1],
     pnet_senescence_start(sp, c(150, 80), c(250, 120))["PsnAgeRed"]
   )
