@@ -26,7 +26,8 @@ established that way since the previous output time;
 \item \code{mortality}: \code{time}, \code{cause} (\code{Succession}, \code{Cold}, \code{Harvest}, \code{Fire},
 \code{Wind} or \code{Other}), \code{species} and \code{n}, the number of cohorts that died
 of that cause since the previous output time;
-\item \code{all_years}: \code{keyword}, \code{time}, \code{species}, \code{value} and \code{units}: a
+\item \code{all_years}: \code{keyword}, \code{time}, \code{species}, \code{value} and \code{units} (\code{NA}
+where the file gives none): a
 landscape summary for each species, and in \code{"AllSpp"} the sum over
 species. Most are means over the active sites, but \code{CohortsPerSpecies}
 is a sum, \code{LeafAreaIndex} is a mean over the sites where the species
