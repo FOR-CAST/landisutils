@@ -146,3 +146,67 @@ MapNames <- function(type, ext_type, path = ".") {
   ## NOTE: careful using glue() here; need literal {timestep}, so use {{timestep}}
   glue::glue("{path}/{type}-{{timestep}}.tif")
 }
+
+## The checks below follow Extension-NECN-Succession@2b3aa3e and Extension-DGS-Succession@dde2677,
+## whose parsers read these the same way (src/utility/InputParameterParser.cs, FireEffects.cs,
+## HarvestEffects.cs and Main.cs). Each stops with every problem in the table at once.
+
+## FireReductionParameters (NECN InputParameterParser.cs:586-622, DGS :716-760;
+## FireEffects.cs:31-86): columns by name, `cols[1]` the severity, from 1 to 10 (each table holds
+## 10: NECN InputParameters.cs:1347, DGS :107) and each once, then five reductions from 0 to 1.
+.checkFireReductions <- function(df, cols) {
+  stopifnot(is.data.frame(df), all(cols %in% colnames(df)))
+  sev <- suppressWarnings(as.numeric(df[[cols[[1L]]]]))
+  red <- matrix(suppressWarnings(as.numeric(unlist(df[, cols[-1]]))), ncol = 5L)
+  okSev <- !is.na(sev) & sev == round(sev) & sev >= 1 & sev <= 10
+
+  probs <- .landisProblems()
+  probs$add(!okSev, "severity must be a whole number from 1 to 10", as.character(df[[cols[[1L]]]]))
+  probs$add(okSev & duplicated(sev), "severity listed twice", sev)
+  probs$add(
+    is.na(red) | red < 0 | red > 1,
+    "reductions must be numbers from 0 to 1",
+    paste("severity", df[[cols[[1L]]]][row(red)]),
+    as.character(red)
+  )
+  probs$stop_if_any("FireReductionParameters table")
+}
+
+## HarvestReductionParameters (NECN InputParameterParser.cs:628-660, DGS :764-790;
+## HarvestEffects.cs:41-104): a one-word prescription name, then five reductions and removals from
+## 0 to 1.
+.checkHarvestReductions <- function(df, cols) {
+  stopifnot(is.data.frame(df), all(cols %in% colnames(df)))
+  nm <- as.character(df$PrescriptionName)
+  v <- matrix(suppressWarnings(as.numeric(unlist(df[, cols[-1]]))), ncol = 5L)
+
+  probs <- .landisProblems()
+  probs$add(
+    is.na(nm) | !grepl("^\\S+$", nm),
+    "prescription names must be one word",
+    paste0("'", nm, "'")
+  )
+  probs$add(
+    is.na(v) | v < 0 | v > 1,
+    "reductions and removals must be numbers from 0 to 1",
+    nm[row(v)],
+    as.character(v)
+  )
+  probs$stop_if_any("HarvestReductionParameters table")
+}
+
+## N deposition is intercept + slope x precipitation unless either is -1, when it comes from the
+## climate library; a negative deposition stops the run (NECN Main.cs:79-89, DGS Main.cs:99-108).
+.checkNDeposition <- function(slope, intercept) {
+  if (!(all(c(slope, intercept) == -1) || all(c(slope, intercept) >= 0))) {
+    stop(
+      "AtmosphericNSlope and AtmosphericNIntercept must both be -1 (N deposition from the ",
+      "climate library) or both 0 or more; got slope ",
+      format(slope, scientific = FALSE),
+      ", intercept ",
+      format(intercept, scientific = FALSE),
+      call. = FALSE
+    )
+  }
+  invisible(NULL)
+}

@@ -181,14 +181,17 @@ landis_directive <- function(file, directive, default = NA_character_) {
 #'     file extensions `.bin`, `.bmp`, `.gis`, `.img`, `.ingr`, `.tif` and
 #'     `.vrt`, in lower case, so a map template ending in `.tiff` or `.TIF`
 #'     would stop the run at its first output step.
-#'   \item **Succession tables**: for Biomass Succession and NECN Succession,
-#'     the species, ecoregion, fire-reduction and harvest-reduction tables
-#'     against the core species and ecoregions files and the scenario's fire
-#'     and harvest extensions. For NECN, also the columns and values of the
-#'     species and drought-mortality files, and the soil and climate map
-#'     values on active cells. Two findings are warnings rather than problems,
-#'     as LANDIS-II runs on: a Biomass Succession harvest prescription with no
-#'     reduction row, and a NECN file column that NECN does not read.
+#'   \item **Succession tables**: for Biomass, NECN and DGS Succession, the
+#'     species, ecoregion, fire-reduction and harvest-reduction tables against
+#'     the core species and ecoregions files and the scenario's fire and harvest
+#'     extensions. For NECN and DGS, also the columns and values of the species
+#'     file (and NECN's drought-mortality file), and the soil (and NECN's
+#'     climate) map values on active cells. For DGS, also that the scenario
+#'     includes Output Biomass Reclass, and that the SHAW/GIPL config names its
+#'     five input files and they exist. Some findings are warnings rather than
+#'     problems, as LANDIS-II runs on: a Biomass Succession or DGS harvest
+#'     prescription with no reduction row, and a NECN or DGS file column that
+#'     the extension does not read.
 #' }
 #'
 #' @section Detecting a mirrored map:
@@ -907,6 +910,18 @@ validate_landis_scenario <- function(
           core("EcoregionsMap")
         )
       )
+    } else if (ext == "DGS Succession") {
+      problems <- c(
+        problems,
+        .landis_check_dgs_succession(
+          path,
+          cfg,
+          exts,
+          core("Species"),
+          core("Ecoregions"),
+          core("EcoregionsMap")
+        )
+      )
     }
   }
   problems
@@ -1098,17 +1113,19 @@ validate_landis_scenario <- function(
   if (is.na(i)) NULL else df[[i]]
 }
 
-## Checks the columns of a CSV that LANDIS-II's CSVParser reads (NECN and DGS Succession,
-## src/utility/CSVParser.cs) against `spec`: a data.frame of column, type ("int", "num" or "bool"),
-## lo, hi and required. `ids` names the column that identifies each row in the messages. Returns the
-## problems, and the columns that are neither `ids` nor in `spec`.
+## Checks the columns of a CSV that a LANDIS-II CSVParser reads against `spec`: a data.frame of
+## column, type ("int", "num" or "bool"), lo, hi and required. `ids` names the column that
+## identifies each row in the messages. Returns the problems, and the columns that are neither `ids`
+## nor in `spec`.
 ##
 ## The parser types each column from its first 5 rows: the widest of whole number < number <
-## TRUE/FALSE that any of them converts to, else text (CSVParser.cs:70-156). A later value of
-## another type cannot be stored and stops the run, so a column whose first 5 rows are whole numbers
-## cannot hold 0.25 in its sixth. A whole-number parameter read from a column of numbers is rounded
-## silently (Convert.ToInt32), so it must be a whole number whatever the column's type.
-.landis_check_csv_columns <- function(df, spec, ids) {
+## TRUE/FALSE that any of them converts to, else text (NECN Succession, src/utility/CSVParser.cs:
+## 70-156). A later value of another type cannot be stored and stops the run, so a column whose
+## first 5 rows are whole numbers cannot hold 0.25 in its sixth. A whole-number parameter read from
+## a column of numbers is rounded silently (Convert.ToInt32), so it must be a whole number whatever
+## the column's type. `bools = FALSE` is the parser DGS Succession uses (Library-Initial-Community
+## @5dc6dd2, CSVParser.cs:60-110), which has no TRUE/FALSE type: such a column is text.
+.landis_check_csv_columns <- function(df, spec, ids, bools = TRUE) {
   p <- .landisProblems()
   want <- c(ids, spec$column[spec$required])
   p$add(
@@ -1152,7 +1169,7 @@ validate_landis_scenario <- function(
     first <- first[nzchar(first)]
     type <- max(c(
       0L,
-      ifelse(is_int(first), 2L, ifelse(is_num(first), 3L, ifelse(is_bool(first), 4L, 1L)))
+      ifelse(is_int(first), 2L, ifelse(is_num(first), 3L, ifelse(bools & is_bool(first), 4L, 1L)))
     ))
     if (type >= 2L) {
       stored <- switch(type - 1L, is_int(v), is_num(v), is_bool(v))
@@ -1163,6 +1180,17 @@ validate_landis_scenario <- function(
           " is read as ",
           read_as[[type - 1L]],
           ", the type of its first 5 rows, so these cannot be stored"
+        ),
+        id,
+        x
+      )
+    } else if (type == 1L && spec$type[[i]] == "bool") {
+      ## Convert.ToBoolean reads text only as TRUE or FALSE
+      p$add(
+        ok & !is_bool(v),
+        paste0(
+          spec$column[[i]],
+          " is read as text, the type of its first 5 rows, so these cannot be read as TRUE or FALSE"
         ),
         id,
         x
@@ -1578,26 +1606,10 @@ AspectMapName                  0       360     FALSE  FALSE
     }
   }
 
-  ## Species parameters: each code a core species, once (InputParameterParser.cs:713-728); no trim,
-  ## so a code with a space is not a species. A core species with no row keeps parameters of 0.
-  spp <- .landis_read_csv(path, landis_directive(file, "SpeciesParameters"), verbatim = TRUE)
-  spp_codes <- NULL
-  if (!is.null(spp)) {
-    chk <- .landis_check_csv_columns(spp, .NECN_SPECIES_COLUMNS, "SpeciesCode")
-    p <- .landisProblems()
-    spp_codes <- .landis_csv_column(spp, "SpeciesCode")
-    if (!is.null(spp_codes) && length(species) > 0L) {
-      p$add(!spp_codes %in% species, "not in the core species file", spp_codes)
-      p$add(rep(TRUE, length(dups(spp_codes))), "species listed twice", dups(spp_codes))
-      p$add(
-        !species %in% spp_codes,
-        "core species with no row (their parameters default to 0)",
-        species
-      )
-    }
-    report("SpeciesParameters", c(chk$problems, p$messages()))
-    unread("SpeciesParameters", chk$unknown)
-  }
+  ## Species parameters (InputParameterParser.cs:713-728)
+  spp <- .landis_check_species_csv(path, cfg, .NECN_SPECIES_COLUMNS, species, "NECN")
+  out <- spp$problems
+  spp_codes <- spp$codes
 
   ## Drought mortality: each species must be in the species parameters (:729-745). LANDIS-II does
   ## not check for a species listed twice; the later row replaces the earlier.
@@ -1622,22 +1634,7 @@ AspectMapName                  0       360     FALSE  FALSE
 
   ## Fire reductions: a fire at a severity with no row logs a note, then stops the run
   ## (FireEffects.cs:130-145; PlugIn.cs:298-299).
-  fire <- exts[exts %in% names(.LANDIS_FIRE_SEVERITY_MAX)]
-  fr <- .landis_config_section(file, "FireReductionParameters", "HarvestReductionParameters")
-  if (length(fire) > 0L && !is.null(fr)) {
-    need <- seq_len(max(.LANDIS_FIRE_SEVERITY_MAX[fire]))
-    p <- .landisProblems()
-    p$add(
-      !need %in% vapply(fr, `[[`, "", 1L),
-      paste0(
-        "no row for fire severity, which ",
-        paste(unname(fire), collapse = " and "),
-        " can write"
-      ),
-      need
-    )
-    report("FireReductionParameters", p$messages())
-  }
+  out <- c(out, .landis_check_fire_rows(path, cfg, exts))
 
   ## Harvest reductions: a prescription with no row stops the run when it first harvests. Names
   ## match once spaces and `*` are trimmed from both ends of each (HarvestEffects.cs:197-211).
@@ -1657,15 +1654,23 @@ AspectMapName                  0       360     FALSE  FALSE
     }
   }
 
-  c(out, .landis_check_necn_maps(path, cfg, eco_file, eco_map))
+  ## Maps: a StormFlowOverride above 0 replaces the storm flow map, which is not read
+  ## (ReadMaps.cs:94). NECN needs the wilting point below field capacity (ReadMaps.cs:165-166;
+  ## SoilWater.cs:100-103).
+  ranges <- .NECN_MAP_RANGES
+  storm <- suppressWarnings(as.numeric(landis_directive(file, "StormFlowOverride")))
+  if (!is.na(storm) && storm > 0) {
+    ranges <- ranges[ranges$key != "SoilStormFlowMapName", ]
+  }
+  c(out, .landis_check_soil_maps(path, cfg, eco_file, eco_map, ranges, wp_at_fc = FALSE))
 }
 
-## NECN's soil and climate maps hold values it accepts on every active cell. LANDIS-II ignores a
-## map's NoData flag, so NoData on an active cell is a problem too: a float NaN passes NECN's range
-## checks and runs on as NaN. NECN also needs the wilting point below field capacity
-## (ReadMaps.cs:165-166; SoilWater.cs:100-103). Maps that do not match the ecoregions map in size
-## are left to the geometry checks.
-.landis_check_necn_maps <- function(path, cfg, eco_file, eco_map) {
+## Checks that NECN's or DGS's soil and climate maps hold values within `ranges` (as
+## .NECN_MAP_RANGES) on every active cell. LANDIS-II ignores a map's NoData flag, so NoData on an
+## active cell is a problem too: a float NaN passes the range checks and runs on as NaN. The wilting
+## point must also be below field capacity, or with `wp_at_fc` not above it. Maps that do not match
+## the ecoregions map in size are left to the geometry checks.
+.landis_check_soil_maps <- function(path, cfg, eco_file, eco_map, ranges, wp_at_fc) {
   ok <- function(f) !is.na(f) && fs::file_exists(f)
   read <- function(f) {
     tryCatch(terra::values(read_landis_raster(f), mat = FALSE), error = function(e) NULL)
@@ -1675,12 +1680,6 @@ AspectMapName                  0       360     FALSE  FALSE
   }
   active <- !is.na(eco) & eco %in% .landis_active_codes(eco_file)
   file <- fs::path(path, cfg)
-  ranges <- .NECN_MAP_RANGES
-  ## a StormFlowOverride above 0 replaces the storm flow map, which is not read (ReadMaps.cs:94)
-  storm <- suppressWarnings(as.numeric(landis_directive(file, "StormFlowOverride")))
-  if (!is.na(storm) && storm > 0) {
-    ranges <- ranges[ranges$key != "SoilStormFlowMapName", ]
-  }
   num <- function(x) format(x, scientific = FALSE, trim = TRUE)
   out <- character(0)
   water <- list()
@@ -1721,13 +1720,17 @@ AspectMapName                  0       360     FALSE  FALSE
     }
   }
   if (length(water) == 2L) {
-    n <- sum(water$SoilWiltingPointMapName >= water$SoilFieldCapacityMapName, na.rm = TRUE)
+    wp <- water$SoilWiltingPointMapName
+    fc <- water$SoilFieldCapacityMapName
+    n <- sum(if (wp_at_fc) wp > fc else wp >= fc, na.rm = TRUE)
     if (n > 0L) {
       out <- c(
         out,
         paste0(
           cfg,
-          " [SoilWiltingPointMapName]: wilting point is not below field capacity on ",
+          " [SoilWiltingPointMapName]: wilting point is ",
+          if (wp_at_fc) "above" else "not below",
+          " field capacity on ",
           n,
           " active cell(s)"
         )
@@ -1735,4 +1738,240 @@ AspectMapName                  0       360     FALSE  FALSE
     }
   }
   out
+}
+
+## The species parameters CSV of NECN or DGS Succession (`ext`), read by a CSVParser that types its
+## columns (`bools`, see .landis_check_csv_columns()): its columns against `spec`, and its codes
+## against the core `species`. Both extensions look each code up untrimmed and stop on one listed
+## twice (NECN InputParameterParser.cs:713-728, DGS :853-864); a core species with no row keeps
+## parameters of 0. Warns of columns the extension does not read. Returns the problems and the
+## file's species codes.
+.landis_check_species_csv <- function(path, cfg, spec, species, ext, bools = TRUE) {
+  file <- landis_directive(fs::path(path, cfg), "SpeciesParameters")
+  spp <- .landis_read_csv(path, file, verbatim = TRUE)
+  if (is.null(spp)) {
+    return(list(problems = character(0), codes = NULL))
+  }
+  chk <- .landis_check_csv_columns(spp, spec, "SpeciesCode", bools = bools)
+  p <- .landisProblems()
+  codes <- .landis_csv_column(spp, "SpeciesCode")
+  if (!is.null(codes) && length(species) > 0L) {
+    dups <- unique(codes[duplicated(codes)])
+    p$add(!codes %in% species, "not in the core species file", codes)
+    p$add(rep(TRUE, length(dups)), "species listed twice", dups)
+    p$add(!species %in% codes, "core species with no row (their parameters default to 0)", species)
+  }
+  if (length(chk$unknown) > 0L) {
+    warning(
+      cfg,
+      " [SpeciesParameters]: columns ",
+      ext,
+      " does not read: ",
+      paste(chk$unknown, collapse = ", "),
+      call. = FALSE
+    )
+  }
+  list(
+    problems = paste0(
+      cfg,
+      " [SpeciesParameters]: ",
+      c(chk$problems, p$messages()),
+      recycle0 = TRUE
+    ),
+    codes = codes
+  )
+}
+
+## The FireReductionParameters table of NECN or DGS Succession needs a row for every severity from 1
+## to the highest the scenario's fire extensions write: NECN and DGS log a note for a severity with
+## no row and then stop the run (NECN FireEffects.cs:130-145; DGS FireEffects.cs:135).
+.landis_check_fire_rows <- function(path, cfg, exts) {
+  fire <- exts[exts %in% names(.LANDIS_FIRE_SEVERITY_MAX)]
+  fr <- .landis_config_section(
+    fs::path(path, cfg),
+    "FireReductionParameters",
+    "HarvestReductionParameters"
+  )
+  if (length(fire) == 0L || is.null(fr)) {
+    return(character(0))
+  }
+  need <- seq_len(max(.LANDIS_FIRE_SEVERITY_MAX[fire]))
+  p <- .landisProblems()
+  p$add(
+    !need %in% vapply(fr, `[[`, "", 1L),
+    paste0(
+      "no row for fire severity, which ",
+      paste(unname(fire), collapse = " and "),
+      " can write"
+    ),
+    need
+  )
+  paste0(cfg, " [FireReductionParameters]: ", p$messages(), recycle0 = TRUE)
+}
+
+## --- DGS Succession -----------------------------------------------------------------------------
+##
+## Extension-DGS-Succession@dde2677. The writer checks the scalar parameters and the reduction
+## tables (R/ext_dgs_succession.R); these check the species CSV, the SHAW/GIPL config, the soil maps
+## and the tables against the core files and the scenario's other extensions.
+
+## Species CSV columns, in the order DGS reads them (src/utility/InputParameterParser.cs:428-478),
+## with the ranges InputParameters.cs checks (VerifyRange, inclusive, :276-640). MoistureCurve1-4
+## are not checked. LightLAIAdjust may be left out, and is then 1 (:867).
+.DGS_SPECIES_COLUMNS <- utils::read.table(
+  header = TRUE,
+  text = "
+column                   type  lo      hi      required
+GDDMinimum               int   1       4000    TRUE
+GDDMaximum               int   500     7000    TRUE
+MinJanuaryT              int   -60     20      TRUE
+MaxDrought               num   0       1       TRUE
+LightLAIShape            num   0       10      TRUE
+LightLAIScale            num   0       1000    TRUE
+LightLAILocation         num   0       1       TRUE
+LightLAIAdjust           num   0       100     FALSE
+AdvRoots                 bool  -Inf    Inf     TRUE
+NitrogenFixer            bool  -Inf    Inf     TRUE
+Epicormic                bool  -Inf    Inf     TRUE
+KLAI                     num   1       50000   TRUE
+MaximumLAI               num   0       50      TRUE
+CompLimit                num   1e-8    5       TRUE
+LeafBiomassToLAI         num   -3      1000    TRUE
+LeafLongevity            num   1       10      TRUE
+FoliageDropMonth         int   1       12      TRUE
+MaximumANPP              int   2       1000    TRUE
+MaximumBiomass           int   2       300000  TRUE
+TemperatureCurve1        num   8       40      TRUE
+TemperatureCurve2        num   20      500     TRUE
+TemperatureCurve3        num   0       500     TRUE
+TemperatureCurve4        num   0       500     TRUE
+MoistureCurve1           num   -Inf    Inf     TRUE
+MoistureCurve2           num   -Inf    Inf     TRUE
+MoistureCurve3           num   -Inf    Inf     TRUE
+MoistureCurve4           num   -Inf    Inf     TRUE
+FractionANPPtoLeaf       num   0.1     1       TRUE
+CoarseRootFraction       num   0       1       TRUE
+FineRootFraction         num   0       1       TRUE
+RootDepth                int   0       5000    TRUE
+LongevityMortalityShape  num   2       25      TRUE
+LeafLignin               num   0       0.4     TRUE
+FineRootLignin           num   0       0.4     TRUE
+WoodLignin               num   0       0.4     TRUE
+CoarseRootLignin         num   0       0.4     TRUE
+LeafCN                   num   5       100     TRUE
+FineRootCN               num   5       100     TRUE
+WoodCN                   num   5       900     TRUE
+CoarseRootCN             num   5       500     TRUE
+FoliageLitterCN          num   5       100     TRUE
+WoodDecayRate            num   0       2       TRUE
+MonthlyWoodMortality     num   0       1       TRUE
+"
+)
+
+## The values DGS accepts on an active cell of each soil map (src/utility/ReadMaps.cs). `open`
+## excludes `lo`; soil depth is cut to a whole number before its check (:44-47).
+.DGS_MAP_RANGES <- utils::read.table(
+  header = TRUE,
+  text = "
+key                            lo      hi      open   whole
+SoilDepthMapName               0       300     TRUE   TRUE
+SoilDrainMapName               0       1       FALSE  FALSE
+SoilBaseFlowMapName            0       1       FALSE  FALSE
+SoilStormFlowMapName           0       1       FALSE  FALSE
+SoilFieldCapacityMapName       0.0001  0.75    FALSE  FALSE
+SoilWiltingPointMapName        0       0.75    FALSE  FALSE
+SoilPercentSandMapName         0       1       FALSE  FALSE
+SoilPercentClayMapName         0       1       FALSE  FALSE
+SoilBulkDensityMapName         0       10      FALSE  FALSE
+SoilParticleDensityMapName     0       10      FALSE  FALSE
+InitialSOC_PrimaryMapName      1       100000  TRUE   FALSE
+InitialSON_PrimaryMapName      0       50000   TRUE   FALSE
+InitialDeadWoodSurfaceMapName  0       50000   FALSE  FALSE
+InitialDeadCoarseRootsMapName  0       50000   FALSE  FALSE
+"
+)
+
+## The five keys DGS reads from its SHAW/GIPL config, each followed by a file path (src/PlugIn.cs:
+## 942-966).
+.DGS_SHAW_GIPL_KEYS <- c(
+  "ListThus",
+  "ShawGeneralInputs",
+  "ShawPlantTypes",
+  "ShawSoilTypes",
+  "GiplProperties"
+)
+
+.landis_check_dgs_succession <- function(path, cfg, exts, species_file, eco_file, eco_map) {
+  file <- fs::path(path, cfg)
+  species <- if (!is.na(species_file) && fs::file_exists(species_file)) {
+    .landis_species_codes(species_file)
+  } else {
+    character(0)
+  }
+  out <- character(0)
+
+  ## DGS reads each site's forest type from the "Output.ForestType" site variable with no null
+  ## check (src/PlugIn.cs:400-412); only Output Biomass Reclass registers it.
+  if (!"Output Biomass Reclass" %in% exts) {
+    out <- paste0(
+      cfg,
+      ": DGS Succession reads each site's forest type from Output Biomass Reclass, which is not ",
+      "in the scenario"
+    )
+  }
+
+  out <- c(
+    out,
+    .landis_check_species_csv(
+      path,
+      cfg,
+      .DGS_SPECIES_COLUMNS,
+      species,
+      "DGS",
+      bools = FALSE
+    )$problems,
+    .landis_check_fire_rows(path, cfg, exts)
+  )
+
+  ## Harvest reductions: names match exactly once trimmed of spaces. A prescription with no row
+  ## logs a line when it harvests and gets no reductions (src/HarvestEffects.cs:178-191).
+  hr <- .landis_config_section(file, "HarvestReductionParameters")
+  rows <- trimws(vapply(hr, `[[`, "", 1L))
+  for (h in names(exts)[!is.null(hr) & exts %in% c("Biomass Harvest", "Base Harvest")]) {
+    rx <- .landis_prescriptions(fs::path(path, h))
+    miss <- rx[!trimws(rx) %in% rows]
+    if (length(miss) > 0L) {
+      warning(
+        cfg,
+        " [HarvestReductionParameters]: no row for prescriptions in ",
+        h,
+        "; DGS only logs a line when they harvest and applies no reductions: ",
+        paste(miss, collapse = ", "),
+        call. = FALSE
+      )
+    }
+  }
+
+  ## SHAW/GIPL config: `<key> <path>` lines, `#` comments; a missing key stops the run at
+  ## initialization (src/PlugIn.cs:942-966). Paths are read from the scenario directory.
+  shaw <- landis_directive(file, "ShawGiplConfigFile")
+  if (!is.na(shaw) && fs::file_exists(fs::path(path, shaw))) {
+    lines <- trimws(readLines(fs::path(path, shaw), warn = FALSE))
+    tok <- strsplit(lines[nzchar(lines) & !startsWith(lines, "#")], "[[:space:]]+")
+    val <- stats::setNames(
+      vapply(tok, \(x) if (length(x) >= 2L) x[[2L]] else NA_character_, ""),
+      vapply(tok, `[[`, "", 1L)
+    )
+    keys <- .DGS_SHAW_GIPL_KEYS
+    found <- keys[keys %in% names(val)]
+    paths <- unname(val[found])
+    there <- !is.na(paths) & fs::file_exists(fs::path(path, ifelse(is.na(paths), "", paths)))
+    p <- .landisProblems()
+    p$add(!keys %in% names(val), "keys missing", keys)
+    p$add(!there, "files not found", found, ifelse(is.na(paths), "no path given", paths))
+    out <- c(out, paste0(cfg, " [ShawGiplConfigFile]: ", p$messages(), recycle0 = TRUE))
+  }
+
+  ## Maps: DGS stops only when the wilting point is above field capacity (ReadMaps.cs:219-221).
+  c(out, .landis_check_soil_maps(path, cfg, eco_file, eco_map, .DGS_MAP_RANGES, wp_at_fc = TRUE))
 }

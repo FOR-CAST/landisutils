@@ -269,19 +269,7 @@ NECNSuccession <- R6Class(
       if (icMaps && is.null(self$InputCommunityMapFrequency)) {
         stop("CreateInputCommunityMaps needs InputCommunityMapFrequency", call. = FALSE)
       }
-      ## N deposition is intercept + slope x precipitation unless either is -1, when it comes from
-      ## the climate library; a negative deposition stops the run (Main.cs:79-89)
-      ndep <- c(self$AtmosphericNSlope, self$AtmosphericNIntercept)
-      if (!(all(ndep == -1) || all(ndep >= 0))) {
-        stop(
-          "AtmosphericNSlope and AtmosphericNIntercept must both be -1 (N deposition from the ",
-          "climate library) or both 0 or more; got slope ",
-          format(ndep[[1L]]),
-          ", intercept ",
-          format(ndep[[2L]]),
-          call. = FALSE
-        )
-      }
+      .checkNDeposition(self$AtmosphericNSlope, self$AtmosphericNIntercept)
       ## optional keys in the parser's order (see .necnOptionalClimateMapKeys)
       inOrder <- function(x, keys) {
         unlist(lapply(intersect(keys, names(x)), function(k) insertValue(k, x[[k]])))
@@ -849,7 +837,17 @@ prepNECNFireReductionParameters <- function(df = NULL) {
 #'
 #' @keywords internal
 insertNECNFireReductionParameters <- function(df) {
-  .checkNECNFireReductions(df)
+  .checkFireReductions(
+    df,
+    c(
+      "FireSeverity",
+      "CoarseDebrisReduction",
+      "FineLitterReduction",
+      "CohortWoodReduction",
+      "CohortLeafReduction",
+      "SOMReduction"
+    )
+  )
 
   cols <- c(
     "FireSeverity",
@@ -895,7 +893,7 @@ insertNECNHarvestReductionParameters <- function(df) {
     "CohortLeafRemoval"
   )
   if (!is.null(df)) {
-    .checkNECNHarvestReductions(df, cols)
+    .checkHarvestReductions(df, cols)
   }
 
   c(
@@ -910,58 +908,4 @@ insertNECNHarvestReductionParameters <- function(df) {
     },
     glue::glue("") ## add blank line after each item group
   )
-}
-
-## The checks below follow Extension-NECN-Succession@2b3aa3e (src/utility/InputParameterParser.cs,
-## FireEffects.cs and HarvestEffects.cs). Each stops with every problem in the table at once.
-
-## FireReductionParameters (InputParameterParser.cs:586-622; FireEffects.cs:31-86): columns by name,
-## a severity from 1 to 10 (the table holds 10, InputParameters.cs:1347), each once, and five
-## reductions from 0 to 1.
-.checkNECNFireReductions <- function(df) {
-  cols <- c(
-    "FireSeverity",
-    "CoarseDebrisReduction",
-    "FineLitterReduction",
-    "CohortWoodReduction",
-    "CohortLeafReduction",
-    "SOMReduction"
-  )
-  stopifnot(is.data.frame(df), all(cols %in% colnames(df)))
-  sev <- suppressWarnings(as.numeric(df$FireSeverity))
-  red <- matrix(suppressWarnings(as.numeric(unlist(df[, cols[-1]]))), ncol = 5L)
-  okSev <- !is.na(sev) & sev == round(sev) & sev >= 1 & sev <= 10
-
-  probs <- .landisProblems()
-  probs$add(!okSev, "severity must be a whole number from 1 to 10", as.character(df$FireSeverity))
-  probs$add(okSev & duplicated(sev), "severity listed twice", sev)
-  probs$add(
-    is.na(red) | red < 0 | red > 1,
-    "reductions must be numbers from 0 to 1",
-    paste("severity", df$FireSeverity[row(red)]),
-    as.character(red)
-  )
-  probs$stop_if_any("FireReductionParameters table")
-}
-
-## HarvestReductionParameters (InputParameterParser.cs:628-660; HarvestEffects.cs:41-104): a
-## one-word prescription name, then five reductions and removals from 0 to 1.
-.checkNECNHarvestReductions <- function(df, cols) {
-  stopifnot(is.data.frame(df), all(cols %in% colnames(df)))
-  nm <- as.character(df$PrescriptionName)
-  v <- matrix(suppressWarnings(as.numeric(unlist(df[, cols[-1]]))), ncol = 5L)
-
-  probs <- .landisProblems()
-  probs$add(
-    is.na(nm) | !grepl("^\\S+$", nm),
-    "prescription names must be one word",
-    paste0("'", nm, "'")
-  )
-  probs$add(
-    is.na(v) | v < 0 | v > 1,
-    "reductions and removals must be numbers from 0 to 1",
-    nm[row(v)],
-    as.character(v)
-  )
-  probs$stop_if_any("HarvestReductionParameters table")
 }

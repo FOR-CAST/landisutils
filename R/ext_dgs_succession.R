@@ -98,18 +98,21 @@ DGSSuccession <- R6Class(
     #'   intended for single-cell runs only.
     #' @param ClimateConfigFile Character. Relative file path to the climate
     #'   library configuration file (see §2.4 of the user guide).
-    #' @param AtmosphericNSlope Numeric. Slope for the linear N-deposition
-    #'   model (`Total N = AtmosphericNSlope * precipitation + AtmosphericNIntercept`).
+    #' @param AtmosphericNSlope Numeric in `[-1, 2]`. Slope for the linear
+    #'   N-deposition model (`Total N = AtmosphericNSlope * precipitation + AtmosphericNIntercept`).
     #'   The user-guide prose refers to this as `AtmosNslope`, but the
-    #'   parser keyword is `AtmosphericNSlope`.
-    #' @param AtmosphericNIntercept Numeric. Intercept for the linear
+    #'   parser keyword is `AtmosphericNSlope`. Set it and
+    #'   `AtmosphericNIntercept` both to -1 to take N deposition from the
+    #'   climate library instead, or both to 0 or more; `$write()` refuses any
+    #'   other pair.
+    #' @param AtmosphericNIntercept Numeric in `[-1, 2]`. Intercept for the linear
     #'   N-deposition model. The user-guide prose calls this `AtmosNinter`,
     #'   but the parser keyword is `AtmosphericNIntercept`.
     #' @param InitialCommunities Character. Relative file path to the initial
     #'   communities text file (see §7 of the user guide).
     #' @param InitialCommunitiesMap Character. Relative file path to the
     #'   initial communities raster.
-    #' @param Latitude Numeric. Study-site latitude (degrees).
+    #' @param Latitude Numeric in `[0, 80]`. Study-site latitude (degrees).
     #' @param ShawGiplConfigFile Character. Relative file path to the
     #'   SHAW/GIPL configuration file that names the SHAW/GIPL input files
     #'   (see §3 of the user guide).
@@ -122,16 +125,17 @@ DGSSuccession <- R6Class(
     #'   `r .fmtKeys(.dgsSoilMapKeys)`.
     #' @param InitialFineFuels Numeric in `[0, 1]`. Fraction of initial dead
     #'   wood allocated to fine fuels.
-    #' @param InitialMineralN Numeric. Initial mineral N ($g/m^2$).
+    #' @param InitialMineralN Numeric in `[0, 50]`. Initial mineral N ($g/m^2$).
     #' @param DenitrificationRate Numeric in `[0, 1]`. Monthly fraction of
     #'   mineral N lost through volatilization and denitrification.
     #' @param WaterDecayFunction Character. One of `"Linear"` or `"Ratio"`.
     #' @param DammMcNIPParameters Named list of numeric scalar parameters for
     #'   the DAMM-McNiP soil C/N block. Required keys (all must be supplied):
-    #'   `r .fmtKeys(.dgsDammMcNIPKeys)`.
+    #'   `r .fmtKeys(.dgsDammMcNIPKeys)`. Each must be a number from 0 to the
+    #'   parser's upper bound (e.g. 0.9 for `CarbonUseEfficiency`).
     #' @template param_SeedingAlgorithm
-    #' @param ProbabilityEstablishAdjust Numeric. Multiplier applied to the
-    #'   probability of establishment. Default `1.0`.
+    #' @param ProbabilityEstablishAdjust Numeric in `[0, 1]`. Multiplier applied
+    #'   to the probability of establishment. Default `1.0`.
     #' @param SpeciesParameters Character. Relative file path to the
     #'   species-parameters CSV (see §2.54 of the user guide).
     #' @param FireReductionParameters `data.frame` with columns
@@ -142,7 +146,8 @@ DGSSuccession <- R6Class(
     #'   `PrescriptionName`, `DeadWoodReduction`, `DeadLitterReduction`,
     #'   `SOMReduction`, `CohortWoodRemoval`, `CohortLeafRemoval`. The
     #'   `SOMReduction` column is required by the parser even though the
-    #'   user guide (§2.56) does not list it.
+    #'   user guide (§2.56) does not list it. `NULL` writes the keyword with no
+    #'   rows, which the parser requires.
     initialize = function(
       path,
       Timestep = 1L,
@@ -220,6 +225,7 @@ DGSSuccession <- R6Class(
         !is.null(self$SpeciesParameters),
         !is.null(self$FireReductionParameters)
       )
+      .checkNDeposition(self$AtmosphericNSlope, self$AtmosphericNIntercept)
 
       writeLines(
         c(
@@ -245,9 +251,7 @@ DGSSuccession <- R6Class(
           insertValue("ProbabilityEstablishAdjust", self$ProbabilityEstablishAdjust),
           insertFile("SpeciesParameters", self$SpeciesParameters),
           insertDGSFireReductionParameters(self$FireReductionParameters),
-          if (!is.null(self$HarvestReductionParameters)) {
-            insertDGSHarvestReductionParameters(self$HarvestReductionParameters)
-          }
+          insertDGSHarvestReductionParameters(self$HarvestReductionParameters)
         ),
         file.path(self$path, self$files[1])
       )
@@ -311,20 +315,22 @@ DGSSuccession <- R6Class(
       }
     },
 
-    #' @field AtmosphericNSlope Numeric.
+    #' @field AtmosphericNSlope Numeric in `[-1, 2]`.
     AtmosphericNSlope = function(value) {
       if (missing(value)) {
         return(private$.AtmosphericNSlope)
       } else {
+        .checkValue(value, "AtmosphericNSlope", -1, 2)
         private$.AtmosphericNSlope <- value
       }
     },
 
-    #' @field AtmosphericNIntercept Numeric.
+    #' @field AtmosphericNIntercept Numeric in `[-1, 2]`.
     AtmosphericNIntercept = function(value) {
       if (missing(value)) {
         return(private$.AtmosphericNIntercept)
       } else {
+        .checkValue(value, "AtmosphericNIntercept", -1, 2)
         private$.AtmosphericNIntercept <- value
       }
     },
@@ -348,14 +354,12 @@ DGSSuccession <- R6Class(
       }
     },
 
-    #' @field Latitude Numeric (degrees).
+    #' @field Latitude Numeric in `[0, 80]` (degrees).
     Latitude = function(value) {
       if (missing(value)) {
         return(private$.Latitude)
       } else {
-        if (!is.null(value)) {
-          stopifnot(value >= -90, value <= 90)
-        }
+        .checkValue(value, "Latitude", 0, 80)
         private$.Latitude <- value
       }
     },
@@ -408,18 +412,17 @@ DGSSuccession <- R6Class(
       if (missing(value)) {
         return(private$.InitialFineFuels)
       } else {
-        if (!is.null(value)) {
-          stopifnot(value >= 0, value <= 1)
-        }
+        .checkValue(value, "InitialFineFuels", 0, 1)
         private$.InitialFineFuels <- value
       }
     },
 
-    #' @field InitialMineralN Numeric (g m-2).
+    #' @field InitialMineralN Numeric in `[0, 50]` (g m-2).
     InitialMineralN = function(value) {
       if (missing(value)) {
         return(private$.InitialMineralN)
       } else {
+        .checkValue(value, "InitialMineralN", 0, 50)
         private$.InitialMineralN <- value
       }
     },
@@ -429,9 +432,7 @@ DGSSuccession <- R6Class(
       if (missing(value)) {
         return(private$.DenitrificationRate)
       } else {
-        if (!is.null(value)) {
-          stopifnot(value >= 0, value <= 1)
-        }
+        .checkValue(value, "DenitrificationRate", 0, 1)
         private$.DenitrificationRate <- value
       }
     },
@@ -457,6 +458,9 @@ DGSSuccession <- R6Class(
           return(invisible())
         }
         stopifnot(is.list(value), !is.null(names(value)), all(names(value) %in% .dgsDammMcNIPKeys))
+        for (k in names(value)) {
+          .checkValue(value[[k]], paste0("DammMcNIPParameters$", k), 0, .dgsDammMcNIPMax[[k]])
+        }
         private$.DammMcNIPParameters <- value
       }
     },
@@ -471,12 +475,12 @@ DGSSuccession <- R6Class(
       }
     },
 
-    #' @field ProbabilityEstablishAdjust Numeric. Default `1.0`.
+    #' @field ProbabilityEstablishAdjust Numeric in `[0, 1]`. Default `1.0`.
     ProbabilityEstablishAdjust = function(value) {
       if (missing(value)) {
         return(private$.ProbabilityEstablishAdjust)
       } else {
-        stopifnot(is.numeric(value), value >= 0)
+        .checkValue(value, "ProbabilityEstablishAdjust", 0, 1)
         private$.ProbabilityEstablishAdjust <- value
       }
     },
@@ -616,7 +620,7 @@ insertDGSFireReductionParameters <- function(df) {
     "CohortLeafReduction",
     "OrganicHorizonReduction"
   )
-  stopifnot(is.data.frame(df), all(cols %in% colnames(df)))
+  .checkFireReductions(df, cols)
 
   c(
     glue::glue("FireReductionParameters"),
@@ -642,7 +646,8 @@ insertDGSFireReductionParameters <- function(df) {
 #'
 #' @param df `data.frame` with columns `PrescriptionName`, `DeadWoodReduction`,
 #'   `DeadLitterReduction`, `SOMReduction`, `CohortWoodRemoval`,
-#'   `CohortLeafRemoval`.
+#'   `CohortLeafRemoval`. `NULL` writes the keyword with no rows, which the
+#'   parser requires.
 #'
 #' @template return_insert
 #'
@@ -658,10 +663,8 @@ insertDGSHarvestReductionParameters <- function(df) {
     "CohortWoodRemoval",
     "CohortLeafRemoval"
   )
-  stopifnot(is.data.frame(df), all(cols %in% colnames(df)))
-
-  for (col in cols[-1]) {
-    stopifnot(all(df[[col]] >= 0.0), all(df[[col]] <= 1.0))
+  if (!is.null(df)) {
+    .checkHarvestReductions(df, cols)
   }
 
   c(
@@ -669,9 +672,41 @@ insertDGSHarvestReductionParameters <- function(df) {
     glue::glue(">>  Name    DeadWood    DeadLitter    SOM          Cohort        Cohort"),
     glue::glue(">>          Reduction   Reduction     Reduction    WoodRemoval   LeafRemoval"),
     glue::glue(">>  --------------------------------------------------------------------------"),
-    apply(df[, cols, drop = FALSE], 1, function(x) {
-      glue::glue_collapse(x, sep = "    ")
-    }),
+    if (!is.null(df)) {
+      apply(df[, cols, drop = FALSE], 1, function(x) {
+        glue::glue_collapse(x, sep = "    ")
+      })
+    },
     glue::glue("") ## add blank line after each item group
   )
 }
+
+## Upper bound of each DAMM-McNiP parameter; each lower bound is 0
+## (Extension-DGS-Succession@dde2677, src/utility/InputParameters.cs:671-806).
+.dgsDammMcNIPMax <- c(
+  InitialMicrobialC = 5,
+  InitialMicrobialN = 5,
+  InitialEnzymeConc = 5,
+  ActEnergySOMDepoly = 200,
+  ActEnergyDOCUptake = 200,
+  ExpConstSOMDepoly = 2e11,
+  ExpConstDOCUptake = 2e11,
+  FractionSOMUnprotect = 1,
+  CNEnzymes = 5,
+  KmSOMDepoly = 1,
+  KmDOCUptake = 1,
+  EnzTurnRate = 0.1,
+  MicrobialTurnRate = 0.1,
+  CarbonUseEfficiency = 0.9,
+  PropEnzymeSOM = 1,
+  PropCEnzymeProduction = 1,
+  PropNEnzymeProduction = 1,
+  FractDeadMicrobialBiomassSOM = 1,
+  MMConstantO2 = 1,
+  DiffConstantO2 = 5,
+  DiffConstantSOMLiquid = 5,
+  FractionVolumeO2 = 1,
+  DOCFraction = 1,
+  DONFraction = 1,
+  FractionLitterToDOC = 1
+)

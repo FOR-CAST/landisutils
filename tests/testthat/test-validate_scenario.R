@@ -1173,8 +1173,8 @@ test_that("the Biomass checks need the core species and ecoregions files", {
   invisible(dir)
 }
 
-## add a disturbance extension's config to the fixture's scenario
-.add_disturbance <- function(dir, name, file, lines) {
+## add an extension's config to the fixture's scenario
+.add_extension <- function(dir, name, file, lines) {
   writeLines(c(sprintf('LandisData  "%s"', name), lines), fs::path(dir, file))
   scen <- fs::path(dir, "scenario.txt")
   s <- readLines(scen)
@@ -1283,7 +1283,7 @@ test_that("NECN harvest reductions must have a row for every prescription", {
     CohortLeafRemoval = c(0.15, 1)
   )
   dir <- .add_necn(local_landis_scenario(), harvest = harvest)
-  .add_disturbance(
+  .add_extension(
     dir,
     "Biomass Harvest",
     "biomass-harvest.txt",
@@ -1314,7 +1314,7 @@ test_that("NECN fire reductions must cover the severities the fire extensions wr
     fixed = TRUE
   )
 
-  .add_disturbance(dir, "Social Climate Fire", "scrpple.txt", "Timestep  1")
+  .add_extension(dir, "Social Climate Fire", "scrpple.txt", "Timestep  1")
   expect_match(
     validate_landis_scenario(dir, error = FALSE),
     paste0(pre, "Dynamic Fire System and Social Climate Fire can write: 5, 6, 7, 8, 9, 10"),
@@ -1376,4 +1376,272 @@ test_that("NECN soil maps must hold values the parser accepts on active cells", 
     fixed = TRUE
   )
   expect_false(any(grepl("SoilDrainMapName", problems)))
+})
+
+## --- DGS Succession -----------------------------------------------------------
+
+## DGS has no upstream species CSV (its Core8 input, testing/Core8-DGS_version2.0, still has the old
+## inline table), so the fixture reuses the NECN rows above for the columns the two share, takes
+## AdvRoots and RootDepth from that Core8 table (BlackSpruce, WhiteSpruce, PaperBirch), and sets
+## CompLimit, which no upstream input sets, inside its range.
+.write_dgs_species <- function(file) {
+  df <- utils::read.csv(text = .necn_species_csv, colClasses = "character", check.names = FALSE)
+  df$MinSoilDrain <- NULL
+  df$AdvRoots <- c("TRUE", "FALSE", "FALSE")
+  df$RootDepth <- c("55", "100", "100")
+  df$CompLimit <- "1"
+  utils::write.csv(df, file, row.names = FALSE, quote = FALSE)
+}
+
+## soil values inside the ranges DGS reads (Extension-DGS-Succession@dde2677,
+## src/utility/ReadMaps.cs)
+.dgs_soil_values <- c(
+  SoilDepthMapName = 110,
+  SoilDrainMapName = 0.75,
+  SoilBaseFlowMapName = 0.4,
+  SoilStormFlowMapName = 0.4,
+  SoilFieldCapacityMapName = 0.15,
+  SoilWiltingPointMapName = 0.075,
+  SoilPercentSandMapName = 0.4,
+  SoilPercentClayMapName = 0.2,
+  SoilBulkDensityMapName = 1.3,
+  SoilParticleDensityMapName = 2.65,
+  InitialSOC_PrimaryMapName = 4500,
+  InitialSON_PrimaryMapName = 145,
+  InitialDeadWoodSurfaceMapName = 110,
+  InitialDeadCoarseRootsMapName = 50
+)
+
+## The fixture's scenario, switched to DGS Succession written by DGSSuccession$write(), with Output
+## Biomass Reclass unless `reclass` is FALSE.
+.add_dgs <- function(dir, harvest = NULL, reclass = TRUE) {
+  soil <- lapply(names(.dgs_soil_values), function(k) {
+    .write_necn_map(fs::path(dir, paste0(k, ".tif")), .dgs_soil_values[[k]])
+  })
+  names(soil) <- names(.dgs_soil_values)
+  .write_dgs_species(fs::path(dir, "dgs-species.csv"))
+  writeLines('LandisData  "Climate Config"', fs::path(dir, "climate-config.txt"))
+  fs::dir_create(fs::path(dir, c("SHAW", "GIPL")))
+  shaw <- c(
+    ListThus = "SHAW/thus.csv",
+    ShawGeneralInputs = "SHAW/general_input.txt",
+    ShawPlantTypes = "SHAW/plants.csv",
+    ShawSoilTypes = "SHAW/soils.csv",
+    GiplProperties = "GIPL/properties.txt"
+  )
+  for (f in shaw) {
+    writeLines("stub", fs::path(dir, f))
+  }
+  writeLines(
+    c("#General Shaw Gipl Config File", paste(names(shaw), shaw, sep = "\t\t")),
+    fs::path(dir, "ShawGiplConfig.txt")
+  )
+  DGSSuccession$new(
+    path = dir,
+    Timestep = 5L,
+    ClimateConfigFile = fs::path(dir, "climate-config.txt"),
+    AtmosphericNSlope = 0.0008,
+    AtmosphericNIntercept = 0.003,
+    InitialCommunities = fs::path(dir, "initial-communities.csv"),
+    InitialCommunitiesMap = fs::path(dir, "initial-communities.tif"),
+    Latitude = 65.6,
+    ShawGiplConfigFile = fs::path(dir, "ShawGiplConfig.txt"),
+    SoilMaps = soil,
+    InitialFineFuels = 0.1,
+    InitialMineralN = 1.697,
+    DenitrificationRate = 0.001,
+    DammMcNIPParameters = defaultDGSDammMcNIPParameters(),
+    SpeciesParameters = fs::path(dir, "dgs-species.csv"),
+    FireReductionParameters = prepDGSFireReductionParameters(),
+    HarvestReductionParameters = harvest
+  )$write()
+  scen <- fs::path(dir, "scenario.txt")
+  from <- '"Biomass Succession"( +)biomass-succession.txt'
+  writeLines(sub(from, '"DGS Succession"\\1dgs-succession.txt', readLines(scen)), scen)
+  if (reclass) {
+    .add_extension(dir, "Output Biomass Reclass", "output-reclass.txt", "Timestep  10")
+  }
+  invisible(dir)
+}
+
+test_that("a DGS scenario whose inputs agree with the core files validates", {
+  skip_if_not_installed("terra")
+  dir <- .add_dgs(local_landis_scenario())
+  expect_no_warning(problems <- validate_landis_scenario(dir, error = FALSE))
+  expect_equal(problems, character(0))
+})
+
+test_that("DGS Succession needs Output Biomass Reclass in the scenario", {
+  skip_if_not_installed("terra")
+  ## DGS reads each site's forest type from the "Output.ForestType" site variable with no null check
+  ## (src/PlugIn.cs:400-412); Output Biomass Reclass registers it
+  dir <- .add_dgs(local_landis_scenario(), reclass = FALSE)
+  expect_match(
+    validate_landis_scenario(dir, error = FALSE),
+    paste0(
+      "dgs-succession.txt: DGS Succession reads each site's forest type from Output Biomass ",
+      "Reclass, which is not in the scenario"
+    ),
+    all = FALSE,
+    fixed = TRUE
+  )
+})
+
+test_that("DGS species parameters must match the core species, with known columns in range", {
+  skip_if_not_installed("terra")
+  dir <- .add_dgs(local_landis_scenario())
+  .edit_csv(fs::path(dir, "dgs-species.csv"), function(df) {
+    df$SpeciesCode[[2]] <- "abiebals"
+    df$CompLimit[[1]] <- "0"
+    df$AdvRoots[[1]] <- "Y"
+    df$Foo <- "1"
+    df <- df[names(df) != "RootDepth"]
+    rbind(df, transform(df[3, ], SpeciesCode = "tsugcana"))
+  })
+
+  expect_warning(
+    problems <- validate_landis_scenario(dir, error = FALSE),
+    "dgs-succession.txt [SpeciesParameters]: columns DGS does not read: Foo",
+    fixed = TRUE
+  )
+  pre <- "dgs-succession.txt [SpeciesParameters]: "
+  for (p in c(
+    "columns missing: RootDepth",
+    "not in the core species file: tsugcana",
+    "species listed twice: abiebals",
+    "core species with no row (their parameters default to 0): picemari",
+    "CompLimit must be a number from 0.00000001 to 5: abiebals (0)",
+    "AdvRoots must be TRUE or FALSE: abiebals (Y)"
+  )) {
+    expect_match(problems, paste0(pre, p), all = FALSE, fixed = TRUE)
+  }
+})
+
+test_that("the CSV type check follows the parser that reads the file", {
+  ## NECN's CSVParser has a TRUE/FALSE column type; the Library-Initial-Community@5dc6dd2 parser DGS
+  ## uses has not (CSVParser.cs:60-110), so "TRUE" in a column of whole numbers cannot be stored
+  spec <- data.frame(column = "AdvRoots", type = "bool", lo = -Inf, hi = Inf, required = TRUE)
+  df <- data.frame(SpeciesCode = c("sp1", "sp2"), AdvRoots = c("1", "TRUE"))
+  expect_match(
+    .landis_check_csv_columns(df, spec, "SpeciesCode")$problems,
+    paste0(
+      "AdvRoots is read as TRUE or FALSE, the type of its first 5 rows, so these cannot be ",
+      "stored: sp1 (1)"
+    ),
+    fixed = TRUE
+  )
+  expect_match(
+    .landis_check_csv_columns(df, spec, "SpeciesCode", bools = FALSE)$problems,
+    paste0(
+      "AdvRoots is read as whole numbers, the type of its first 5 rows, so these cannot be ",
+      "stored: sp2 (TRUE)"
+    ),
+    fixed = TRUE
+  )
+
+  ## a column of TRUE/FALSE is text to this parser, and Convert.ToBoolean("1") throws
+  df <- data.frame(SpeciesCode = paste0("sp", 1:6), AdvRoots = c(rep(c("TRUE", "FALSE"), 2:3), "1"))
+  expect_match(
+    .landis_check_csv_columns(df, spec, "SpeciesCode", bools = FALSE)$problems,
+    paste0(
+      "AdvRoots is read as text, the type of its first 5 rows, so these cannot be read as TRUE or ",
+      "FALSE: sp6 (1)"
+    ),
+    fixed = TRUE
+  )
+})
+
+test_that("DGS fire reductions must cover the severities the fire extensions write", {
+  skip_if_not_installed("terra")
+  dir <- .add_dgs(local_landis_scenario())
+  dgs <- fs::path(dir, "dgs-succession.txt")
+  writeLines(grep("^5    ", readLines(dgs), value = TRUE, invert = TRUE), dgs)
+  expect_match(
+    validate_landis_scenario(dir, error = FALSE),
+    paste0(
+      "dgs-succession.txt [FireReductionParameters]: no row for fire severity, which Dynamic Fire ",
+      "System can write: 5"
+    ),
+    all = FALSE,
+    fixed = TRUE
+  )
+})
+
+test_that("DGS warns on harvest prescriptions with no reduction row", {
+  skip_if_not_installed("terra")
+  ## DGS matches names exactly once trimmed of spaces, and for a prescription with no row it logs a
+  ## line and applies no reductions (src/HarvestEffects.cs:178-191)
+  harvest <- data.frame(
+    PrescriptionName = c("MaxAgeClearcut", "Patch*"),
+    DeadWoodReduction = c(0.5, 1),
+    DeadLitterReduction = c(0.15, 1),
+    SOMReduction = c(0.2, 1),
+    CohortWoodRemoval = c(0.8, 1),
+    CohortLeafRemoval = c(0.15, 1)
+  )
+  dir <- .add_dgs(local_landis_scenario(), harvest = harvest)
+  .add_extension(
+    dir,
+    "Biomass Harvest",
+    "biomass-harvest.txt",
+    c("Timestep  10", "Prescription  MaxAgeClearcut", "Prescription  PatchCutting")
+  )
+  expect_warning(
+    problems <- validate_landis_scenario(dir, error = FALSE),
+    paste0(
+      "dgs-succession.txt [HarvestReductionParameters]: no row for prescriptions in ",
+      "biomass-harvest.txt; DGS only logs a line when they harvest and applies no reductions: ",
+      "PatchCutting"
+    ),
+    fixed = TRUE
+  )
+  expect_false(any(grepl("HarvestReductionParameters", problems)))
+})
+
+test_that("the DGS SHAW/GIPL config names its five input files, and they exist", {
+  skip_if_not_installed("terra")
+  ## src/PlugIn.cs:942-966
+  dir <- .add_dgs(local_landis_scenario())
+  cfg <- fs::path(dir, "ShawGiplConfig.txt")
+  writeLines(grep("^GiplProperties", readLines(cfg), value = TRUE, invert = TRUE), cfg)
+  fs::file_delete(fs::path(dir, "SHAW/plants.csv"))
+
+  problems <- validate_landis_scenario(dir, error = FALSE)
+  pre <- "dgs-succession.txt [ShawGiplConfigFile]: "
+  expect_match(problems, paste0(pre, "keys missing: GiplProperties"), all = FALSE, fixed = TRUE)
+  expect_match(
+    problems,
+    paste0(pre, "files not found: ShawPlantTypes (SHAW/plants.csv)"),
+    all = FALSE,
+    fixed = TRUE
+  )
+})
+
+test_that("DGS soil maps must hold values the parser accepts on active cells", {
+  skip_if_not_installed("terra")
+  dir <- .add_dgs(local_landis_scenario())
+  active <- which(as.vector(t(.landis_test_mask())))
+  set <- function(key, cells, values) {
+    f <- fs::path(dir, paste0(key, ".tif"))
+    r <- terra::rast(f)
+    v <- terra::values(r, mat = FALSE)
+    v[cells] <- values
+    terra::values(r) <- v
+    terra::writeRaster(r, paste0(f, ".new.tif"), datatype = "FLT4S", overwrite = TRUE)
+    fs::file_move(paste0(f, ".new.tif"), f)
+  }
+  set("SoilBulkDensityMapName", active[1], 11)
+  set("InitialSOC_PrimaryMapName", active[1], 1)
+  ## DGS stops only when the wilting point is above field capacity (ReadMaps.cs:219-221)
+  set("SoilWiltingPointMapName", active[2:3], c(0.15, 0.2))
+
+  problems <- validate_landis_scenario(dir, error = FALSE)
+  pre <- "dgs-succession.txt "
+  for (p in c(
+    "[SoilBulkDensityMapName]: 1 active cell(s) outside [0, 10]: 11",
+    "[InitialSOC_PrimaryMapName]: 1 active cell(s) outside (1, 100000]: 1",
+    "[SoilWiltingPointMapName]: wilting point is above field capacity on 1 active cell(s)"
+  )) {
+    expect_match(problems, paste0(pre, p), all = FALSE, fixed = TRUE)
+  }
 })
