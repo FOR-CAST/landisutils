@@ -27,17 +27,22 @@
   "InitialDeadCoarseRootsMapName"
 )
 
-#' Allowed keys in `NECNSuccession$OptionalClimateMaps`
+## The three key vectors below are each in the order the parser reads them
+## (Extension-NECN-Succession@2b3aa3e, src/utility/InputParameterParser.cs): every key is optional,
+## and an optional key out of order is left unread, so the next required keyword fails. Each output
+## map name is followed by its frequency.
+
+#' Allowed keys in `NECNSuccession$OptionalClimateMaps` (parser lines 169-198)
 #' @keywords internal
 .necnOptionalClimateMapKeys <- c(
-  "SlopeMapName",
-  "AspectMapName",
   "NormalSWAMapName",
   "NormalCWDMapName",
-  "NormalTempMapName"
+  "NormalTempMapName",
+  "SlopeMapName",
+  "AspectMapName"
 )
 
-#' Allowed keys in `NECNSuccession$OutputMaps`, from Table 3 of user guide.
+#' Allowed keys in `NECNSuccession$OutputMaps` (parser lines 366-419)
 #' @keywords internal
 .necnOutputMapKeys <- c(
   "ANPPMapName",
@@ -45,19 +50,22 @@
   "ANEEMapName",
   "ANEEMapFrequency",
   "SoilCarbonMapName",
+  "SoilCarbonMapFrequency",
   "SoilNitrogenMapName",
-  "TotalCMapName"
+  "SoilNitrogenMapFrequency",
+  "TotalCMapName",
+  "TotalCMapFrequency"
 )
 
-#' Allowed keys in `NECNSuccession$VariableOverrides`
+#' Allowed keys in `NECNSuccession$VariableOverrides` (parser lines 330-364)
 #' @keywords internal
 .necnVariableOverrideKeys <- c(
-  "Stormflow",
-  "WaterFactor1",
-  "WaterFactor2",
-  "AnaerobicFactor1",
-  "AnaerobicFactor2",
-  "AnaerobicFactor3"
+  "StormFlowOverride",
+  "WaterLossFactor1Override",
+  "WaterLossFactor2Override",
+  "AnaerobicFactor1Override",
+  "AnaerobicFactor2Override",
+  "AnaerobicFactor3Override"
 )
 
 #' NECN Succession Extension
@@ -95,8 +103,8 @@ NECNSuccession <- R6Class(
     #'   and initial soil organic matter / dead wood map inputs. Keys must match
     #'   the NECN keywords (Tables 1 and 2 of the user guide): `r .fmtKeys(.necnSoilMapKeys)`.
     #' @param OptionalClimateMaps (Optional) Named list of relative file paths for
-    #'   any of `SlopeMapName`, `AspectMapName`, `NormalSWAMapName`,
-    #'   `NormalCWDMapName`, `NormalTempMapName`.
+    #'   any of `r .fmtKeys(.necnOptionalClimateMapKeys)`. They are written in
+    #'   that order, the order the parser reads them.
     #' @param CalibrateMode Logical, or character indicating "yes" or "no".
     #' @param SmokeModelOutputs Logical, or character indicating "yes" or "no".
     #' @param Write_SWA_Maps Logical, or character indicating "yes" or "no".
@@ -105,28 +113,39 @@ NECNSuccession <- R6Class(
     #' @param Write_Species_Drought_Maps Logical, or character indicating
     #'   "yes" or "no".
     #' @param WaterDecayFunction Character. One of `"Linear"` or `"Ratio"`.
-    #' @param ProbabilityEstablishAdjust Numeric. Multiplier applied to the
-    #'   probability of establishment. Default `1.0`.
-    #' @param InitialMineralN Numeric. Initial mineral N ($g/m^2$).
+    #' @param ProbabilityEstablishAdjust Numeric in `[0, 1]`. Multiplier applied
+    #'   to the probability of establishment. Default `1.0`.
+    #' @param InitialMineralN Numeric in `[0, 5000]`. Initial mineral N ($g/m^2$).
     #' @param InitialFineFuels Numeric in `[0, 1]`. Fraction of initial dead wood
     #'   allocated to fine fuels.
-    #' @param AtmosphericNSlope Numeric. Slope for linear N-deposition model.
-    #' @param AtmosphericNIntercept Numeric. Intercept for linear N-deposition model.
-    #' @param Latitude Numeric. Study-site latitude (degrees).
+    #' @param AtmosphericNSlope Numeric in `[-1, 2]`. Slope for linear
+    #'   N-deposition model. Set it and `AtmosphericNIntercept` both to -1 to
+    #'   take N deposition from the climate library instead, or both to 0 or
+    #'   more; `$write()` refuses any other pair.
+    #' @param AtmosphericNIntercept Numeric in `[-1, 2]`. Intercept for linear
+    #'   N-deposition model; see `AtmosphericNSlope`.
+    #' @param Latitude Numeric in `[0, 70]`. Study-site latitude (degrees).
     #' @param DenitrificationRate Numeric in `[0, 1]`. Monthly fraction of mineral
     #'   N lost through ammonia volatilization and denitrification.
-    #' @param DecayRateSurf Numeric in `[0, 1]`. Max decay rate of SOM1-surface pool.
-    #' @param DecayRateSOM1 Numeric in `[0, 1]`. Max decay rate of SOM1-soil pool.
+    #' @param DecayRateSurf Numeric in `[0, 10]`. Max decay rate of SOM1-surface pool.
+    #' @param DecayRateSOM1 Numeric in `[0, 10]`. Max decay rate of SOM1-soil pool.
     #' @param DecayRateSOM2 Numeric in `[0, 1]`. Max decay rate of SOM2 (slow) pool.
     #' @param DecayRateSOM3 Numeric in `[0, 1]`. Max decay rate of SOM3 (passive) pool.
-    #' @param GrassThresholdMultiplier (Optional) Numeric. Grass/tree competition
-    #'   multiplier; see user guide §2.28.
+    #' @param GrassThresholdMultiplier (Optional) Numeric in `[0, 10]`.
+    #'   Grass/tree competition multiplier; see user guide §2.28.
     #' @param OutputMaps (Optional) Named list of optional output-map keywords and values.
     #'   See table 3 of the user guide. Allowed names: `r .fmtKeys(.necnOutputMapKeys)`.
-    #'   `*MapName` values are file-name templates and must contain the literal
-    #'   `{timestep}` placeholder (user guide §2.29), e.g.
-    #'   `"NECN/ANPP-{timestep}.tif"`.
+    #'   Each `*MapName`, one word, needs its `*MapFrequency`, a whole number of 1
+    #'   or more. NECN v8 ignores both values: it writes its maps every
+    #'   succession timestep whether or not these are set, to fixed paths such as
+    #'   `NECN/AG_NPP-{timestep}.tif`, `NECN/ANEE-{timestep}.tif`,
+    #'   `NECN/SOMTC-{timestep}.tif`, `NECN/SoilN-{timestep}.tif` and
+    #'   `NECN/TotalC-{timestep}.tif`. A `*MapName` only adds the map to the
+    #'   run's metadata.
     #' @param CreateInputCommunityMaps Logical, or character indicating "yes" or "no".
+    #' @param InputCommunityMapFrequency Integer. How often, in years, to write
+    #'   the input community maps; a whole number of 1 or more, required when
+    #'   `CreateInputCommunityMaps` is `TRUE`.
     #' @param VariableOverrides (Optional) Named list of numeric override values.
     #'   Allowed names: `r .fmtKeys(.necnVariableOverrideKeys)`.
     #' @param SpeciesParameters Character. Relative file path to the
@@ -140,7 +159,8 @@ NECNSuccession <- R6Class(
     #'   extension is used.
     #' @param HarvestReductionParameters (Optional) `data.frame` with columns
     #'   `PrescriptionName`, `DeadWoodReduction`, `DeadLitterReduction`,
-    #'   `CohortWoodRemoval`, `CohortLeafRemoval`.
+    #'   `SOMReduction`, `CohortWoodRemoval`, `CohortLeafRemoval`. Without one,
+    #'   the table's keyword is written with no rows, as the parser requires it.
     initialize = function(
       path,
       Timestep = 10L,
@@ -171,6 +191,7 @@ NECNSuccession <- R6Class(
       GrassThresholdMultiplier = NULL,
       OutputMaps = NULL,
       CreateInputCommunityMaps = NULL,
+      InputCommunityMapFrequency = NULL,
       VariableOverrides = NULL,
       SpeciesParameters = NULL,
       DroughtMortalityParameters = NULL,
@@ -215,6 +236,7 @@ NECNSuccession <- R6Class(
       self$GrassThresholdMultiplier <- GrassThresholdMultiplier
       self$OutputMaps <- OutputMaps
       self$CreateInputCommunityMaps <- CreateInputCommunityMaps %||% FALSE
+      self$InputCommunityMapFrequency <- InputCommunityMapFrequency
       self$VariableOverrides <- VariableOverrides
       self$SpeciesParameters <- SpeciesParameters
       self$DroughtMortalityParameters <- DroughtMortalityParameters
@@ -243,6 +265,15 @@ NECNSuccession <- R6Class(
         !is.null(self$SpeciesParameters),
         !is.null(self$FireReductionParameters)
       )
+      icMaps <- isTRUE(self$CreateInputCommunityMaps == "yes")
+      if (icMaps && is.null(self$InputCommunityMapFrequency)) {
+        stop("CreateInputCommunityMaps needs InputCommunityMapFrequency", call. = FALSE)
+      }
+      .checkNDeposition(self$AtmosphericNSlope, self$AtmosphericNIntercept)
+      ## optional keys in the parser's order (see .necnOptionalClimateMapKeys)
+      inOrder <- function(x, keys) {
+        unlist(lapply(intersect(keys, names(x)), function(k) insertValue(k, x[[k]])))
+      }
 
       writeLines(
         c(
@@ -253,9 +284,12 @@ NECNSuccession <- R6Class(
           insertFile("InitialCommunitiesMap", self$InitialCommunitiesMap),
           insertFile("ClimateConfigFile", self$ClimateConfigFile),
           unlist(lapply(.necnSoilMapKeys, function(k) insertFile(k, self$SoilMaps[[k]]))),
-          unlist(lapply(names(self$OptionalClimateMaps %||% list()), function(k) {
-            insertFile(k, self$OptionalClimateMaps[[k]])
-          })),
+          unlist(lapply(
+            intersect(.necnOptionalClimateMapKeys, names(self$OptionalClimateMaps)),
+            \(k) {
+              insertFile(k, self$OptionalClimateMaps[[k]])
+            }
+          )),
           insertValue("CalibrateMode", self$CalibrateMode),
           insertValue("SmokeModelOutputs", self$SmokeModelOutputs),
           insertValue("Write_SWA_Maps", self$Write_SWA_Maps),
@@ -277,26 +311,23 @@ NECNSuccession <- R6Class(
           if (!is.null(self$GrassThresholdMultiplier)) {
             insertValue("GrassThresholdMultiplier", self$GrassThresholdMultiplier)
           },
-          unlist(lapply(names(self$OutputMaps %||% list()), function(k) {
-            insertValue(k, self$OutputMaps[[k]])
-          })),
-          ## Only emit CreateInputCommunityMaps when "yes": when "no", the
-          ## parser still expects an InputCommunityMapFrequency keyword to
-          ## follow, and we don't currently generate one.
-          if (isTRUE(self$CreateInputCommunityMaps == "yes")) {
-            insertValue("CreateInputCommunityMaps", "yes")
+          ## The parser reads CreateInputCommunityMaps as text, so ANY value, "no" included, turns
+          ## the maps on and must be followed by InputCommunityMapFrequency (parser lines 319-328):
+          ## write the pair only when the maps are wanted.
+          if (icMaps) {
+            c(
+              insertValue("CreateInputCommunityMaps", "yes"),
+              insertValue("InputCommunityMapFrequency", self$InputCommunityMapFrequency)
+            )
           },
-          unlist(lapply(names(self$VariableOverrides %||% list()), function(k) {
-            insertValue(k, self$VariableOverrides[[k]])
-          })),
+          inOrder(self$VariableOverrides, .necnVariableOverrideKeys),
+          inOrder(self$OutputMaps, .necnOutputMapKeys),
           insertFile("SpeciesParameters", self$SpeciesParameters),
           if (!is.null(self$DroughtMortalityParameters)) {
             insertFile("DroughtMortalityParameters", self$DroughtMortalityParameters)
           },
           insertNECNFireReductionParameters(self$FireReductionParameters),
-          if (!is.null(self$HarvestReductionParameters)) {
-            insertNECNHarvestReductionParameters(self$HarvestReductionParameters)
-          }
+          insertNECNHarvestReductionParameters(self$HarvestReductionParameters)
         ),
         file.path(self$path, self$files[1])
       )
@@ -348,6 +379,7 @@ NECNSuccession <- R6Class(
     .GrassThresholdMultiplier = NULL,
     .OutputMaps = NULL,
     .CreateInputCommunityMaps = NULL,
+    .InputCommunityMapFrequency = NULL,
     .VariableOverrides = NULL,
     .SpeciesParameters = NULL,
     .DroughtMortalityParameters = NULL,
@@ -491,21 +523,25 @@ NECNSuccession <- R6Class(
       }
     },
 
-    #' @field ProbabilityEstablishAdjust Numeric.
+    ## Ranges below are the parser's VerifyRange() and setter checks
+    ## (Extension-NECN-Succession@2b3aa3e, src/utility/InputParameters.cs:301-302, :1071-1127).
+
+    #' @field ProbabilityEstablishAdjust Numeric in `[0, 1]`.
     ProbabilityEstablishAdjust = function(value) {
       if (missing(value)) {
         return(private$.ProbabilityEstablishAdjust)
       } else {
-        stopifnot(is.numeric(value), value >= 0)
+        .checkValue(value, "ProbabilityEstablishAdjust", 0, 1)
         private$.ProbabilityEstablishAdjust <- value
       }
     },
 
-    #' @field InitialMineralN Numeric (g m-2).
+    #' @field InitialMineralN Numeric in `[0, 5000]` (g m-2).
     InitialMineralN = function(value) {
       if (missing(value)) {
         return(private$.InitialMineralN)
       } else {
+        .checkValue(value, "InitialMineralN", 0, 5000)
         private$.InitialMineralN <- value
       }
     },
@@ -515,39 +551,37 @@ NECNSuccession <- R6Class(
       if (missing(value)) {
         return(private$.InitialFineFuels)
       } else {
-        if (!is.null(value)) {
-          stopifnot(value >= 0, value <= 1)
-        }
+        .checkValue(value, "InitialFineFuels", 0, 1)
         private$.InitialFineFuels <- value
       }
     },
 
-    #' @field AtmosphericNSlope Numeric.
+    #' @field AtmosphericNSlope Numeric in `[-1, 2]`.
     AtmosphericNSlope = function(value) {
       if (missing(value)) {
         return(private$.AtmosphericNSlope)
       } else {
+        .checkValue(value, "AtmosphericNSlope", -1, 2)
         private$.AtmosphericNSlope <- value
       }
     },
 
-    #' @field AtmosphericNIntercept Numeric.
+    #' @field AtmosphericNIntercept Numeric in `[-1, 2]`.
     AtmosphericNIntercept = function(value) {
       if (missing(value)) {
         return(private$.AtmosphericNIntercept)
       } else {
+        .checkValue(value, "AtmosphericNIntercept", -1, 2)
         private$.AtmosphericNIntercept <- value
       }
     },
 
-    #' @field Latitude Numeric (degrees).
+    #' @field Latitude Numeric in `[0, 70]` (degrees).
     Latitude = function(value) {
       if (missing(value)) {
         return(private$.Latitude)
       } else {
-        if (!is.null(value)) {
-          stopifnot(value >= -90, value <= 90)
-        }
+        .checkValue(value, "Latitude", 0, 70)
         private$.Latitude <- value
       }
     },
@@ -557,33 +591,27 @@ NECNSuccession <- R6Class(
       if (missing(value)) {
         return(private$.DenitrificationRate)
       } else {
-        if (!is.null(value)) {
-          stopifnot(value >= 0, value <= 1)
-        }
+        .checkValue(value, "DenitrificationRate", 0, 1)
         private$.DenitrificationRate <- value
       }
     },
 
-    #' @field DecayRateSurf Numeric in `[0, 1]`.
+    #' @field DecayRateSurf Numeric in `[0, 10]`.
     DecayRateSurf = function(value) {
       if (missing(value)) {
         return(private$.DecayRateSurf)
       } else {
-        if (!is.null(value)) {
-          stopifnot(value >= 0, value <= 1)
-        }
+        .checkValue(value, "DecayRateSurf", 0, 10)
         private$.DecayRateSurf <- value
       }
     },
 
-    #' @field DecayRateSOM1 Numeric in `[0, 1]`.
+    #' @field DecayRateSOM1 Numeric in `[0, 10]`.
     DecayRateSOM1 = function(value) {
       if (missing(value)) {
         return(private$.DecayRateSOM1)
       } else {
-        if (!is.null(value)) {
-          stopifnot(value >= 0, value <= 1)
-        }
+        .checkValue(value, "DecayRateSOM1", 0, 10)
         private$.DecayRateSOM1 <- value
       }
     },
@@ -593,9 +621,7 @@ NECNSuccession <- R6Class(
       if (missing(value)) {
         return(private$.DecayRateSOM2)
       } else {
-        if (!is.null(value)) {
-          stopifnot(value >= 0, value <= 1)
-        }
+        .checkValue(value, "DecayRateSOM2", 0, 1)
         private$.DecayRateSOM2 <- value
       }
     },
@@ -605,27 +631,25 @@ NECNSuccession <- R6Class(
       if (missing(value)) {
         return(private$.DecayRateSOM3)
       } else {
-        if (!is.null(value)) {
-          stopifnot(value >= 0, value <= 1)
-        }
+        .checkValue(value, "DecayRateSOM3", 0, 1)
         private$.DecayRateSOM3 <- value
       }
     },
 
-    #' @field GrassThresholdMultiplier Numeric.
+    #' @field GrassThresholdMultiplier Numeric in `[0, 10]`.
     GrassThresholdMultiplier = function(value) {
       if (missing(value)) {
         return(private$.GrassThresholdMultiplier)
       } else {
+        .checkValue(value, "GrassThresholdMultiplier", 0, 10)
         private$.GrassThresholdMultiplier <- value
       }
     },
 
     #' @field OutputMaps Named list. See table 3 of the user guide.
-    #'   Allowed names: `r .fmtKeys(.necnOutputMapKeys)`. `*MapName` values are file-name
-    #'   templates and must contain the literal `{timestep}` placeholder
-    #'   (user guide §2.29) -- LANDIS-II replaces it with the simulation
-    #'   year, e.g. `"NECN/ANPP-{timestep}.tif"`.
+    #'   Allowed names: `r .fmtKeys(.necnOutputMapKeys)`. Each `*MapName`, one
+    #'   word, needs its `*MapFrequency`, a whole number of 1 or more. NECN
+    #'   ignores both values (see the `OutputMaps` argument).
     OutputMaps = function(value) {
       if (missing(value)) {
         return(private$.OutputMaps)
@@ -635,13 +659,35 @@ NECNSuccession <- R6Class(
           return(invisible())
         }
         stopifnot(is.list(value), !is.null(names(value)), all(names(value) %in% .necnOutputMapKeys))
+        ## each name needs its frequency and each frequency its name (parser lines 366-419)
+        partner <- ifelse(
+          endsWith(names(value), "MapName"),
+          sub("MapName$", "MapFrequency", names(value)),
+          sub("MapFrequency$", "MapName", names(value))
+        )
+        if (any(!partner %in% names(value))) {
+          stop(
+            "OutputMaps entries come in name and frequency pairs; missing: ",
+            paste(partner[!partner %in% names(value)], collapse = ", "),
+            call. = FALSE
+          )
+        }
         for (k in names(value)) {
-          if (endsWith(k, "MapName")) {
-            stopifnot(
-              "OutputMaps `*MapName` values must contain the literal `{timestep}` placeholder." = is.character(value[[
-                k
-              ]]) &&
-                grepl("{timestep}", value[[k]], fixed = TRUE)
+          if (endsWith(k, "MapFrequency")) {
+            .checkValue(value[[k]], paste0("OutputMaps$", k), lo = 1, whole = TRUE)
+          }
+          ## NECN reads the name as one word and never uses it, so nothing else is required of it
+          ## (Extension-NECN-Succession@2b3aa3e, src/PlugIn.cs:224, src/Outputs.cs:591-720)
+          v <- value[[k]]
+          if (
+            endsWith(k, "MapName") && !(is.character(v) && length(v) == 1L && grepl("^\\S+$", v))
+          ) {
+            stop(
+              "OutputMaps$",
+              k,
+              " must be one word; got ",
+              paste(format(v), collapse = ", "),
+              call. = FALSE
             )
           }
         }
@@ -658,6 +704,17 @@ NECNSuccession <- R6Class(
       }
     },
 
+    #' @field InputCommunityMapFrequency Integer of 1 or more.
+    InputCommunityMapFrequency = function(value) {
+      if (missing(value)) {
+        return(private$.InputCommunityMapFrequency)
+      } else {
+        ## the run divides the year by this frequency (PlugIn.cs:227)
+        .checkValue(value, "InputCommunityMapFrequency", lo = 1, whole = TRUE)
+        private$.InputCommunityMapFrequency <- value
+      }
+    },
+
     #' @field VariableOverrides Named list. Allowed names: `r .fmtKeys(.necnVariableOverrideKeys)`.
     VariableOverrides = function(value) {
       if (missing(value)) {
@@ -667,11 +724,20 @@ NECNSuccession <- R6Class(
           private$.VariableOverrides <- NULL
           return(invisible())
         }
-        stopifnot(
-          is.list(value),
-          !is.null(names(value)),
-          all(names(value) %in% .necnVariableOverrideKeys)
-        )
+        stopifnot(is.list(value), !is.null(names(value)))
+        unknown <- setdiff(names(value), .necnVariableOverrideKeys)
+        if (length(unknown) > 0L) {
+          stop(
+            "VariableOverrides: unknown names ",
+            paste(unknown, collapse = ", "),
+            "; NECN reads ",
+            paste(.necnVariableOverrideKeys, collapse = ", "),
+            call. = FALSE
+          )
+        }
+        for (k in names(value)) {
+          .checkValue(value[[k]], paste0("VariableOverrides$", k))
+        }
         private$.VariableOverrides <- value
       }
     },
@@ -771,18 +837,15 @@ prepNECNFireReductionParameters <- function(df = NULL) {
 #'
 #' @keywords internal
 insertNECNFireReductionParameters <- function(df) {
-  stopifnot(
-    is.data.frame(df),
-    all(
-      c(
-        "FireSeverity",
-        "CoarseDebrisReduction",
-        "FineLitterReduction",
-        "CohortWoodReduction",
-        "CohortLeafReduction",
-        "SOMReduction"
-      ) %in%
-        colnames(df)
+  .checkFireReductions(
+    df,
+    c(
+      "FireSeverity",
+      "CoarseDebrisReduction",
+      "FineLitterReduction",
+      "CohortWoodReduction",
+      "CohortLeafReduction",
+      "SOMReduction"
     )
   )
 
@@ -812,7 +875,8 @@ insertNECNFireReductionParameters <- function(df) {
 #' @param df `data.frame` with columns `PrescriptionName`, `DeadWoodReduction`,
 #'   `DeadLitterReduction`, `SOMReduction`, `CohortWoodRemoval`, `CohortLeafRemoval`.
 #'   `SOMReduction` is required by the runtime NECN parser even though the v8
-#'   user guide §2.35 documents only the other four numeric columns.
+#'   user guide §2.35 documents only the other four numeric columns. `NULL`
+#'   writes the keyword with no rows, which the parser requires.
 #'
 #' @template return_insert
 #'
@@ -828,10 +892,8 @@ insertNECNHarvestReductionParameters <- function(df) {
     "CohortWoodRemoval",
     "CohortLeafRemoval"
   )
-  stopifnot(is.data.frame(df), all(cols %in% colnames(df)))
-
-  for (col in cols[-1]) {
-    stopifnot(all(df[[col]] >= 0.0), all(df[[col]] <= 1.0))
+  if (!is.null(df)) {
+    .checkHarvestReductions(df, cols)
   }
 
   c(
@@ -839,9 +901,11 @@ insertNECNHarvestReductionParameters <- function(df) {
     glue::glue(">>  Name    DeadWood    DeadLitter    SOM         Cohort        Cohort"),
     glue::glue(">>          Reduction   Reduction     Reduction   WoodRemoval   LeafRemoval"),
     glue::glue(">>  --------------------------------------------------------------"),
-    apply(df[, cols, drop = FALSE], 1, function(x) {
-      glue::glue_collapse(x, sep = "    ")
-    }),
+    if (!is.null(df)) {
+      apply(df[, cols, drop = FALSE], 1, function(x) {
+        glue::glue_collapse(x, sep = "    ")
+      })
+    },
     glue::glue("") ## add blank line after each item group
   )
 }

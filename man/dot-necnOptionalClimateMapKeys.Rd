@@ -2,11 +2,11 @@
 % Please edit documentation in R/ext_necn_succession.R
 \name{.necnOptionalClimateMapKeys}
 \alias{.necnOptionalClimateMapKeys}
-\title{Allowed keys in \code{NECNSuccession$OptionalClimateMaps}}
+\title{Allowed keys in \code{NECNSuccession$OptionalClimateMaps} (parser lines 169-198)}
 \usage{
 .necnOptionalClimateMapKeys
 }
 \description{
-Allowed keys in \code{NECNSuccession$OptionalClimateMaps}
+Allowed keys in \code{NECNSuccession$OptionalClimateMaps} (parser lines 169-198)
 }
 \keyword{internal}

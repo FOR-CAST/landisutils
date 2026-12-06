@@ -73,6 +73,7 @@
       }
       invisible(NULL)
     },
+    messages = function() msgs,
     stop_if_any = function(subject) {
       if (length(msgs) > 0L) {
         stop(
@@ -85,6 +86,42 @@
       invisible(NULL)
     }
   )
+}
+
+## One number from `lo` to `hi`, the check a LANDIS-II parser's VerifyRange() makes; `whole` also
+## requires a whole number. NULL passes, for an optional field left unset. Stops naming the field and
+## the value.
+.checkValue <- function(value, name, lo = -Inf, hi = Inf, whole = FALSE) {
+  if (is.null(value)) {
+    return(invisible(NULL))
+  }
+  ok <- is.numeric(value) && length(value) == 1L && !is.na(value) && value >= lo && value <= hi
+  if (!ok || (whole && value != round(value))) {
+    stop(
+      name,
+      " must be ",
+      if (whole) "a whole number" else "a number",
+      .rangeText(lo, hi),
+      "; got ",
+      paste(format(value), collapse = ", "),
+      call. = FALSE
+    )
+  }
+  invisible(value)
+}
+
+## " from lo to hi", " of lo or more" or " of hi or less" for a message, "" when unbounded.
+.rangeText <- function(lo = -Inf, hi = Inf) {
+  num <- function(x) format(x, scientific = FALSE, trim = TRUE)
+  if (is.finite(lo) && is.finite(hi)) {
+    paste0(" from ", num(lo), " to ", num(hi))
+  } else if (is.finite(lo)) {
+    paste0(" of ", num(lo), " or more")
+  } else if (is.finite(hi)) {
+    paste0(" of ", num(hi), " or less")
+  } else {
+    ""
+  }
 }
 
 #' @keywords internal

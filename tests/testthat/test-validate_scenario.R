@@ -186,6 +186,25 @@ test_that("output maps LANDIS-II cannot create are caught", {
   expect_match(problems, ".bin, .bmp, .gis, .img, .ingr, .tif or .vrt", fixed = TRUE)
 })
 
+test_that("NECN output map names, which NECN never uses, are neither inputs nor checked outputs", {
+  skip_if_not_installed("terra")
+  dir <- local_landis_scenario()
+  ## NECN writes its maps to fixed paths and ignores these names (Extension-NECN-Succession@2b3aa3e,
+  ## src/Outputs.cs:591-720), so any one word is fine and none names a file to look for.
+  writeLines(
+    c(
+      readLines(fs::path(dir, "biomass-succession.txt")),
+      "ANPPMapName    anpp.tif",
+      "ANPPMapFrequency    10",
+      "TotalCMapName    totalc-{timestep}.asc",
+      "TotalCMapFrequency    10"
+    ),
+    fs::path(dir, "biomass-succession.txt")
+  )
+
+  expect_equal(validate_landis_scenario(dir, error = FALSE), character(0))
+})
+
 ## --- initial communities ----------------------------------------------------
 
 test_that("unresolved initial-communities map codes are caught, but one empty community is not", {
@@ -762,4 +781,1056 @@ test_that("a climate config without spin-up climate validates", {
   writeLines(grep("^SpinUp", readLines(cfg), value = TRUE, invert = TRUE), cfg)
 
   expect_equal(validate_landis_scenario(dir, error = FALSE), character(0))
+})
+
+## Biomass Succession tables, written by the package's own insert*() and prep*() functions, appended
+## to the fixture's stub biomass-succession.txt. Core8 values (see test-ext_biomass_succession.R),
+## renamed to the fixture's ecoregions and species.
+.add_biomass_tables <- function(dir) {
+  pct <- c("25%", "45%", "56%", "70%", "90%")
+  mrb <- data.frame(
+    ShadeClass = c(NA, 1:5),
+    E1 = c("eco1", pct),
+    E2 = c("eco2", pct),
+    stringsAsFactors = FALSE
+  )
+  sl <- data.frame(
+    class = 1:5,
+    X0 = c(1, 1, 1, 1, 0.1),
+    X1 = c(0.5, 1, 1, 1, 0.5),
+    X2 = c(0.25, 0.5, 1, 1, 1),
+    X3 = c(0, 0.25, 0.5, 1, 1),
+    X4 = c(0, 0, 0.25, 0.5, 1),
+    X5 = c(0, 0, 0, 0.25, 1)
+  )
+  spp <- data.frame(
+    SpeciesCode = c("abiebals", "picemari", "pinubank"),
+    LeafLongevity = c(3, 3, 2),
+    WoodDecayRate = 0.1,
+    MortalityCurve = 10,
+    GrowthCurve = 0.25,
+    LeafLignin = 0.2,
+    ShadeTolerance = c(5L, 4L, 1L),
+    FireTolerance = c(1L, 2L, 3L)
+  )
+  utils::write.csv(spp, fs::path(dir, "biomass-species.csv"), row.names = FALSE)
+  sppeco <- expand.grid(
+    ecoregionGroup = c("eco1", "eco2"),
+    speciesCode = spp$SpeciesCode,
+    stringsAsFactors = FALSE
+  )
+  sppeco <- cbind(year = 0L, sppeco, establishprob = 0.5, maxANPP = 1000, maxB = 20000)
+  prepSpeciesEcoregionDataFile(sppeco, dir)
+  aet <- data.frame(Ecoregions = c("eco1", "eco2"), AET = c(600, 600))
+  fire <- data.frame(Severity = 1:5, WoodLitterReduct = 0, LitterReduct = c(0.5, 0.75, 1, 1, 1))
+  harvest <- data.frame(
+    Name = c("MaxAgeClearcut", "Patch*"),
+    WoodLitterReduct = c(0.5, 1),
+    LitterReduct = c(0.15, 1),
+    CohortWoodRemoval = c(0.8, 1),
+    CohortLeafRemoval = 0
+  )
+  bs <- fs::path(dir, "biomass-succession.txt")
+  writeLines(
+    c(
+      readLines(bs),
+      "",
+      insertMinRelativeBiomass(mrb),
+      insertSufficientLight(sl),
+      insertSpeciesDataFile("biomass-species.csv", core = FALSE),
+      insertEcoregionParameters(aet),
+      insertSpeciesEcoregionDataFile("species-ecoregion.csv"),
+      insertFireReductionParameters(fire),
+      insertHarvestReductionParameters(harvest)
+    ),
+    bs
+  )
+  invisible(dir)
+}
+
+.edit_lines <- function(file, pattern, replacement) {
+  writeLines(sub(pattern, replacement, readLines(file)), file)
+}
+
+.edit_csv <- function(file, fn) {
+  df <- utils::read.csv(file, colClasses = "character", check.names = FALSE)
+  utils::write.csv(fn(df), file, row.names = FALSE)
+}
+
+test_that("Biomass Succession tables that agree with the core files validate", {
+  skip_if_not_installed("terra")
+  dir <- .add_biomass_tables(local_landis_scenario())
+  expect_no_warning(problems <- validate_landis_scenario(dir, error = FALSE))
+  expect_equal(problems, character(0))
+})
+
+test_that("a MinRelativeBiomass header that does not match the active ecoregions is caught", {
+  skip_if_not_installed("terra")
+  dir <- .add_biomass_tables(local_landis_scenario())
+  eco <- fs::path(dir, "ecoregions.txt")
+  writeLines(c(readLines(eco), "   no      3     eco3   third"), eco)
+  bs <- fs::path(dir, "biomass-succession.txt")
+  .edit_lines(bs, "^( +)eco1  eco2$", "\\1eco1  eco1  eco3  eco9")
+
+  problems <- validate_landis_scenario(dir, error = FALSE)
+  pre <- "biomass-succession.txt [MinRelativeBiomass]: "
+  expect_match(problems, paste0(pre, "not in the ecoregions file: eco9"), all = FALSE, fixed = TRUE)
+  expect_match(problems, paste0(pre, "inactive ecoregion: eco3"), all = FALSE, fixed = TRUE)
+  expect_match(problems, paste0(pre, "ecoregion named twice: eco1"), all = FALSE, fixed = TRUE)
+  expect_match(
+    problems,
+    paste0(pre, "no column for active ecoregion: eco2"),
+    all = FALSE,
+    fixed = TRUE
+  )
+})
+
+test_that("Biomass species data that does not match the core species file is caught", {
+  skip_if_not_installed("terra")
+  dir <- .add_biomass_tables(local_landis_scenario())
+  .edit_csv(fs::path(dir, "biomass-species.csv"), function(df) {
+    df$SpeciesCode[[2]] <- "abiebals"
+    df$ShadeTolerance[[3]] <- "0"
+    rbind(df, transform(df[1, ], SpeciesCode = "tsugcana"))
+  })
+
+  problems <- validate_landis_scenario(dir, error = FALSE)
+  pre <- "biomass-succession.txt [SpeciesDataFile]: "
+  expect_match(
+    problems,
+    paste0(pre, "not in the core species file: tsugcana"),
+    all = FALSE,
+    fixed = TRUE
+  )
+  expect_match(problems, paste0(pre, "species listed twice: abiebals"), all = FALSE, fixed = TRUE)
+  expect_match(problems, paste0(pre, "core species with no row"), all = FALSE, fixed = TRUE)
+  expect_match(problems, "no row[^:]*: picemari", all = FALSE)
+  expect_match(
+    problems,
+    paste0(pre, "ShadeTolerance is not a SufficientLight shade class"),
+    all = FALSE,
+    fixed = TRUE
+  )
+  expect_match(problems, "shade class[^:]*: pinubank \\(0\\)", all = FALSE)
+})
+
+test_that("Biomass ecoregion parameters need an AET above 0 for every active ecoregion", {
+  skip_if_not_installed("terra")
+  dir <- .add_biomass_tables(local_landis_scenario())
+  bs <- fs::path(dir, "biomass-succession.txt")
+  .edit_lines(bs, "^eco2  600$", "eco1  0")
+  writeLines(sub("^eco1  600$", "eco9  600", readLines(bs)), bs)
+
+  problems <- validate_landis_scenario(dir, error = FALSE)
+  pre <- "biomass-succession.txt [EcoregionParameters]: "
+  expect_match(problems, paste0(pre, "not in the ecoregions file: eco9"), all = FALSE, fixed = TRUE)
+  expect_match(problems, "AET must be above 0", all = FALSE, fixed = TRUE)
+  expect_match(problems, "eco1 \\(0\\), eco2 \\(missing\\)", all = FALSE)
+
+  writeLines(c(readLines(bs)[!grepl("^eco9", readLines(bs))]), bs)
+  .edit_lines(bs, "^eco1  0$", "eco1  600")
+  writeLines(append(readLines(bs), "eco1  600", after = grep("^eco1  600$", readLines(bs))), bs)
+  expect_match(
+    validate_landis_scenario(dir, error = FALSE),
+    paste0(pre, "ecoregion listed twice: eco1"),
+    all = FALSE,
+    fixed = TRUE
+  )
+})
+
+test_that("a Biomass ecoregion row with a name and no AET is missing its AET", {
+  skip_if_not_installed("terra")
+  dir <- .add_biomass_tables(local_landis_scenario())
+  bs <- fs::path(dir, "biomass-succession.txt")
+  .edit_lines(bs, "^eco2  600$", "eco2")
+  expect_match(
+    validate_landis_scenario(dir, error = FALSE),
+    paste0(
+      "[EcoregionParameters]: AET must be above 0 for every active ecoregion (at 0, litter ",
+      "grows instead of decaying): eco2 (missing)"
+    ),
+    all = FALSE,
+    fixed = TRUE
+  )
+})
+
+test_that("Biomass species-ecoregion rows must name known species and cover every pair", {
+  skip_if_not_installed("terra")
+  dir <- .add_biomass_tables(local_landis_scenario())
+  f <- fs::path(dir, "species-ecoregion.csv")
+  .edit_csv(f, function(df) {
+    later <- transform(df, Year = "10")
+    df$SpeciesCode[[1]] <- "tsugcana"
+    df$EcoregionName[[2]] <- "eco9"
+    rbind(df, later[-6, ])
+  })
+
+  problems <- validate_landis_scenario(dir, error = FALSE)
+  pre <- "biomass-succession.txt [SpeciesEcoregionDataFile]: "
+  expect_match(
+    problems,
+    paste0(pre, "species not in the core species file: tsugcana"),
+    all = FALSE,
+    fixed = TRUE
+  )
+  expect_match(
+    problems,
+    paste0(pre, "ecoregion not in the ecoregions file: eco9"),
+    all = FALSE,
+    fixed = TRUE
+  )
+  expect_match(
+    problems,
+    "Year 0 abiebals eco1, Year 0 abiebals eco2, Year 10 pinubank eco2",
+    all = FALSE,
+    fixed = TRUE
+  )
+})
+
+test_that("Biomass fire reductions must cover the severities the fire extension writes", {
+  skip_if_not_installed("terra")
+  dir <- .add_biomass_tables(local_landis_scenario())
+  bs <- fs::path(dir, "biomass-succession.txt")
+  writeLines(grep("^[45]  0  1$", readLines(bs), value = TRUE, invert = TRUE), bs)
+
+  expect_match(
+    validate_landis_scenario(dir, error = FALSE),
+    paste0(
+      "biomass-succession.txt [FireReductionParameters]: no row for fire severity, which ",
+      "Dynamic Fire System can write: 4, 5"
+    ),
+    all = FALSE,
+    fixed = TRUE
+  )
+
+  ## without a fire extension, no fire row is needed
+  scen <- fs::path(dir, "scenario.txt")
+  writeLines(grep("Dynamic Fire System", readLines(scen), value = TRUE, invert = TRUE), scen)
+  expect_equal(validate_landis_scenario(dir, error = FALSE), character(0))
+})
+
+## A harvest extension's prescriptions: each `defined` one, and a HarvestImplementations table that
+## applies the `implemented` ones. Only an implemented prescription ever harvests.
+.harvest_lines <- function(defined, implemented) {
+  c(
+    "Timestep  10",
+    paste("Prescription ", defined),
+    "HarvestImplementations",
+    paste("1 ", implemented, " 5%")
+  )
+}
+
+test_that("harvest prescriptions with no Biomass harvest-reduction row warn, as LANDIS-II does", {
+  skip_if_not_installed("terra")
+  dir <- .add_biomass_tables(local_landis_scenario())
+  writeLines(
+    c(
+      'LandisData  "Biomass Harvest"',
+      .harvest_lines(
+        c("MaxAgeClearcut", "PatchCutting", "SelectiveThin", "Unused"),
+        c("MaxAgeClearcut", "PatchCutting", "SelectiveThin")
+      )
+    ),
+    fs::path(dir, "biomass-harvest.txt")
+  )
+  scen <- fs::path(dir, "scenario.txt")
+  lines <- readLines(scen)
+  at <- grep("Dynamic Fuel System", lines)
+  writeLines(append(lines, '   "Biomass Harvest"    biomass-harvest.txt', after = at), scen)
+
+  expect_warning(
+    problems <- validate_landis_scenario(dir, error = FALSE),
+    paste0(
+      "biomass-succession.txt \\[HarvestReductionParameters\\]: no row for prescriptions in ",
+      "biomass-harvest.txt[^:]*: SelectiveThin$"
+    )
+  )
+  expect_equal(problems, character(0))
+})
+
+test_that("Biomass CSV files missing columns are caught, and empty ones reported only as empty", {
+  skip_if_not_installed("terra")
+  dir <- .add_biomass_tables(local_landis_scenario())
+  .edit_csv(fs::path(dir, "biomass-species.csv"), function(df) df[names(df) != "ShadeTolerance"])
+  .edit_csv(fs::path(dir, "species-ecoregion.csv"), function(df) df[names(df) != "BiomassMax"])
+
+  problems <- validate_landis_scenario(dir, error = FALSE)
+  expect_match(
+    problems,
+    "biomass-succession.txt [SpeciesDataFile]: columns missing: ShadeTolerance",
+    all = FALSE,
+    fixed = TRUE
+  )
+  expect_match(
+    problems,
+    "biomass-succession.txt [SpeciesEcoregionDataFile]: columns missing: BiomassMax",
+    all = FALSE,
+    fixed = TRUE
+  )
+
+  file.create(fs::path(dir, "species-ecoregion.csv"))
+  problems <- validate_landis_scenario(dir, error = FALSE)
+  expect_equal(
+    grep("SpeciesEcoregionDataFile", problems, value = TRUE),
+    "biomass-succession.txt [SpeciesEcoregionDataFile]: file is empty: species-ecoregion.csv"
+  )
+})
+
+test_that("the Biomass checks need the core species and ecoregions files", {
+  skip_if_not_installed("terra")
+  dir <- .add_biomass_tables(local_landis_scenario())
+  fs::file_delete(fs::path(dir, c("species.txt", "ecoregions.txt")))
+
+  problems <- validate_landis_scenario(dir, error = FALSE)
+  expect_equal(grep("^biomass-succession.txt", problems, value = TRUE), character(0))
+})
+
+## --- NECN Succession ----------------------------------------------------------
+
+## The fixture's scenario, switched to NECN Succession written by NECNSuccession$write(). Species
+## and drought rows are Core8 values for PinuJeff, PinuLamb and CaloDecu, renamed to the fixture's
+## species: testing/Core8-NECN8-Landscape/NECN_Spp_Table.csv and
+## testing/Core8-NECN8-SingleCell/necn_drought_params_example.csv
+## <https://github.com/LANDIS-II-Foundation/Extension-NECN-Succession/tree/master/testing>.
+## Soil map values follow the Core8 map names (random110.tif, constantpoint75.tif, ...).
+.necn_species_csv <- c(
+  paste0(
+    "SpeciesCode,NitrogenFixer,GDDMinimum,GDDMaximum,MinJanuaryT,MaxDrought,LeafLongevity,",
+    "Epicormic,LeafLignin,FineRootLignin,WoodLignin,CoarseRootLignin,LeafCN,FineRootCN,",
+    "WoodCN,CoarseRootCN,FoliageLitterCN,MaximumANPP,MaximumBiomass,LightLAIShape,",
+    "LightLAIScale,LightLAILocation,TemperatureCurve1,TemperatureCurve2,TemperatureCurve3,",
+    "TemperatureCurve4,FractionANPPtoLeaf,LeafBiomassToLAI,KLAI,MaximumLAI,MoistureCurve1,",
+    "MoistureCurve2,MoistureCurve3,MoistureCurve4,WoodDecayRate,MonthlyWoodMortality,",
+    "LongevityMortalityShape,FoliageDropMonth,CoarseRootFraction,FineRootFraction,",
+    "MinSoilDrain"
+  ),
+  paste0(
+    "abiebals,FALSE,555,2149,-5,0.94,6,FALSE,0.28,0.2,0.25,0.25,48,48,250,167,100,200,",
+    "30000,1,2,0,23,40,0.05,6,0.2,-0.8,10000,10,0,0.2,0.1,0,1,0.002,10,9,0.1,0.1,0.3"
+  ),
+  paste0(
+    "picemari,FALSE,815,2866,-5,0.9,2.5,FALSE,0.17,0.2,0.25,0.25,53,53,278,185,100,150,",
+    "40000,1,2,0,23,40,0.05,6,0.2,-0.8,10000,10,0,0.2,0.1,0,1,0.002,10,9,0.1,0.1,0.3"
+  ),
+  paste0(
+    "pinubank,FALSE,837,2938,-18,0.99,4,FALSE,0.1,0.2,0.25,0.25,48,48,500,333,100,150,",
+    "24000,4,4,0,23,40,0.05,6,0.2,-0.8,10000,10,0,0.2,0.1,0,1,0.002,10,9,0.1,0.1,0.3"
+  )
+)
+.necn_drought_csv <- c(
+  paste0(
+    "SpeciesCode,CWDThreshold,MortalityAboveThreshold,CWDThreshold2,",
+    "MortalityAboveThreshold2,Intercept,BetaAge,BetaTempAnom,BetaNormTemp,BetaSWAAnom,",
+    "BetaBiomass,BetaCWDAnom,BetaNormCWD,IntxnCWD_Biomass,LagTemp,LagSWA,LagCWD"
+  ),
+  "abiebals,0,0,0,0,2.985263344,0.006527,0,0,0,-0.000052,-0.06431318,-0.011505619,0,0,0,7",
+  "picemari,0,0,0,0,2.985263344,0.006527,0,0,0,-0.000052,-0.06431318,-0.011505619,0,0,0,7",
+  "pinubank,0,0,0,0,1.937331756,0.008823,0,-0.14877527,0,-0.000011,-0.015261279,0,0,0,0,10"
+)
+.necn_soil_values <- c(
+  SoilDepthMapName = 110,
+  SoilDrainMapName = 0.75,
+  SoilBaseFlowMapName = 0.4,
+  SoilStormFlowMapName = 0.4,
+  SoilFieldCapacityMapName = 0.15,
+  SoilWiltingPointMapName = 0.075,
+  SoilPercentSandMapName = 0.4,
+  SoilPercentClayMapName = 0.2,
+  InitialSOM1CsurfMapName = 110,
+  InitialSOM1NsurfMapName = 6,
+  InitialSOM1CsoilMapName = 110,
+  InitialSOM1NsoilMapName = 9,
+  InitialSOM2CMapName = 4500,
+  InitialSOM2NMapName = 145,
+  InitialSOM3CMapName = 1294,
+  InitialSOM3NMapName = 50,
+  InitialDeadWoodSurfaceMapName = 110,
+  InitialDeadCoarseRootsMapName = 50
+)
+
+## a FLT4S map holding `value` on the fixture's active cells and 0 elsewhere
+.write_necn_map <- function(file, value, nr = 6L, nc = 5L) {
+  r <- terra::rast(
+    nrows = nr,
+    ncols = nc,
+    xmin = 0,
+    xmax = nc * 100,
+    ymin = 0,
+    ymax = nr * 100,
+    crs = "EPSG:3005"
+  )
+  terra::values(r) <- ifelse(as.vector(t(.landis_test_mask(nr, nc))), value, 0)
+  terra::writeRaster(r, file, datatype = "FLT4S", overwrite = TRUE)
+  invisible(file)
+}
+
+## The fixture's scenario, switched to NECN Succession; `...` goes to NECNSuccession$new().
+.add_necn <- function(dir, harvest = NULL, ...) {
+  soil <- lapply(names(.necn_soil_values), function(k) {
+    .write_necn_map(fs::path(dir, paste0(k, ".tif")), .necn_soil_values[[k]])
+  })
+  names(soil) <- names(.necn_soil_values)
+  writeLines(.necn_species_csv, fs::path(dir, "necn-species.csv"))
+  writeLines(.necn_drought_csv, fs::path(dir, "necn-drought.csv"))
+  writeLines('LandisData  "Climate Config"', fs::path(dir, "climate-config.txt"))
+  NECNSuccession$new(
+    path = dir,
+    Timestep = 5L,
+    InitialCommunitiesCSV = fs::path(dir, "initial-communities.csv"),
+    InitialCommunitiesMap = fs::path(dir, "initial-communities.tif"),
+    ClimateConfigFile = fs::path(dir, "climate-config.txt"),
+    SoilMaps = soil,
+    InitialMineralN = 2,
+    InitialFineFuels = 0.99,
+    AtmosphericNSlope = 0.05,
+    AtmosphericNIntercept = 0.05,
+    Latitude = 44,
+    DenitrificationRate = 0.001,
+    DecayRateSurf = 0.01,
+    DecayRateSOM1 = 0.01,
+    DecayRateSOM2 = 0.2,
+    DecayRateSOM3 = 0.001,
+    SpeciesParameters = fs::path(dir, "necn-species.csv"),
+    DroughtMortalityParameters = fs::path(dir, "necn-drought.csv"),
+    FireReductionParameters = prepNECNFireReductionParameters(),
+    HarvestReductionParameters = harvest,
+    ...
+  )$write()
+  scen <- fs::path(dir, "scenario.txt")
+  from <- '"Biomass Succession"( +)biomass-succession.txt'
+  writeLines(sub(from, '"NECN Succession"\\1necn-succession.txt', readLines(scen)), scen)
+  invisible(dir)
+}
+
+## add an extension's config to the fixture's scenario
+.add_extension <- function(dir, name, file, lines) {
+  writeLines(c(sprintf('LandisData  "%s"', name), lines), fs::path(dir, file))
+  scen <- fs::path(dir, "scenario.txt")
+  s <- readLines(scen)
+  line <- sprintf('   "%s"    %s', name, file)
+  writeLines(append(s, line, after = grep("Dynamic Fuel System", s)), scen)
+}
+
+test_that("a NECN scenario whose inputs agree with the core files validates", {
+  skip_if_not_installed("terra")
+  dir <- .add_necn(local_landis_scenario())
+  expect_no_warning(problems <- validate_landis_scenario(dir, error = FALSE))
+  expect_equal(problems, character(0))
+})
+
+test_that("NECN species parameters must match the core species, with known columns in range", {
+  skip_if_not_installed("terra")
+  dir <- .add_necn(local_landis_scenario())
+  .edit_csv(fs::path(dir, "necn-species.csv"), function(df) {
+    df$SpeciesCode[[2]] <- "abiebals"
+    df$GDDMinimum[[1]] <- "0"
+    df$TemperatureCurve1[[3]] <- "5"
+    df$Grass <- c("yes", "FALSE", "TRUE")
+    df$Foo <- "1"
+    df <- df[names(df) != "KLAI"]
+    rbind(df, transform(df[3, ], SpeciesCode = "tsugcana"))
+  })
+
+  expect_warning(
+    problems <- validate_landis_scenario(dir, error = FALSE),
+    "necn-succession.txt [SpeciesParameters]: columns NECN does not read: Foo",
+    fixed = TRUE
+  )
+  pre <- "necn-succession.txt [SpeciesParameters]: "
+  for (p in c(
+    "columns missing: KLAI",
+    "not in the core species file: tsugcana",
+    "species listed twice: abiebals",
+    "core species with no row (their parameters default to 0): picemari",
+    "GDDMinimum must be a whole number from 1 to 4000: abiebals (0)",
+    "TemperatureCurve1 must be a number from 10 to 40: pinubank (5), tsugcana (5)",
+    "Grass must be TRUE or FALSE: abiebals (yes)"
+  )) {
+    expect_match(problems, paste0(pre, p), all = FALSE, fixed = TRUE)
+  }
+})
+
+test_that("a CSV column typed as whole numbers by its first five rows cannot hold a fraction", {
+  ## LANDIS-II's CSVParser types each column from its first 5 rows
+  ## (Extension-NECN-Succession@2b3aa3e, src/utility/CSVParser.cs:70-156), so a later value of
+  ## another type cannot be stored
+  spec <- data.frame(column = "LeafLignin", type = "num", lo = 0, hi = 0.4, required = TRUE)
+  df <- data.frame(
+    SpeciesCode = paste0("sp", 1:7),
+    LeafLignin = c("0", "0", "0", "0", "0", "0.25", ""),
+    Foo = "1"
+  )
+  out <- .landis_check_csv_columns(df, spec, "SpeciesCode")
+  expect_match(
+    out$problems,
+    "LeafLignin must be a number from 0 to 0.4: sp7 ()",
+    all = FALSE,
+    fixed = TRUE
+  )
+  expect_match(
+    out$problems,
+    paste0(
+      "LeafLignin is read as whole numbers, the type of its first 5 rows, so these cannot be ",
+      "stored: sp6 (0.25)"
+    ),
+    all = FALSE,
+    fixed = TRUE
+  )
+  expect_identical(out$unknown, "Foo")
+
+  ## without the id column, rows are named by number
+  out <- .landis_check_csv_columns(df[names(df) != "SpeciesCode"], spec, "SpeciesCode")
+  expect_match(out$problems, "columns missing: SpeciesCode", all = FALSE, fixed = TRUE)
+  expect_match(
+    out$problems,
+    "LeafLignin must be a number from 0 to 0.4: row 7 ()",
+    all = FALSE,
+    fixed = TRUE
+  )
+})
+
+test_that("NECN drought parameters must name NECN species and stay in range", {
+  skip_if_not_installed("terra")
+  dir <- .add_necn(local_landis_scenario())
+  .edit_csv(fs::path(dir, "necn-drought.csv"), function(df) {
+    df$LagCWD[[2]] <- "11"
+    df$Foo <- "1"
+    df <- df[names(df) != "BetaAge"]
+    rbind(df, transform(df[1, ], SpeciesCode = "tsugcana"), df[3, ])
+  })
+
+  expect_warning(
+    problems <- validate_landis_scenario(dir, error = FALSE),
+    "necn-succession.txt [DroughtMortalityParameters]: columns NECN does not read: Foo",
+    fixed = TRUE
+  )
+  pre <- "necn-succession.txt [DroughtMortalityParameters]: "
+  for (p in c(
+    "columns missing: BetaAge",
+    "not in the species parameters: tsugcana",
+    "species listed twice: pinubank",
+    "LagCWD must be a whole number from 0 to 10: picemari (11)"
+  )) {
+    expect_match(problems, paste0(pre, p), all = FALSE, fixed = TRUE)
+  }
+})
+
+test_that("NECN harvest reductions must have a row for every prescription", {
+  skip_if_not_installed("terra")
+  ## NECN trims spaces and `*` from both names and needs them equal (HarvestEffects.cs:199-211)
+  harvest <- data.frame(
+    PrescriptionName = c("MaxAgeClearcut", "Patch*"),
+    DeadWoodReduction = c(0.5, 1),
+    DeadLitterReduction = c(0.15, 1),
+    SOMReduction = c(0.2, 1),
+    CohortWoodRemoval = c(0.8, 1),
+    CohortLeafRemoval = c(0.15, 1)
+  )
+  dir <- .add_necn(local_landis_scenario(), harvest = harvest)
+  .add_extension(
+    dir,
+    "Biomass Harvest",
+    "biomass-harvest.txt",
+    .harvest_lines(
+      c("MaxAgeClearcut", "PatchCutting", "Unused"),
+      c("MaxAgeClearcut", "PatchCutting")
+    )
+  )
+
+  expect_match(
+    validate_landis_scenario(dir, error = FALSE),
+    paste0(
+      "necn-succession.txt [HarvestReductionParameters]: no row for prescriptions in ",
+      "biomass-harvest.txt, which NECN stops the run on: PatchCutting"
+    ),
+    all = FALSE,
+    fixed = TRUE
+  )
+  ## a prescription that is not implemented never harvests
+  expect_no_match(validate_landis_scenario(dir, error = FALSE), "Unused", fixed = TRUE)
+})
+
+test_that("NECN fire reductions must cover the severities the fire extensions write", {
+  skip_if_not_installed("terra")
+  dir <- .add_necn(local_landis_scenario())
+  necn <- fs::path(dir, "necn-succession.txt")
+  writeLines(grep("^5    ", readLines(necn), value = TRUE, invert = TRUE), necn)
+  pre <- "necn-succession.txt [FireReductionParameters]: no row for fire severity, which "
+  expect_match(
+    validate_landis_scenario(dir, error = FALSE),
+    paste0(pre, "Dynamic Fire System can write: 5"),
+    all = FALSE,
+    fixed = TRUE
+  )
+
+  .add_extension(dir, "Social Climate Fire", "scrpple.txt", "Timestep  1")
+  expect_match(
+    validate_landis_scenario(dir, error = FALSE),
+    paste0(pre, "Dynamic Fire System and Social Climate Fire can write: 5, 6, 7, 8, 9, 10"),
+    all = FALSE,
+    fixed = TRUE
+  )
+})
+
+test_that("NECN soil maps must hold values the parser accepts on active cells", {
+  skip_if_not_installed("terra")
+  dir <- .add_necn(local_landis_scenario())
+  active <- which(as.vector(t(.landis_test_mask())))
+  inactive <- which(!as.vector(t(.landis_test_mask())))
+  set <- function(key, cells, values) {
+    f <- fs::path(dir, paste0(key, ".tif"))
+    r <- terra::rast(f)
+    v <- terra::values(r, mat = FALSE)
+    v[cells] <- values
+    terra::values(r) <- v
+    terra::writeRaster(r, paste0(f, ".new.tif"), datatype = "FLT4S", overwrite = TRUE)
+    fs::file_move(paste0(f, ".new.tif"), f)
+  }
+  set("SoilDepthMapName", active[1:2], c(0.5, 301))
+  set("InitialSOM1CsoilMapName", active[1], 1)
+  set("SoilWiltingPointMapName", active[3:4], c(0.2, NA))
+  set("SoilDrainMapName", inactive[1], 999)
+  set("SoilPercentSandMapName", active[1:11], 1 + (1:11) / 10)
+
+  problems <- validate_landis_scenario(dir, error = FALSE)
+  pre <- "necn-succession.txt "
+  expect_match(
+    problems,
+    paste0(
+      pre,
+      "[SoilDepthMapName]: 2 active cell(s) outside (0, 300] (LANDIS-II drops the fraction ",
+      "first): 0.5, 301"
+    ),
+    all = FALSE,
+    fixed = TRUE
+  )
+  expect_match(
+    problems,
+    paste0(pre, "[InitialSOM1CsoilMapName]: 1 active cell(s) outside (1, 15000]: 1"),
+    all = FALSE,
+    fixed = TRUE
+  )
+  expect_match(
+    problems,
+    paste0(pre, "[SoilWiltingPointMapName]: 1 active cell(s) outside [0, 0.75]: NaN"),
+    all = FALSE,
+    fixed = TRUE
+  )
+  expect_match(
+    problems,
+    paste0(
+      pre,
+      "[SoilWiltingPointMapName]: wilting point is not below field capacity on 1 active cell(s)"
+    ),
+    all = FALSE,
+    fixed = TRUE
+  )
+  expect_match(
+    problems,
+    paste0(
+      pre,
+      "[SoilPercentSandMapName]: 11 active cell(s) outside [0, 1]: 1.1, 1.2, 1.3, 1.4, 1.5, 1.6, ",
+      "1.7, 1.8, 1.9, 2, ..."
+    ),
+    all = FALSE,
+    fixed = TRUE
+  )
+  expect_false(any(grepl("SoilDrainMapName", problems)))
+})
+
+test_that("a NECN storm flow map is not checked when StormFlowOverride replaces it", {
+  skip_if_not_installed("terra")
+  ## NECN reads the map only when the override is 0 or absent (ReadMaps.cs:94)
+  dir <- .add_necn(local_landis_scenario())
+  .write_necn_map(fs::path(dir, "SoilStormFlowMapName.tif"), 2)
+  expect_match(
+    validate_landis_scenario(dir, error = FALSE),
+    "[SoilStormFlowMapName]: 14 active cell(s) outside [0, 1]: 2",
+    all = FALSE,
+    fixed = TRUE
+  )
+
+  dir <- .add_necn(local_landis_scenario(), VariableOverrides = list(StormFlowOverride = 0.5))
+  .write_necn_map(fs::path(dir, "SoilStormFlowMapName.tif"), 2)
+  expect_equal(validate_landis_scenario(dir, error = FALSE), character(0))
+})
+
+## --- DGS Succession -----------------------------------------------------------
+
+## DGS has no upstream species CSV (its Core8 input, testing/Core8-DGS_version2.0, still has the old
+## inline table), so the fixture reuses the NECN rows above for the columns the two share, takes
+## AdvRoots and RootDepth from that Core8 table (BlackSpruce, WhiteSpruce, PaperBirch), and sets
+## CompLimit, which no upstream input sets, inside its range.
+.write_dgs_species <- function(file) {
+  df <- utils::read.csv(text = .necn_species_csv, colClasses = "character", check.names = FALSE)
+  df$MinSoilDrain <- NULL
+  df$AdvRoots <- c("TRUE", "FALSE", "FALSE")
+  df$RootDepth <- c("55", "100", "100")
+  df$CompLimit <- "1"
+  utils::write.csv(df, file, row.names = FALSE, quote = FALSE)
+}
+
+## soil values inside the ranges DGS reads (Extension-DGS-Succession@dde2677,
+## src/utility/ReadMaps.cs)
+.dgs_soil_values <- c(
+  SoilDepthMapName = 110,
+  SoilDrainMapName = 0.75,
+  SoilBaseFlowMapName = 0.4,
+  SoilStormFlowMapName = 0.4,
+  SoilFieldCapacityMapName = 0.15,
+  SoilWiltingPointMapName = 0.075,
+  SoilPercentSandMapName = 0.4,
+  SoilPercentClayMapName = 0.2,
+  SoilBulkDensityMapName = 1.3,
+  SoilParticleDensityMapName = 2.65,
+  InitialSOC_PrimaryMapName = 4500,
+  InitialSON_PrimaryMapName = 145,
+  InitialDeadWoodSurfaceMapName = 110,
+  InitialDeadCoarseRootsMapName = 50
+)
+
+## The fixture's scenario, switched to DGS Succession written by DGSSuccession$write(), with Output
+## Biomass Reclass unless `reclass` is FALSE.
+.add_dgs <- function(dir, harvest = NULL, reclass = TRUE) {
+  soil <- lapply(names(.dgs_soil_values), function(k) {
+    .write_necn_map(fs::path(dir, paste0(k, ".tif")), .dgs_soil_values[[k]])
+  })
+  names(soil) <- names(.dgs_soil_values)
+  .write_dgs_species(fs::path(dir, "dgs-species.csv"))
+  writeLines('LandisData  "Climate Config"', fs::path(dir, "climate-config.txt"))
+  fs::dir_create(fs::path(dir, c("SHAW", "GIPL")))
+  shaw <- c(
+    ListThus = "SHAW/thus.csv",
+    ShawGeneralInputs = "SHAW/general_input.txt",
+    ShawPlantTypes = "SHAW/plants.csv",
+    ShawSoilTypes = "SHAW/soils.csv",
+    GiplProperties = "GIPL/properties.txt"
+  )
+  for (f in shaw) {
+    writeLines("stub", fs::path(dir, f))
+  }
+  writeLines(
+    c("#General Shaw Gipl Config File", paste(names(shaw), shaw, sep = "\t\t")),
+    fs::path(dir, "ShawGiplConfig.txt")
+  )
+  DGSSuccession$new(
+    path = dir,
+    Timestep = 5L,
+    ClimateConfigFile = fs::path(dir, "climate-config.txt"),
+    AtmosphericNSlope = 0.0008,
+    AtmosphericNIntercept = 0.003,
+    InitialCommunities = fs::path(dir, "initial-communities.csv"),
+    InitialCommunitiesMap = fs::path(dir, "initial-communities.tif"),
+    Latitude = 65.6,
+    ShawGiplConfigFile = fs::path(dir, "ShawGiplConfig.txt"),
+    SoilMaps = soil,
+    InitialFineFuels = 0.1,
+    InitialMineralN = 1.697,
+    DenitrificationRate = 0.001,
+    DammMcNIPParameters = defaultDGSDammMcNIPParameters(),
+    SpeciesParameters = fs::path(dir, "dgs-species.csv"),
+    FireReductionParameters = prepDGSFireReductionParameters(),
+    HarvestReductionParameters = harvest
+  )$write()
+  scen <- fs::path(dir, "scenario.txt")
+  from <- '"Biomass Succession"( +)biomass-succession.txt'
+  writeLines(sub(from, '"DGS Succession"\\1dgs-succession.txt', readLines(scen)), scen)
+  if (reclass) {
+    .add_extension(dir, "Output Biomass Reclass", "output-reclass.txt", "Timestep  10")
+  }
+  invisible(dir)
+}
+
+test_that("a DGS scenario whose inputs agree with the core files validates", {
+  skip_if_not_installed("terra")
+  dir <- .add_dgs(local_landis_scenario())
+  expect_no_warning(problems <- validate_landis_scenario(dir, error = FALSE))
+  expect_equal(problems, character(0))
+})
+
+test_that("DGS Succession needs Output Biomass Reclass in the scenario", {
+  skip_if_not_installed("terra")
+  ## DGS reads each site's forest type from the "Output.ForestType" site variable with no null check
+  ## (src/PlugIn.cs:400-412); Output Biomass Reclass registers it
+  dir <- .add_dgs(local_landis_scenario(), reclass = FALSE)
+  expect_match(
+    validate_landis_scenario(dir, error = FALSE),
+    paste0(
+      "dgs-succession.txt: DGS Succession reads each site's forest type from Output Biomass ",
+      "Reclass, which is not in the scenario"
+    ),
+    all = FALSE,
+    fixed = TRUE
+  )
+})
+
+test_that("DGS species parameters must match the core species, with known columns in range", {
+  skip_if_not_installed("terra")
+  dir <- .add_dgs(local_landis_scenario())
+  .edit_csv(fs::path(dir, "dgs-species.csv"), function(df) {
+    df$SpeciesCode[[2]] <- "abiebals"
+    df$CompLimit[[1]] <- "0"
+    df$AdvRoots[[1]] <- "Y"
+    df$Foo <- "1"
+    df <- df[names(df) != "RootDepth"]
+    rbind(df, transform(df[3, ], SpeciesCode = "tsugcana"))
+  })
+
+  expect_warning(
+    problems <- validate_landis_scenario(dir, error = FALSE),
+    "dgs-succession.txt [SpeciesParameters]: columns DGS does not read: Foo",
+    fixed = TRUE
+  )
+  pre <- "dgs-succession.txt [SpeciesParameters]: "
+  for (p in c(
+    "columns missing: RootDepth",
+    "not in the core species file: tsugcana",
+    "species listed twice: abiebals",
+    "core species with no row (their parameters default to 0): picemari",
+    "CompLimit must be a number from 0.00000001 to 5: abiebals (0)",
+    "AdvRoots must be TRUE or FALSE: abiebals (Y)"
+  )) {
+    expect_match(problems, paste0(pre, p), all = FALSE, fixed = TRUE)
+  }
+})
+
+test_that("the CSV type check follows the parser that reads the file", {
+  ## NECN's CSVParser has a TRUE/FALSE column type; the Library-Initial-Community@5dc6dd2 parser DGS
+  ## uses has not (CSVParser.cs:60-110), so "TRUE" in a column of whole numbers cannot be stored
+  spec <- data.frame(column = "AdvRoots", type = "bool", lo = -Inf, hi = Inf, required = TRUE)
+  df <- data.frame(SpeciesCode = c("sp1", "sp2"), AdvRoots = c("1", "TRUE"))
+  expect_match(
+    .landis_check_csv_columns(df, spec, "SpeciesCode")$problems,
+    paste0(
+      "AdvRoots is read as TRUE or FALSE, the type of its first 5 rows, so these cannot be ",
+      "stored: sp1 (1)"
+    ),
+    fixed = TRUE
+  )
+  expect_match(
+    .landis_check_csv_columns(df, spec, "SpeciesCode", bools = FALSE)$problems,
+    paste0(
+      "AdvRoots is read as whole numbers, the type of its first 5 rows, so these cannot be ",
+      "stored: sp2 (TRUE)"
+    ),
+    fixed = TRUE
+  )
+
+  ## a column of TRUE/FALSE is text to this parser, and Convert.ToBoolean("1") throws
+  df <- data.frame(SpeciesCode = paste0("sp", 1:6), AdvRoots = c(rep(c("TRUE", "FALSE"), 2:3), "1"))
+  expect_match(
+    .landis_check_csv_columns(df, spec, "SpeciesCode", bools = FALSE)$problems,
+    paste0(
+      "AdvRoots is read as text, the type of its first 5 rows, so these cannot be read as TRUE or ",
+      "FALSE: sp6 (1)"
+    ),
+    fixed = TRUE
+  )
+})
+
+test_that("DGS fire reductions must cover the severities the fire extensions write", {
+  skip_if_not_installed("terra")
+  dir <- .add_dgs(local_landis_scenario())
+  dgs <- fs::path(dir, "dgs-succession.txt")
+  writeLines(grep("^5    ", readLines(dgs), value = TRUE, invert = TRUE), dgs)
+  expect_match(
+    validate_landis_scenario(dir, error = FALSE),
+    paste0(
+      "dgs-succession.txt [FireReductionParameters]: no row for fire severity, which Dynamic Fire ",
+      "System can write: 5"
+    ),
+    all = FALSE,
+    fixed = TRUE
+  )
+})
+
+test_that("DGS warns on harvest prescriptions with no reduction row", {
+  skip_if_not_installed("terra")
+  ## DGS matches names exactly once trimmed of spaces, and for a prescription with no row it logs a
+  ## line and applies no reductions (src/HarvestEffects.cs:178-191)
+  harvest <- data.frame(
+    PrescriptionName = c("MaxAgeClearcut", "Patch*"),
+    DeadWoodReduction = c(0.5, 1),
+    DeadLitterReduction = c(0.15, 1),
+    SOMReduction = c(0.2, 1),
+    CohortWoodRemoval = c(0.8, 1),
+    CohortLeafRemoval = c(0.15, 1)
+  )
+  dir <- .add_dgs(local_landis_scenario(), harvest = harvest)
+  .add_extension(
+    dir,
+    "Biomass Harvest",
+    "biomass-harvest.txt",
+    .harvest_lines(
+      c("MaxAgeClearcut", "PatchCutting", "Unused"),
+      c("MaxAgeClearcut", "PatchCutting")
+    )
+  )
+  w <- capture_warnings(problems <- validate_landis_scenario(dir, error = FALSE))
+  expect_equal(
+    w,
+    paste0(
+      "dgs-succession.txt [HarvestReductionParameters]: no row for prescriptions in ",
+      "biomass-harvest.txt; DGS only logs a line when they harvest and applies no reductions: ",
+      "PatchCutting"
+    )
+  )
+  expect_no_match(problems, "HarvestReductionParameters", fixed = TRUE)
+})
+
+test_that("the DGS SHAW/GIPL config names its five input files, and they exist", {
+  skip_if_not_installed("terra")
+  ## src/PlugIn.cs:942-966
+  dir <- .add_dgs(local_landis_scenario())
+  cfg <- fs::path(dir, "ShawGiplConfig.txt")
+  writeLines(grep("^GiplProperties", readLines(cfg), value = TRUE, invert = TRUE), cfg)
+  fs::file_delete(fs::path(dir, "SHAW/plants.csv"))
+
+  problems <- validate_landis_scenario(dir, error = FALSE)
+  pre <- "dgs-succession.txt [ShawGiplConfigFile]: "
+  expect_match(problems, paste0(pre, "keys missing: GiplProperties"), all = FALSE, fixed = TRUE)
+  expect_match(
+    problems,
+    paste0(pre, "files not found: ShawPlantTypes (SHAW/plants.csv)"),
+    all = FALSE,
+    fixed = TRUE
+  )
+})
+
+test_that("DGS soil maps must hold values the parser accepts on active cells", {
+  skip_if_not_installed("terra")
+  dir <- .add_dgs(local_landis_scenario())
+  active <- which(as.vector(t(.landis_test_mask())))
+  set <- function(key, cells, values) {
+    f <- fs::path(dir, paste0(key, ".tif"))
+    r <- terra::rast(f)
+    v <- terra::values(r, mat = FALSE)
+    v[cells] <- values
+    terra::values(r) <- v
+    terra::writeRaster(r, paste0(f, ".new.tif"), datatype = "FLT4S", overwrite = TRUE)
+    fs::file_move(paste0(f, ".new.tif"), f)
+  }
+  set("SoilBulkDensityMapName", active[1], 11)
+  set("InitialSOC_PrimaryMapName", active[1], 1)
+  ## DGS stops only when the wilting point is above field capacity (ReadMaps.cs:219-221)
+  set("SoilWiltingPointMapName", active[2:3], c(0.15, 0.2))
+
+  problems <- validate_landis_scenario(dir, error = FALSE)
+  pre <- "dgs-succession.txt "
+  for (p in c(
+    "[SoilBulkDensityMapName]: 1 active cell(s) outside [0, 10]: 11",
+    "[InitialSOC_PrimaryMapName]: 1 active cell(s) outside (1, 100000]: 1",
+    "[SoilWiltingPointMapName]: wilting point is above field capacity on 1 active cell(s)"
+  )) {
+    expect_match(problems, paste0(pre, p), all = FALSE, fixed = TRUE)
+  }
+})
+
+test_that("soil maps are read as stored, whatever value the map flags as NoData", {
+  skip_if_not_installed("terra")
+  ## LANDIS-II reads the stored values and ignores the NoData flag: Core8's DGS dead-wood map flags
+  ## 255, the value its one active cell holds
+  dir <- .add_dgs(local_landis_scenario())
+  f <- fs::path(dir, "InitialDeadCoarseRootsMapName.tif")
+  r <- terra::rast(f)
+  terra::writeRaster(r, paste0(f, ".new.tif"), datatype = "FLT4S", NAflag = 50, overwrite = TRUE)
+  fs::file_move(paste0(f, ".new.tif"), f)
+  expect_true(anyNA(terra::values(terra::rast(f))))
+  expect_equal(validate_landis_scenario(dir, error = FALSE), character(0))
+})
+
+test_that("CSV files are split as LANDIS-II's CSVParser splits them", {
+  dir <- withr::local_tempdir()
+  put <- function(name, bytes) {
+    writeBin(bytes, fs::path(dir, name))
+    name
+  }
+  ## one trailing comma on a line ends its last field (Library-Initial-Community@5dc6dd2,
+  ## CSVParser.cs:18-35)
+  df <- .landis_read_csv(dir, put("trail.csv", charToRaw("Year,Code\n0,a,\n0,b,\n")), TRUE)
+  expect_equal(names(df), c("Year", "Code"))
+  expect_equal(df$Code, c("a", "b"))
+  ## a byte-order mark is not part of the first name
+  bom <- as.raw(c(0xef, 0xbb, 0xbf))
+  expect_equal(names(.landis_read_csv(dir, put("bom.csv", c(bom, charToRaw("Code\na\n"))))), "Code")
+  ## a file of nothing but a byte-order mark or blank lines has no columns
+  expect_equal(dim(.landis_read_csv(dir, put("bom-only.csv", bom))), c(0L, 0L))
+  expect_equal(dim(.landis_read_csv(dir, put("blank.csv", charToRaw("\n\n")))), c(0L, 0L))
+  ## text that is not UTF-8 is read, not an error
+  latin1 <- c(charToRaw("Code,Esp"), as.raw(0xe8), charToRaw("ce\na,1\n"))
+  df <- .landis_read_csv(dir, put("latin1.csv", latin1))
+  expect_equal(df$Code, "a")
+  expect_no_error(tolower(names(df)))
+  ## a file R cannot read is skipped with a warning; Windows reports a directory's size as 0, so
+  ## there it is skipped as an empty file
+  skip_on_os("windows")
+  fs::dir_create(fs::path(dir, "folder.csv"))
+  expect_warning(
+    expect_null(.landis_read_csv(dir, "folder.csv")),
+    "folder.csv: cannot read as CSV",
+    fixed = TRUE
+  )
+})
+
+test_that("Biomass CSV columns are found whatever their case, as a .NET DataTable finds them", {
+  skip_if_not_installed("terra")
+  dir <- .add_biomass_tables(local_landis_scenario())
+  lower <- function(df) stats::setNames(df, tolower(names(df)))
+  .edit_csv(fs::path(dir, "biomass-species.csv"), lower)
+  .edit_csv(fs::path(dir, "species-ecoregion.csv"), lower)
+  expect_equal(validate_landis_scenario(dir, error = FALSE), character(0))
+})
+
+test_that("SHAW/GIPL config paths may be absolute", {
+  skip_if_not_installed("terra")
+  dir <- .add_dgs(local_landis_scenario())
+  cfg <- fs::path(dir, "ShawGiplConfig.txt")
+  ## forward slashes, so a Windows path's backslashes are not read as escapes by sub()
+  abs <- gsub("\\", "/", dir, fixed = TRUE)
+  writeLines(sub("\t\t(SHAW|GIPL)/", paste0("\t\t", abs, "/\\1/"), readLines(cfg)), cfg)
+  expect_match(readLines(cfg), abs, all = FALSE, fixed = TRUE)
+  expect_equal(validate_landis_scenario(dir, error = FALSE), character(0))
+})
+
+test_that("NECN and DGS tables are checked without the core species file or ecoregions map", {
+  skip_if_not_installed("terra")
+  for (succ in c("necn", "dgs")) {
+    dir <- if (succ == "necn") {
+      .add_necn(local_landis_scenario())
+    } else {
+      .add_dgs(local_landis_scenario())
+    }
+    .edit_csv(fs::path(dir, paste0(succ, "-species.csv")), function(df) {
+      df$GDDMinimum[[1]] <- "0"
+      df
+    })
+    .write_necn_map(fs::path(dir, "SoilDepthMapName.tif"), 0)
+    fs::file_delete(fs::path(dir, c("species.txt", "ecoregions.tif")))
+
+    expect_message(
+      problems <- validate_landis_scenario(dir, error = FALSE),
+      "no readable ecoregions map"
+    )
+    expect_match(problems, "file not found: species.txt", all = FALSE, fixed = TRUE)
+    expect_match(
+      problems,
+      paste0(
+        succ,
+        "-succession.txt [SpeciesParameters]: GDDMinimum must be a whole number from 1 to 4000: ",
+        "abiebals (0)"
+      ),
+      all = FALSE,
+      fixed = TRUE
+    )
+    ## with no ecoregions map, no cell is known to be active
+    expect_no_match(problems, "SoilDepthMapName", fixed = TRUE)
+  }
+})
+
+test_that("maps stored south-up are read in the order LANDIS-II reads them", {
+  skip_if_not_installed("terra")
+  ## 4 x 3 cells with a south-up geotransform, holding 1..12 in file order
+  expect_equal(.landis_raw_values(test_path("fixtures", "landis-output-south-up.tif")), 1:12)
+  ## 15 x 1 cells with no geotransform, holding 3..17 in file order
+  expect_equal(.landis_raw_values(test_path("fixtures", "landis-output-no-geotransform.tif")), 3:17)
 })

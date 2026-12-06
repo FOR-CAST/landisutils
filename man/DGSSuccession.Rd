@@ -41,15 +41,15 @@ Other DGS Succession helpers:
 
     \item{\code{ClimateConfigFile}}{Character. Relative file path.}
 
-    \item{\code{AtmosphericNSlope}}{Numeric.}
+    \item{\code{AtmosphericNSlope}}{Numeric in \verb{[-1, 2]}.}
 
-    \item{\code{AtmosphericNIntercept}}{Numeric.}
+    \item{\code{AtmosphericNIntercept}}{Numeric in \verb{[-1, 2]}.}
 
     \item{\code{InitialCommunities}}{Character. Relative file path.}
 
     \item{\code{InitialCommunitiesMap}}{Character. Relative file path.}
 
-    \item{\code{Latitude}}{Numeric (degrees).}
+    \item{\code{Latitude}}{Numeric in \verb{[0, 80]} (degrees).}
 
     \item{\code{ShawGiplConfigFile}}{Character. Relative file path.}
 
@@ -60,7 +60,7 @@ Other DGS Succession helpers:
 
     \item{\code{InitialFineFuels}}{Numeric in \verb{[0, 1]}.}
 
-    \item{\code{InitialMineralN}}{Numeric (g m-2).}
+    \item{\code{InitialMineralN}}{Numeric in \verb{[0, 50]} (g m-2).}
 
     \item{\code{DenitrificationRate}}{Numeric in \verb{[0, 1]}.}
 
@@ -72,7 +72,7 @@ Required keys: \code{InitialMicrobialC}, \code{InitialMicrobialN}, \code{Initial
     \item{\code{SeedingAlgorithm}}{Character. Dispersal algorithm to use.
 One of \code{"WardSeedDispersal"}, \code{"NoDispersal"}, \code{"UniversalDispersal"}.}
 
-    \item{\code{ProbabilityEstablishAdjust}}{Numeric. Default \code{1.0}.}
+    \item{\code{ProbabilityEstablishAdjust}}{Numeric in \verb{[0, 1]}. Default \code{1.0}.}
 
     \item{\code{SpeciesParameters}}{Character. Relative file path.}
 
@@ -137,18 +137,21 @@ When \code{TRUE}, an additional \code{DGS-calibrate-log.csv} is produced;
 intended for single-cell runs only.}
       \item{\code{ClimateConfigFile}}{Character. Relative file path to the climate
 library configuration file (see §2.4 of the user guide).}
-      \item{\code{AtmosphericNSlope}}{Numeric. Slope for the linear N-deposition
-model (\verb{Total N = AtmosphericNSlope * precipitation + AtmosphericNIntercept}).
+      \item{\code{AtmosphericNSlope}}{Numeric in \verb{[-1, 2]}. Slope for the linear
+N-deposition model (\verb{Total N = AtmosphericNSlope * precipitation + AtmosphericNIntercept}).
 The user-guide prose refers to this as \code{AtmosNslope}, but the
-parser keyword is \code{AtmosphericNSlope}.}
-      \item{\code{AtmosphericNIntercept}}{Numeric. Intercept for the linear
+parser keyword is \code{AtmosphericNSlope}. Set it and
+\code{AtmosphericNIntercept} both to -1 to take N deposition from the
+climate library instead, or both to 0 or more; \verb{$write()} refuses any
+other pair.}
+      \item{\code{AtmosphericNIntercept}}{Numeric in \verb{[-1, 2]}. Intercept for the linear
 N-deposition model. The user-guide prose calls this \code{AtmosNinter},
 but the parser keyword is \code{AtmosphericNIntercept}.}
       \item{\code{InitialCommunities}}{Character. Relative file path to the initial
 communities text file (see §7 of the user guide).}
       \item{\code{InitialCommunitiesMap}}{Character. Relative file path to the
 initial communities raster.}
-      \item{\code{Latitude}}{Numeric. Study-site latitude (degrees).}
+      \item{\code{Latitude}}{Numeric in \verb{[0, 80]}. Study-site latitude (degrees).}
       \item{\code{ShawGiplConfigFile}}{Character. Relative file path to the
 SHAW/GIPL configuration file that names the SHAW/GIPL input files
 (see §3 of the user guide).}
@@ -161,17 +164,18 @@ physical and initial soil C/N / dead-wood map inputs. Required keys:
 \code{SoilDepthMapName}, \code{SoilDrainMapName}, \code{SoilBaseFlowMapName}, \code{SoilStormFlowMapName}, \code{SoilFieldCapacityMapName}, \code{SoilWiltingPointMapName}, \code{SoilPercentSandMapName}, \code{SoilPercentClayMapName}, \code{SoilBulkDensityMapName}, \code{SoilParticleDensityMapName}, \code{InitialSOC_PrimaryMapName}, \code{InitialSON_PrimaryMapName}, \code{InitialDeadWoodSurfaceMapName}, \code{InitialDeadCoarseRootsMapName}.}
       \item{\code{InitialFineFuels}}{Numeric in \verb{[0, 1]}. Fraction of initial dead
 wood allocated to fine fuels.}
-      \item{\code{InitialMineralN}}{Numeric. Initial mineral N ($g/m^2$).}
+      \item{\code{InitialMineralN}}{Numeric in \verb{[0, 50]}. Initial mineral N ($g/m^2$).}
       \item{\code{DenitrificationRate}}{Numeric in \verb{[0, 1]}. Monthly fraction of
 mineral N lost through volatilization and denitrification.}
       \item{\code{WaterDecayFunction}}{Character. One of \code{"Linear"} or \code{"Ratio"}.}
       \item{\code{DammMcNIPParameters}}{Named list of numeric scalar parameters for
 the DAMM-McNiP soil C/N block. Required keys (all must be supplied):
-\code{InitialMicrobialC}, \code{InitialMicrobialN}, \code{InitialEnzymeConc}, \code{ActEnergySOMDepoly}, \code{ActEnergyDOCUptake}, \code{ExpConstSOMDepoly}, \code{ExpConstDOCUptake}, \code{FractionSOMUnprotect}, \code{CNEnzymes}, \code{KmSOMDepoly}, \code{KmDOCUptake}, \code{EnzTurnRate}, \code{MicrobialTurnRate}, \code{CarbonUseEfficiency}, \code{PropEnzymeSOM}, \code{PropCEnzymeProduction}, \code{PropNEnzymeProduction}, \code{FractDeadMicrobialBiomassSOM}, \code{MMConstantO2}, \code{DiffConstantO2}, \code{DiffConstantSOMLiquid}, \code{FractionVolumeO2}, \code{DOCFraction}, \code{DONFraction}, \code{FractionLitterToDOC}.}
+\code{InitialMicrobialC}, \code{InitialMicrobialN}, \code{InitialEnzymeConc}, \code{ActEnergySOMDepoly}, \code{ActEnergyDOCUptake}, \code{ExpConstSOMDepoly}, \code{ExpConstDOCUptake}, \code{FractionSOMUnprotect}, \code{CNEnzymes}, \code{KmSOMDepoly}, \code{KmDOCUptake}, \code{EnzTurnRate}, \code{MicrobialTurnRate}, \code{CarbonUseEfficiency}, \code{PropEnzymeSOM}, \code{PropCEnzymeProduction}, \code{PropNEnzymeProduction}, \code{FractDeadMicrobialBiomassSOM}, \code{MMConstantO2}, \code{DiffConstantO2}, \code{DiffConstantSOMLiquid}, \code{FractionVolumeO2}, \code{DOCFraction}, \code{DONFraction}, \code{FractionLitterToDOC}. Each must be a number from 0 to the
+parser's upper bound (e.g. 0.9 for \code{CarbonUseEfficiency}).}
       \item{\code{SeedingAlgorithm}}{Character. Dispersal algorithm to use.
 One of \code{"WardSeedDispersal"}, \code{"NoDispersal"}, \code{"UniversalDispersal"}.}
-      \item{\code{ProbabilityEstablishAdjust}}{Numeric. Multiplier applied to the
-probability of establishment. Default \code{1.0}.}
+      \item{\code{ProbabilityEstablishAdjust}}{Numeric in \verb{[0, 1]}. Multiplier applied
+to the probability of establishment. Default \code{1.0}.}
       \item{\code{SpeciesParameters}}{Character. Relative file path to the
 species-parameters CSV (see §2.54 of the user guide).}
       \item{\code{FireReductionParameters}}{\code{data.frame} with columns
@@ -182,7 +186,8 @@ Required even when no fire extension is used.}
 \code{PrescriptionName}, \code{DeadWoodReduction}, \code{DeadLitterReduction},
 \code{SOMReduction}, \code{CohortWoodRemoval}, \code{CohortLeafRemoval}. The
 \code{SOMReduction} column is required by the parser even though the
-user guide (§2.56) does not list it.}
+user guide (§2.56) does not list it. \code{NULL} writes the keyword with no
+rows, which the parser requires.}
     }
     \if{html}{\out{</div>}}
   }

@@ -113,25 +113,25 @@ testthat::test_that("NECN Succession inputs are properly created", {
   withr::deferred_run()
 })
 
-testthat::test_that("NECN Succession OutputMaps require `{timestep}` placeholder", {
-  ## Per user guide section 2.29, optional output map filenames must contain
-  ## the literal `{timestep}` placeholder so LANDIS-II writes one map per
-  ## simulation year.
+testthat::test_that("NECN Succession OutputMaps names are one word, with or without `{timestep}`", {
+  ## NECN writes its maps to fixed paths every succession timestep and ignores these names and
+  ## frequencies (Extension-NECN-Succession@2b3aa3e, src/PlugIn.cs:224, src/Outputs.cs:591-720), so
+  ## any one-word name parses and none is required to hold `{timestep}`.
   tmp_pth <- withr::local_tempdir("test_NECNSuccession_OutputMaps_")
 
   ext <- NECNSuccession$new(path = tmp_pth)
 
-  ## Missing placeholder -> should error.
   testthat::expect_error(
-    ext$OutputMaps <- list(ANPPMapName = "NECN/ANPP.tif"),
-    "`\\{timestep\\}` placeholder"
+    ext$OutputMaps <- list(ANPPMapName = "NECN ANPP.tif", ANPPMapFrequency = 10L),
+    "OutputMaps$ANPPMapName must be one word; got NECN ANPP.tif",
+    fixed = TRUE
   )
 
-  ## With placeholder -> should succeed and round-trip.
   valid_maps <- list(
-    ANPPMapName = "NECN/ANPP-{timestep}.tif",
+    ANPPMapName = "NECN/ANPP.tif",
     ANPPMapFrequency = 10L,
-    SoilCarbonMapName = "NECN/SoilC-{timestep}.tif"
+    SoilCarbonMapName = "NECN/SoilC-{timestep}.tif",
+    SoilCarbonMapFrequency = 10L
   )
   ext$OutputMaps <- valid_maps
   testthat::expect_identical(ext$OutputMaps, valid_maps)
@@ -176,27 +176,45 @@ testthat::test_that("NECN Succession OutputMaps require `{timestep}` placeholder
   do.call(NECNSuccession$new, args)
 }
 
-testthat::test_that("NECN Succession writes and registers its optional inputs", {
+testthat::test_that("NECN Succession writes its optional inputs in the parser's order", {
+  ## NOTE: no Core8 NECN input sets the overrides or output maps. The override values are the
+  ## commented-out ones in testing/NECN_Grasses_treesOnly/ini/NECN-succession_onecell_original67.txt
+  ## <https://github.com/LANDIS-II-Foundation/Extension-NECN-Succession/tree/master/testing/NECN_Grasses_treesOnly/ini>;
+  ## the keyword order is Extension-NECN-Succession@2b3aa3e, src/utility/InputParameterParser.cs.
   tmp_pth <- withr::local_tempdir("test_NECNSuccession_optional_")
-  slope <- file.path(tmp_pth, "slope.tif")
-  aspect <- file.path(tmp_pth, "aspect.tif")
+  maps <- file.path(tmp_pth, c("slope.tif", "aspect.tif", "swa.tif"))
   drought <- file.path(tmp_pth, "drought.csv")
-  for (f in c(slope, aspect, drought)) {
+  for (f in c(maps, drought)) {
     writeLines("", f)
   }
 
+  ## every list given out of the parser's order
   ext <- .necn_ext(
     tmp_pth,
-    OptionalClimateMaps = list(SlopeMapName = slope, AspectMapName = aspect),
+    OptionalClimateMaps = list(
+      SlopeMapName = maps[[1]],
+      AspectMapName = maps[[2]],
+      NormalSWAMapName = maps[[3]]
+    ),
     GrassThresholdMultiplier = 2.5,
-    OutputMaps = list(ANPPMapName = "NECN/ANPP-{timestep}.tif", ANPPMapFrequency = 10L),
+    OutputMaps = list(
+      TotalCMapName = "NECN/TotalC-{timestep}.tif",
+      TotalCMapFrequency = 10L,
+      ANPPMapFrequency = 10L,
+      ANPPMapName = "NECN/ANPP-{timestep}.tif"
+    ),
     CreateInputCommunityMaps = TRUE,
-    VariableOverrides = list(Stormflow = 0.4, WaterFactor1 = 0.8),
+    InputCommunityMapFrequency = 20L,
+    VariableOverrides = list(
+      WaterLossFactor2Override = 0.5,
+      StormFlowOverride = 0.2,
+      WaterLossFactor1Override = 0.5
+    ),
     DroughtMortalityParameters = drought
   )
   testthat::expect_identical(
     ext$OptionalClimateMaps,
-    list(SlopeMapName = "slope.tif", AspectMapName = "aspect.tif")
+    list(SlopeMapName = "slope.tif", AspectMapName = "aspect.tif", NormalSWAMapName = "swa.tif")
   )
   ext$write()
 
@@ -204,24 +222,42 @@ testthat::test_that("NECN Succession writes and registers its optional inputs", 
   testthat::expect_true(all(
     c(
       "SlopeMapName    slope.tif",
-      "AspectMapName    aspect.tif",
+      "NormalSWAMapName    swa.tif",
       "GrassThresholdMultiplier    2.5",
-      "ANPPMapName    NECN/ANPP-{timestep}.tif",
-      "ANPPMapFrequency    10",
       "CreateInputCommunityMaps    yes",
-      "Stormflow    0.4",
-      "WaterFactor1    0.8",
+      "InputCommunityMapFrequency    20",
+      "StormFlowOverride    0.2",
+      "WaterLossFactor1Override    0.5",
+      "ANPPMapName    NECN/ANPP-{timestep}.tif",
+      "TotalCMapFrequency    10",
       "DroughtMortalityParameters    drought.csv"
     ) %in%
       lines
   ))
-  ## overrides and the drought file come after the decay rates and before the fire table
-  testthat::expect_lt(grep("^DecayRateSOM3", lines), grep("^Stormflow", lines))
-  testthat::expect_lt(
-    grep("^DroughtMortalityParameters", lines),
-    grep("^FireReductionParameters", lines)
+  keys <- c(
+    "NormalSWAMapName",
+    "SlopeMapName",
+    "AspectMapName",
+    "CalibrateMode",
+    "DecayRateSOM3",
+    "GrassThresholdMultiplier",
+    "CreateInputCommunityMaps",
+    "InputCommunityMapFrequency",
+    "StormFlowOverride",
+    "WaterLossFactor1Override",
+    "WaterLossFactor2Override",
+    "ANPPMapName",
+    "ANPPMapFrequency",
+    "TotalCMapName",
+    "TotalCMapFrequency",
+    "SpeciesParameters",
+    "DroughtMortalityParameters",
+    "FireReductionParameters",
+    "HarvestReductionParameters"
   )
-  testthat::expect_true(all(c("slope.tif", "aspect.tif", "drought.csv") %in% ext$files))
+  first <- sub("[[:space:]].*$", "", lines)
+  testthat::expect_identical(first[first %in% keys], keys)
+  testthat::expect_true(all(c("slope.tif", "aspect.tif", "swa.tif", "drought.csv") %in% ext$files))
 })
 
 testthat::test_that("NECN Succession leaves out the optional inputs it was not given", {
@@ -231,9 +267,14 @@ testthat::test_that("NECN Succession leaves out the optional inputs it was not g
 
   lines <- readLines(file.path(tmp_pth, ext$files[1]))
   testthat::expect_false(any(grepl(
-    "^(SlopeMapName|GrassThresholdMultiplier|CreateInputCommunityMaps|Stormflow|DroughtMortalityParameters|HarvestReductionParameters)",
+    "^(SlopeMapName|GrassThresholdMultiplier|CreateInputCommunityMaps|InputCommunityMapFrequency|StormFlowOverride|ANPPMapName|DroughtMortalityParameters)",
     lines
   )))
+  ## the parser reads the harvest table's keyword unconditionally (InputParameterParser.cs:628),
+  ## so it is written with no rows when there is no table
+  at <- grep("^HarvestReductionParameters$", lines)
+  testthat::expect_length(at, 1L)
+  testthat::expect_false(any(grepl("^[^>[:space:]]", lines[-seq_len(at)])))
 })
 
 testthat::test_that("NECN Succession refuses optional-map and override keys it does not know", {
@@ -251,8 +292,13 @@ testthat::test_that("NECN Succession refuses optional-map and override keys it d
     fixed = TRUE
   )
   testthat::expect_error(
-    ext$VariableOverrides <- list(WaterFactor3 = 1),
-    ".necnVariableOverrideKeys",
+    ext$VariableOverrides <- list(Stormflow = 0.4, WaterFactor1 = 0.8),
+    "VariableOverrides: unknown names Stormflow, WaterFactor1; NECN reads StormFlowOverride,",
+    fixed = TRUE
+  )
+  testthat::expect_error(
+    ext$VariableOverrides <- list(StormFlowOverride = "a"),
+    "VariableOverrides$StormFlowOverride must be a number; got a",
     fixed = TRUE
   )
 
@@ -299,4 +345,153 @@ testthat::test_that("NECNSuccession refuses an initial communities file that is 
   testthat::expect_error(ext$InitialCommunitiesCSV <- "initial-communities.CSV", "must end in .csv")
   ext$InitialCommunitiesCSV <- file.path(tmp, "initial-communities.csv")
   testthat::expect_identical(ext$InitialCommunitiesCSV, "initial-communities.csv")
+})
+
+## Rules below are Extension-NECN-Succession@2b3aa3e: src/utility/InputParameterParser.cs,
+## InputParameters.cs, FireEffects.cs and HarvestEffects.cs.
+
+testthat::test_that("NECN output maps come in name and frequency pairs", {
+  tmp_pth <- withr::local_tempdir("test_NECNSuccession_outputmaps_")
+  ext <- NECNSuccession$new(path = tmp_pth)
+
+  testthat::expect_error(
+    ext$OutputMaps <- list(ANPPMapName = "NECN/ANPP-{timestep}.tif", ANEEMapFrequency = 10L),
+    "OutputMaps entries come in name and frequency pairs; missing: ANPPMapFrequency, ANEEMapName",
+    fixed = TRUE
+  )
+  testthat::expect_error(
+    ext$OutputMaps <- list(ANPPMapName = "NECN/ANPP-{timestep}.tif", ANPPMapFrequency = 0L),
+    "OutputMaps$ANPPMapFrequency must be a whole number of 1 or more; got 0",
+    fixed = TRUE
+  )
+  maps <- list(
+    SoilCarbonMapName = "NECN/SOC-{timestep}.tif",
+    SoilCarbonMapFrequency = 10L,
+    SoilNitrogenMapName = "NECN/SON-{timestep}.tif",
+    SoilNitrogenMapFrequency = 10L
+  )
+  ext$OutputMaps <- maps
+  testthat::expect_identical(ext$OutputMaps, maps)
+})
+
+testthat::test_that("NECN input community maps need a frequency of 1 or more", {
+  tmp_pth <- withr::local_tempdir("test_NECNSuccession_icmaps_")
+  ext <- .necn_ext(tmp_pth, CreateInputCommunityMaps = TRUE)
+  testthat::expect_error(
+    ext$write(),
+    "CreateInputCommunityMaps needs InputCommunityMapFrequency",
+    fixed = TRUE
+  )
+  testthat::expect_error(
+    ext$InputCommunityMapFrequency <- 0,
+    "InputCommunityMapFrequency must be a whole number of 1 or more; got 0",
+    fixed = TRUE
+  )
+  ext$InputCommunityMapFrequency <- 10L
+  testthat::expect_identical(ext$InputCommunityMapFrequency, 10L)
+})
+
+testthat::test_that("NECN scalar parameters are held to the parser's ranges", {
+  tmp_pth <- withr::local_tempdir("test_NECNSuccession_ranges_")
+  ext <- NECNSuccession$new(path = tmp_pth)
+  bad <- list(
+    Latitude = list(71, "Latitude must be a number from 0 to 70; got 71"),
+    ProbabilityEstablishAdjust = list(
+      1.5,
+      "ProbabilityEstablishAdjust must be a number from 0 to 1"
+    ),
+    InitialMineralN = list(5001, "InitialMineralN must be a number from 0 to 5000"),
+    InitialFineFuels = list(1.5, "InitialFineFuels must be a number from 0 to 1"),
+    AtmosphericNSlope = list(-1.5, "AtmosphericNSlope must be a number from -1 to 2"),
+    AtmosphericNIntercept = list(2.5, "AtmosphericNIntercept must be a number from -1 to 2"),
+    DenitrificationRate = list(-0.1, "DenitrificationRate must be a number from 0 to 1"),
+    DecayRateSurf = list(11, "DecayRateSurf must be a number from 0 to 10"),
+    DecayRateSOM1 = list(c(1, 2), "DecayRateSOM1 must be a number from 0 to 10; got 1, 2"),
+    DecayRateSOM2 = list(1.5, "DecayRateSOM2 must be a number from 0 to 1"),
+    DecayRateSOM3 = list("a", "DecayRateSOM3 must be a number from 0 to 1; got a"),
+    GrassThresholdMultiplier = list(11, "GrassThresholdMultiplier must be a number from 0 to 10")
+  )
+  for (field in names(bad)) {
+    testthat::expect_error(
+      ext[[field]] <- bad[[field]][[1]],
+      bad[[field]][[2]],
+      fixed = TRUE,
+      info = field
+    )
+  }
+  ## the surface and SOM1 decay rates go up to 10
+  ext$DecayRateSurf <- 5
+  ext$DecayRateSOM1 <- 10
+  testthat::expect_identical(c(ext$DecayRateSurf, ext$DecayRateSOM1), c(5, 10))
+})
+
+testthat::test_that("NECN fire reductions need severities 1 to 10, once each, and fractions", {
+  df <- prepNECNFireReductionParameters()
+  df$FireSeverity[2:3] <- c(11L, 1L)
+  df$SOMReduction[4] <- 1.5
+
+  err <- testthat::expect_error(insertNECNFireReductionParameters(df))
+  testthat::expect_match(
+    err$message,
+    "severity must be a whole number from 1 to 10: 11",
+    fixed = TRUE
+  )
+  testthat::expect_match(err$message, "severity listed twice: 1", fixed = TRUE)
+  testthat::expect_match(
+    err$message,
+    "reductions must be numbers from 0 to 1: severity 4 (1.5)",
+    fixed = TRUE
+  )
+
+  df <- prepNECNFireReductionParameters()
+  df <- rbind(df, transform(df[5, ], FireSeverity = 10L))
+  testthat::expect_match(insertNECNFireReductionParameters(df), "^10    ", all = FALSE)
+})
+
+testthat::test_that("NECN harvest reductions need one-word names and fractions", {
+  df <- data.frame(
+    PrescriptionName = c("MaxAgeClearcut", "Patch Cutting"),
+    DeadWoodReduction = c(0.5, 1),
+    DeadLitterReduction = c(0.15, 1),
+    SOMReduction = c(0.2, 1.2),
+    CohortWoodRemoval = c(0.8, 1),
+    CohortLeafRemoval = c(0.15, 1)
+  )
+  err <- testthat::expect_error(insertNECNHarvestReductionParameters(df))
+  testthat::expect_match(
+    err$message,
+    "prescription names must be one word: 'Patch Cutting'",
+    fixed = TRUE
+  )
+  testthat::expect_match(
+    err$message,
+    "reductions and removals must be numbers from 0 to 1: Patch Cutting (1.2)",
+    fixed = TRUE
+  )
+  testthat::expect_identical(
+    insertNECNHarvestReductionParameters(NULL)[[1]],
+    glue::glue("HarvestReductionParameters")
+  )
+})
+
+testthat::test_that("NECN N deposition is from the climate library, or slope and intercept", {
+  ## both -1: deposition from the climate library; otherwise intercept + slope * precipitation,
+  ## which must not go negative (Main.cs:79-89)
+  tmp_pth <- withr::local_tempdir("test_NECNSuccession_ndep_")
+  testthat::expect_error(
+    .necn_ext(tmp_pth, AtmosphericNSlope = -1)$write(),
+    paste0(
+      "AtmosphericNSlope and AtmosphericNIntercept must both be -1 (N deposition from the climate ",
+      "library) or both 0 or more; got slope -1, intercept 0.05"
+    ),
+    fixed = TRUE
+  )
+  testthat::expect_error(
+    .necn_ext(tmp_pth, AtmosphericNIntercept = -0.5)$write(),
+    "got slope 0.05, intercept -0.5",
+    fixed = TRUE
+  )
+  ext <- .necn_ext(tmp_pth, AtmosphericNSlope = -1, AtmosphericNIntercept = -1)
+  ext$write()
+  testthat::expect_true("AtmosphericNSlope    -1" %in% readLines(file.path(tmp_pth, ext$files[1])))
 })

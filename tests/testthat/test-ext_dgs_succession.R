@@ -212,3 +212,171 @@ testthat::test_that("DGSSuccession refuses an initial communities file that is n
   ext$InitialCommunities <- file.path(tmp, "initial-communities.csv")
   testthat::expect_identical(ext$InitialCommunities, "initial-communities.csv")
 })
+
+## A writable DGS extension with every required input stubbed in `dir`, using the Core8 values of
+## the first test; `...` adds or overrides constructor arguments.
+.dgs_ext <- function(dir, ...) {
+  touch <- function(name) {
+    f <- file.path(dir, name)
+    writeLines("", f)
+    f
+  }
+  soil <- stats::setNames(
+    lapply(.dgsSoilMapKeys, function(k) touch(paste0(k, ".tif"))),
+    .dgsSoilMapKeys
+  )
+  args <- list(
+    path = dir,
+    ClimateConfigFile = touch("climate.txt"),
+    AtmosphericNSlope = 0.0008,
+    AtmosphericNIntercept = 0.003,
+    InitialCommunities = touch("ic.csv"),
+    InitialCommunitiesMap = touch("ic.tif"),
+    Latitude = 65.6,
+    ShawGiplConfigFile = touch("ShawGiplConfig.txt"),
+    SoilMaps = soil,
+    InitialFineFuels = 0.1,
+    InitialMineralN = 1.697,
+    DenitrificationRate = 0.001,
+    DammMcNIPParameters = defaultDGSDammMcNIPParameters(),
+    SpeciesParameters = touch("spp.csv"),
+    FireReductionParameters = prepDGSFireReductionParameters()
+  )
+  extra <- list(...)
+  args[names(extra)] <- extra
+  do.call(DGSSuccession$new, args)
+}
+
+testthat::test_that("DGS scalars must be in the ranges its parser accepts", {
+  ## Extension-DGS-Succession@dde2677, src/utility/InputParameters.cs:94, :640-667, :819-822
+  tmp_pth <- withr::local_tempdir("test_DGSSuccession_ranges_")
+  ext <- DGSSuccession$new(path = tmp_pth)
+  bad <- list(
+    Latitude = list(81, "Latitude must be a number from 0 to 80; got 81"),
+    InitialMineralN = list(51, "InitialMineralN must be a number from 0 to 50"),
+    AtmosphericNSlope = list(-1.5, "AtmosphericNSlope must be a number from -1 to 2"),
+    AtmosphericNIntercept = list(2.5, "AtmosphericNIntercept must be a number from -1 to 2"),
+    ProbabilityEstablishAdjust = list(
+      1.5,
+      "ProbabilityEstablishAdjust must be a number from 0 to 1"
+    ),
+    InitialFineFuels = list(1.5, "InitialFineFuels must be a number from 0 to 1"),
+    DenitrificationRate = list("a", "DenitrificationRate must be a number from 0 to 1; got a")
+  )
+  for (field in names(bad)) {
+    testthat::expect_error(
+      ext[[field]] <- bad[[field]][[1]],
+      bad[[field]][[2]],
+      fixed = TRUE,
+      info = field
+    )
+  }
+})
+
+testthat::test_that("DGS N deposition is from the climate library, or slope and intercept", {
+  ## both -1: deposition from the climate library; otherwise intercept + slope * precipitation,
+  ## which must not go negative (src/Main.cs:99-108)
+  tmp_pth <- withr::local_tempdir("test_DGSSuccession_ndep_")
+  testthat::expect_error(
+    .dgs_ext(tmp_pth, AtmosphericNIntercept = -1)$write(),
+    paste0(
+      "AtmosphericNSlope and AtmosphericNIntercept must both be -1 (N deposition from the climate ",
+      "library) or both 0 or more; got slope 0.0008, intercept -1"
+    ),
+    fixed = TRUE
+  )
+  ext <- .dgs_ext(tmp_pth, AtmosphericNSlope = -1, AtmosphericNIntercept = -1)
+  ext$write()
+  testthat::expect_true("AtmosphericNSlope    -1" %in% readLines(file.path(tmp_pth, ext$files[1])))
+})
+
+testthat::test_that("DGS DAMM-McNiP parameters must be numbers in the parser's ranges", {
+  ## src/utility/InputParameterParser.cs:195-293; src/utility/InputParameters.cs:671-806
+  tmp_pth <- withr::local_tempdir("test_DGSSuccession_damm_")
+  p <- defaultDGSDammMcNIPParameters()
+  p$CarbonUseEfficiency <- 0.95
+  testthat::expect_error(
+    DGSSuccession$new(path = tmp_pth, DammMcNIPParameters = p),
+    "DammMcNIPParameters$CarbonUseEfficiency must be a number from 0 to 0.9; got 0.95",
+    fixed = TRUE
+  )
+  p <- defaultDGSDammMcNIPParameters()
+  p$ExpConstSOMDepoly <- NA
+  testthat::expect_error(
+    DGSSuccession$new(path = tmp_pth, DammMcNIPParameters = p),
+    "DammMcNIPParameters$ExpConstSOMDepoly must be a number from 0 to 200000000000; got NA",
+    fixed = TRUE
+  )
+})
+
+testthat::test_that("DGS fire reductions need severities 1 to 10, once each, and fractions", {
+  ## src/utility/InputParameterParser.cs:716-760 (the table holds 10, InputParameters.cs:107)
+  df <- prepDGSFireReductionParameters()
+  df$FireSeverity[2:3] <- c(11L, 1L)
+  df$OrganicHorizonReduction[4] <- 1.5
+
+  err <- testthat::expect_error(insertDGSFireReductionParameters(df))
+  testthat::expect_match(
+    err$message,
+    "severity must be a whole number from 1 to 10: 11",
+    fixed = TRUE
+  )
+  testthat::expect_match(err$message, "severity listed twice: 1", fixed = TRUE)
+  testthat::expect_match(
+    err$message,
+    "reductions must be numbers from 0 to 1: severity 4 (1.5)",
+    fixed = TRUE
+  )
+})
+
+testthat::test_that("DGS harvest reductions need one-word names and fractions, and a keyword", {
+  ## the parser reads the HarvestReductionParameters keyword even with no rows
+  ## (src/utility/InputParameterParser.cs:764)
+  df <- data.frame(
+    PrescriptionName = c("Clearcut", "Patch Cutting"),
+    DeadWoodReduction = c(0, 1),
+    DeadLitterReduction = c(0.01, 1),
+    SOMReduction = c(0.02, 1.2),
+    CohortWoodRemoval = c(0.85, 1),
+    CohortLeafRemoval = c(0.15, 1)
+  )
+  err <- testthat::expect_error(insertDGSHarvestReductionParameters(df))
+  testthat::expect_match(
+    err$message,
+    "prescription names must be one word: 'Patch Cutting'",
+    fixed = TRUE
+  )
+  testthat::expect_match(
+    err$message,
+    "reductions and removals must be numbers from 0 to 1: Patch Cutting (1.2)",
+    fixed = TRUE
+  )
+
+  tmp_pth <- withr::local_tempdir("test_DGSSuccession_harvest_")
+  ext <- .dgs_ext(tmp_pth)
+  ext$write()
+  out <- readLines(file.path(tmp_pth, ext$files[1]))
+  testthat::expect_identical(utils::tail(out[nzchar(out)], 4L)[[1]], "HarvestReductionParameters")
+})
+
+testthat::test_that("DGS reduction tables name the columns they are missing", {
+  fire <- prepDGSFireReductionParameters()
+  testthat::expect_error(
+    insertDGSFireReductionParameters(fire[names(fire) != "OrganicHorizonReduction"]),
+    "columns missing: OrganicHorizonReduction",
+    fixed = TRUE
+  )
+  harvest <- data.frame(
+    PrescriptionName = "MaxAgeClearcut",
+    DeadWoodReduction = 0.5,
+    DeadLitterReduction = 0.15,
+    SOMReduction = 0.2,
+    CohortWoodRemoval = 0.8,
+    CohortLeafRemoval = 0.15
+  )
+  testthat::expect_error(
+    insertDGSHarvestReductionParameters(harvest[-2]),
+    "columns missing: DeadWoodReduction",
+    fixed = TRUE
+  )
+})

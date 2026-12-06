@@ -58,3 +58,29 @@ testthat::test_that(".landisProblems() reports every problem at once and cuts lo
     fixed = TRUE
   )
 })
+
+testthat::test_that(".checkValue() names the range a value must fall in", {
+  chk <- landisutils:::.checkValue
+  testthat::expect_identical(chk(5, "x", 0, 10), 5)
+  testthat::expect_null(chk(NULL, "x", 0, 10))
+  testthat::expect_error(
+    chk(11, "x", 0, 10),
+    "x must be a number from 0 to 10; got 11",
+    fixed = TRUE
+  )
+  testthat::expect_error(
+    chk(-1, "x", lo = 0),
+    "x must be a number of 0 or more; got -1",
+    fixed = TRUE
+  )
+  testthat::expect_error(
+    chk(2, "x", hi = 1),
+    "x must be a number of 1 or less; got 2",
+    fixed = TRUE
+  )
+  testthat::expect_error(
+    chk(1.5, "x", whole = TRUE),
+    "x must be a whole number; got 1.5",
+    fixed = TRUE
+  )
+})
