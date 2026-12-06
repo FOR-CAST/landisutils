@@ -606,6 +606,11 @@ necn_succession_for_fixture <- function(scen_dir) {
     2L                   , 0.5                    , 0.75                 , 0.15 , 0.95 , 0.50 ,
     3L                   , 1.0                    , 1.0                  , 0.35 , 1.00 , 0.75
   )
+  ## Core8 lists severities 1-3 (testing/Core8-NECN8-Landscape/NECN_LTB_landscape.txt). The fire
+  ## extensions write up to 5 (Dynamic Fire) or 10 (SCRPPLE), and NECN stops the run on a severity
+  ## with no row, so 4-10 repeat severity 3.
+  fire_params <- fire_params[c(1:3, rep(3L, 7L)), ]
+  fire_params$FireSeverity <- 1:10
   harvest_params <- tibble::tribble(
     ~PrescriptionName  , ~DeadWoodReduction , ~DeadLitterReduction , ~SOMReduction ,
     ~CohortWoodRemoval , ~CohortLeafRemoval ,

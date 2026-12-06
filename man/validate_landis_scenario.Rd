@@ -61,6 +61,14 @@ LANDIS-II parser will not exhaust the container's memory reading it.
 file extensions \code{.bin}, \code{.bmp}, \code{.gis}, \code{.img}, \code{.ingr}, \code{.tif} and
 \code{.vrt}, in lower case, so a map template ending in \code{.tiff} or \code{.TIF}
 would stop the run at its first output step.
+\item \strong{Succession tables}: for Biomass Succession and NECN Succession,
+the species, ecoregion, fire-reduction and harvest-reduction tables
+against the core species and ecoregions files and the scenario's fire
+and harvest extensions. For NECN, also the columns and values of the
+species and drought-mortality files, and the soil and climate map
+values on active cells. Two findings are warnings rather than problems,
+as LANDIS-II runs on: a Biomass Succession harvest prescription with no
+reduction row, and a NECN file column that NECN does not read.
 }
 }
 \section{Detecting a mirrored map}{

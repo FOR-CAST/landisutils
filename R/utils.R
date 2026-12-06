@@ -97,24 +97,31 @@
   }
   ok <- is.numeric(value) && length(value) == 1L && !is.na(value) && value >= lo && value <= hi
   if (!ok || (whole && value != round(value))) {
-    range <- if (is.finite(lo) && is.finite(hi)) {
-      sprintf(" from %g to %g", lo, hi)
-    } else if (is.finite(lo)) {
-      sprintf(" of %g or more", lo)
-    } else if (is.finite(hi)) {
-      sprintf(" of %g or less", hi)
-    }
     stop(
       name,
       " must be ",
       if (whole) "a whole number" else "a number",
-      range,
+      .rangeText(lo, hi),
       "; got ",
       paste(format(value), collapse = ", "),
       call. = FALSE
     )
   }
   invisible(value)
+}
+
+## " from lo to hi", " of lo or more" or " of hi or less" for a message, "" when unbounded.
+.rangeText <- function(lo = -Inf, hi = Inf) {
+  num <- function(x) format(x, scientific = FALSE, trim = TRUE)
+  if (is.finite(lo) && is.finite(hi)) {
+    paste0(" from ", num(lo), " to ", num(hi))
+  } else if (is.finite(lo)) {
+    paste0(" of ", num(lo), " or more")
+  } else if (is.finite(hi)) {
+    paste0(" of ", num(hi), " or less")
+  } else {
+    ""
+  }
 }
 
 #' @keywords internal

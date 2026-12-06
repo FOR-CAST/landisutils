@@ -119,9 +119,11 @@ NECNSuccession <- R6Class(
     #' @param InitialFineFuels Numeric in `[0, 1]`. Fraction of initial dead wood
     #'   allocated to fine fuels.
     #' @param AtmosphericNSlope Numeric in `[-1, 2]`. Slope for linear
-    #'   N-deposition model.
+    #'   N-deposition model. Set it and `AtmosphericNIntercept` both to -1 to
+    #'   take N deposition from the climate library instead, or both to 0 or
+    #'   more; `$write()` refuses any other pair.
     #' @param AtmosphericNIntercept Numeric in `[-1, 2]`. Intercept for linear
-    #'   N-deposition model.
+    #'   N-deposition model; see `AtmosphericNSlope`.
     #' @param Latitude Numeric in `[0, 70]`. Study-site latitude (degrees).
     #' @param DenitrificationRate Numeric in `[0, 1]`. Monthly fraction of mineral
     #'   N lost through ammonia volatilization and denitrification.
@@ -266,6 +268,19 @@ NECNSuccession <- R6Class(
       icMaps <- isTRUE(self$CreateInputCommunityMaps == "yes")
       if (icMaps && is.null(self$InputCommunityMapFrequency)) {
         stop("CreateInputCommunityMaps needs InputCommunityMapFrequency", call. = FALSE)
+      }
+      ## N deposition is intercept + slope x precipitation unless either is -1, when it comes from
+      ## the climate library; a negative deposition stops the run (Main.cs:79-89)
+      ndep <- c(self$AtmosphericNSlope, self$AtmosphericNIntercept)
+      if (!(all(ndep == -1) || all(ndep >= 0))) {
+        stop(
+          "AtmosphericNSlope and AtmosphericNIntercept must both be -1 (N deposition from the ",
+          "climate library) or both 0 or more; got slope ",
+          format(ndep[[1L]]),
+          ", intercept ",
+          format(ndep[[2L]]),
+          call. = FALSE
+        )
       }
       ## optional keys in the parser's order (see .necnOptionalClimateMapKeys)
       inOrder <- function(x, keys) {

@@ -473,3 +473,25 @@ testthat::test_that("NECN harvest reductions need one-word names and fractions",
     glue::glue("HarvestReductionParameters")
   )
 })
+
+testthat::test_that("NECN N deposition is from the climate library, or slope and intercept", {
+  ## both -1: deposition from the climate library; otherwise intercept + slope * precipitation,
+  ## which must not go negative (Main.cs:79-89)
+  tmp_pth <- withr::local_tempdir("test_NECNSuccession_ndep_")
+  testthat::expect_error(
+    .necn_ext(tmp_pth, AtmosphericNSlope = -1)$write(),
+    paste0(
+      "AtmosphericNSlope and AtmosphericNIntercept must both be -1 (N deposition from the climate ",
+      "library) or both 0 or more; got slope -1, intercept 0.05"
+    ),
+    fixed = TRUE
+  )
+  testthat::expect_error(
+    .necn_ext(tmp_pth, AtmosphericNIntercept = -0.5)$write(),
+    "got slope 0.05, intercept -0.5",
+    fixed = TRUE
+  )
+  ext <- .necn_ext(tmp_pth, AtmosphericNSlope = -1, AtmosphericNIntercept = -1)
+  ext$write()
+  testthat::expect_true("AtmosphericNSlope    -1" %in% readLines(file.path(tmp_pth, ext$files[1])))
+})

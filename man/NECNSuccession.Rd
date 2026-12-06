@@ -194,9 +194,11 @@ to the probability of establishment. Default \code{1.0}.}
       \item{\code{InitialFineFuels}}{Numeric in \verb{[0, 1]}. Fraction of initial dead wood
 allocated to fine fuels.}
       \item{\code{AtmosphericNSlope}}{Numeric in \verb{[-1, 2]}. Slope for linear
-N-deposition model.}
+N-deposition model. Set it and \code{AtmosphericNIntercept} both to -1 to
+take N deposition from the climate library instead, or both to 0 or
+more; \verb{$write()} refuses any other pair.}
       \item{\code{AtmosphericNIntercept}}{Numeric in \verb{[-1, 2]}. Intercept for linear
-N-deposition model.}
+N-deposition model; see \code{AtmosphericNSlope}.}
       \item{\code{Latitude}}{Numeric in \verb{[0, 70]}. Study-site latitude (degrees).}
       \item{\code{DenitrificationRate}}{Numeric in \verb{[0, 1]}. Monthly fraction of mineral
 N lost through ammonia volatilization and denitrification.}
