@@ -634,6 +634,32 @@ necn_succession_for_fixture <- function(scen_dir) {
     DecayRateSOM1 = 0.01,
     DecayRateSOM2 = 0.2,
     DecayRateSOM3 = 0.001,
+    ## The optional keywords below are here so the image parses them, in the order the writer
+    ## puts them (Extension-NECN-Succession@2b3aa3e, src/utility/InputParameterParser.cs:319-419).
+    ## The overrides are NECN's own defaults (src/OtherData.cs:169-191; a storm-flow override of 0
+    ## is no override, src/utility/ReadMaps.cs:94), so they leave the run unchanged.
+    CreateInputCommunityMaps = TRUE,
+    InputCommunityMapFrequency = 5L,
+    VariableOverrides = list(
+      StormFlowOverride = 0.0,
+      WaterLossFactor1Override = 0.8,
+      WaterLossFactor2Override = 0.8,
+      AnaerobicFactor1Override = 1.5,
+      AnaerobicFactor2Override = 3.0,
+      AnaerobicFactor3Override = 0.3
+    ),
+    OutputMaps = list(
+      ANPPMapName = "NECN/ANPP-{timestep}.tif",
+      ANPPMapFrequency = 5L,
+      ANEEMapName = "NECN/ANEE-{timestep}.tif",
+      ANEEMapFrequency = 5L,
+      SoilCarbonMapName = "NECN/SOC-{timestep}.tif",
+      SoilCarbonMapFrequency = 5L,
+      SoilNitrogenMapName = "NECN/SON-{timestep}.tif",
+      SoilNitrogenMapFrequency = 5L,
+      TotalCMapName = "NECN/TotalC-{timestep}.tif",
+      TotalCMapFrequency = 5L
+    ),
     SpeciesParameters = file.path(scen_dir, "NECN_Spp_Table.csv"),
     FireReductionParameters = fire_params,
     HarvestReductionParameters = harvest_params

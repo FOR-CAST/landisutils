@@ -186,6 +186,25 @@ test_that("output maps LANDIS-II cannot create are caught", {
   expect_match(problems, ".bin, .bmp, .gis, .img, .ingr, .tif or .vrt", fixed = TRUE)
 })
 
+test_that("NECN output map names, which NECN never uses, are neither inputs nor checked outputs", {
+  skip_if_not_installed("terra")
+  dir <- local_landis_scenario()
+  ## NECN writes its maps to fixed paths and ignores these names (Extension-NECN-Succession@2b3aa3e,
+  ## src/Outputs.cs:591-720), so any one word is fine and none names a file to look for.
+  writeLines(
+    c(
+      readLines(fs::path(dir, "biomass-succession.txt")),
+      "ANPPMapName    anpp.tif",
+      "ANPPMapFrequency    10",
+      "TotalCMapName    totalc-{timestep}.asc",
+      "TotalCMapFrequency    10"
+    ),
+    fs::path(dir, "biomass-succession.txt")
+  )
+
+  expect_equal(validate_landis_scenario(dir, error = FALSE), character(0))
+})
+
 ## --- initial communities ----------------------------------------------------
 
 test_that("unresolved initial-communities map codes are caught, but one empty community is not", {

@@ -88,6 +88,35 @@
   )
 }
 
+## One number from `lo` to `hi`, the check a LANDIS-II parser's VerifyRange() makes; `whole` also
+## requires a whole number. NULL passes, for an optional field left unset. Stops naming the field and
+## the value.
+.checkValue <- function(value, name, lo = -Inf, hi = Inf, whole = FALSE) {
+  if (is.null(value)) {
+    return(invisible(NULL))
+  }
+  ok <- is.numeric(value) && length(value) == 1L && !is.na(value) && value >= lo && value <= hi
+  if (!ok || (whole && value != round(value))) {
+    range <- if (is.finite(lo) && is.finite(hi)) {
+      sprintf(" from %g to %g", lo, hi)
+    } else if (is.finite(lo)) {
+      sprintf(" of %g or more", lo)
+    } else if (is.finite(hi)) {
+      sprintf(" of %g or less", hi)
+    }
+    stop(
+      name,
+      " must be ",
+      if (whole) "a whole number" else "a number",
+      range,
+      "; got ",
+      paste(format(value), collapse = ", "),
+      call. = FALSE
+    )
+  }
+  invisible(value)
+}
+
 #' @keywords internal
 .checkPath <- function(path) {
   path <- fs::path_norm(path) |> fs::dir_create()

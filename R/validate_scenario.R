@@ -138,6 +138,18 @@ landis_directive <- function(file, directive, default = NA_character_) {
   "SummaryLogFile"
 )
 
+## Directives whose value LANDIS-II reads but never uses as a file name, so neither an input to look
+## for nor an output name to check. NECN writes its maps to fixed paths every succession timestep,
+## and these only add a metadata entry (Extension-NECN-Succession@2b3aa3e, src/PlugIn.cs:224,
+## src/Outputs.cs:591-720, src/metadata/MetadataHandler.cs:123-200).
+.LANDIS_UNUSED_NAME_DIRECTIVES <- c(
+  "ANPPMapName",
+  "ANEEMapName",
+  "SoilCarbonMapName",
+  "SoilNitrogenMapName",
+  "TotalCMapName"
+)
+
 #' Validate a generated LANDIS-II scenario directory before running it
 #'
 #' Checks a fully assembled scenario directory for the input defects that
@@ -407,7 +419,7 @@ validate_landis_scenario <- function(
         next
       }
       directive <- .unquote(tokens[[1L]])
-      if (directive %in% .LANDIS_OUTPUT_DIRECTIVES) {
+      if (directive %in% c(.LANDIS_OUTPUT_DIRECTIVES, .LANDIS_UNUSED_NAME_DIRECTIVES)) {
         next
       }
       for (tok in .unquote(tokens[-1L])) {
@@ -1061,6 +1073,7 @@ validate_landis_scenario <- function(
         ext <- regmatches(tok, regexpr("\\.[^./\\\\]*$", tok))
         if (
           length(ext) == 0L ||
+            directive %in% .LANDIS_UNUSED_NAME_DIRECTIVES ||
             !(tolower(ext) %in% rasterish) ||
             ext %in% .LANDIS_OUTPUT_MAP_EXTENSIONS ||
             !(directive %in% .LANDIS_OUTPUT_DIRECTIVES || grepl("[{}]", tok))
