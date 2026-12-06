@@ -993,16 +993,27 @@ test_that("Biomass fire reductions must cover the severities the fire extension 
   expect_equal(validate_landis_scenario(dir, error = FALSE), character(0))
 })
 
+## A harvest extension's prescriptions: each `defined` one, and a HarvestImplementations table that
+## applies the `implemented` ones. Only an implemented prescription ever harvests.
+.harvest_lines <- function(defined, implemented) {
+  c(
+    "Timestep  10",
+    paste("Prescription ", defined),
+    "HarvestImplementations",
+    paste("1 ", implemented, " 5%")
+  )
+}
+
 test_that("harvest prescriptions with no Biomass harvest-reduction row warn, as LANDIS-II does", {
   skip_if_not_installed("terra")
   dir <- .add_biomass_tables(local_landis_scenario())
   writeLines(
     c(
       'LandisData  "Biomass Harvest"',
-      "Timestep    10",
-      "Prescription    MaxAgeClearcut",
-      "Prescription    PatchCutting",
-      "Prescription    SelectiveThin"
+      .harvest_lines(
+        c("MaxAgeClearcut", "PatchCutting", "SelectiveThin", "Unused"),
+        c("MaxAgeClearcut", "PatchCutting", "SelectiveThin")
+      )
     ),
     fs::path(dir, "biomass-harvest.txt")
   )
@@ -1287,7 +1298,10 @@ test_that("NECN harvest reductions must have a row for every prescription", {
     dir,
     "Biomass Harvest",
     "biomass-harvest.txt",
-    c("Timestep  10", "Prescription  MaxAgeClearcut", "Prescription  PatchCutting")
+    .harvest_lines(
+      c("MaxAgeClearcut", "PatchCutting", "Unused"),
+      c("MaxAgeClearcut", "PatchCutting")
+    )
   )
 
   expect_match(
@@ -1299,6 +1313,8 @@ test_that("NECN harvest reductions must have a row for every prescription", {
     all = FALSE,
     fixed = TRUE
   )
+  ## a prescription that is not implemented never harvests
+  expect_no_match(validate_landis_scenario(dir, error = FALSE), "Unused", fixed = TRUE)
 })
 
 test_that("NECN fire reductions must cover the severities the fire extensions write", {
@@ -1362,7 +1378,7 @@ test_that("NECN soil maps must hold values the parser accepts on active cells", 
   )
   expect_match(
     problems,
-    paste0(pre, "[SoilWiltingPointMapName]: 1 active cell(s) outside [0, 0.75]: NoData"),
+    paste0(pre, "[SoilWiltingPointMapName]: 1 active cell(s) outside [0, 0.75]: NaN"),
     all = FALSE,
     fixed = TRUE
   )
@@ -1584,18 +1600,21 @@ test_that("DGS warns on harvest prescriptions with no reduction row", {
     dir,
     "Biomass Harvest",
     "biomass-harvest.txt",
-    c("Timestep  10", "Prescription  MaxAgeClearcut", "Prescription  PatchCutting")
+    .harvest_lines(
+      c("MaxAgeClearcut", "PatchCutting", "Unused"),
+      c("MaxAgeClearcut", "PatchCutting")
+    )
   )
-  expect_warning(
-    problems <- validate_landis_scenario(dir, error = FALSE),
+  w <- capture_warnings(problems <- validate_landis_scenario(dir, error = FALSE))
+  expect_equal(
+    w,
     paste0(
       "dgs-succession.txt [HarvestReductionParameters]: no row for prescriptions in ",
       "biomass-harvest.txt; DGS only logs a line when they harvest and applies no reductions: ",
       "PatchCutting"
-    ),
-    fixed = TRUE
+    )
   )
-  expect_false(any(grepl("HarvestReductionParameters", problems)))
+  expect_no_match(problems, "HarvestReductionParameters", fixed = TRUE)
 })
 
 test_that("the DGS SHAW/GIPL config names its five input files, and they exist", {
@@ -1644,4 +1663,48 @@ test_that("DGS soil maps must hold values the parser accepts on active cells", {
   )) {
     expect_match(problems, paste0(pre, p), all = FALSE, fixed = TRUE)
   }
+})
+
+test_that("soil maps are read as stored, whatever value the map flags as NoData", {
+  skip_if_not_installed("terra")
+  ## LANDIS-II reads the stored values and ignores the NoData flag: Core8's DGS dead-wood map flags
+  ## 255, the value its one active cell holds
+  dir <- .add_dgs(local_landis_scenario())
+  f <- fs::path(dir, "InitialDeadCoarseRootsMapName.tif")
+  r <- terra::rast(f)
+  terra::writeRaster(r, paste0(f, ".new.tif"), datatype = "FLT4S", NAflag = 50, overwrite = TRUE)
+  fs::file_move(paste0(f, ".new.tif"), f)
+  expect_true(anyNA(terra::values(terra::rast(f))))
+  expect_equal(validate_landis_scenario(dir, error = FALSE), character(0))
+})
+
+test_that("CSV files are split as LANDIS-II's CSVParser splits them", {
+  dir <- withr::local_tempdir()
+  put <- function(name, bytes) {
+    writeBin(bytes, fs::path(dir, name))
+    name
+  }
+  ## one trailing comma on a line ends its last field (Library-Initial-Community@5dc6dd2,
+  ## CSVParser.cs:18-35)
+  df <- .landis_read_csv(dir, put("trail.csv", charToRaw("Year,Code\n0,a,\n0,b,\n")), TRUE)
+  expect_equal(names(df), c("Year", "Code"))
+  expect_equal(df$Code, c("a", "b"))
+  ## a byte-order mark is not part of the first name
+  bom <- as.raw(c(0xef, 0xbb, 0xbf))
+  expect_equal(names(.landis_read_csv(dir, put("bom.csv", c(bom, charToRaw("Code\na\n"))))), "Code")
+  ## a file of nothing but a byte-order mark or blank lines has no columns
+  expect_equal(dim(.landis_read_csv(dir, put("bom-only.csv", bom))), c(0L, 0L))
+  expect_equal(dim(.landis_read_csv(dir, put("blank.csv", charToRaw("\n\n")))), c(0L, 0L))
+  ## text that is not UTF-8 is read, not an error
+  latin1 <- c(charToRaw("Code,Esp"), as.raw(0xe8), charToRaw("ce\na,1\n"))
+  df <- .landis_read_csv(dir, put("latin1.csv", latin1))
+  expect_equal(df$Code, "a")
+  expect_no_error(tolower(names(df)))
+  ## a file R cannot read is skipped with a warning
+  fs::dir_create(fs::path(dir, "folder.csv"))
+  expect_warning(
+    expect_null(.landis_read_csv(dir, "folder.csv")),
+    "folder.csv: cannot read as CSV",
+    fixed = TRUE
+  )
 })

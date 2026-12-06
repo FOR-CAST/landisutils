@@ -1083,9 +1083,13 @@ validate_landis_scenario <- function(
   tok[rest[cumsum(first[rest] %in% until) == 0L]]
 }
 
-## A CSV named by a config file, every column as text; NULL when it is not there to read (a missing
-## or empty file is reported by the existence checks). `verbatim` keeps the spaces around values and
-## reads "NA" as text, as LANDIS-II's CSVParser does.
+## A CSV named by a config file, every column as text, split as LANDIS-II's CSVParser splits it:
+## names from the first line, a byte-order mark dropped, and one trailing comma on a line ending its
+## last field (Library-Initial-Community@5dc6dd2, CSVParser.cs:18-35; NECN's copy is the same). Text
+## that is not UTF-8 keeps its bytes as <xx>. NULL when it is not there to read (a missing or empty
+## file is reported by the existence checks), or with a warning when R cannot read it. A file of
+## only blank lines has no columns. `verbatim` keeps the spaces around names and values and reads
+## "NA" as text, as the CSVParser does.
 .landis_read_csv <- function(path, file, verbatim = FALSE) {
   if (is.na(file)) {
     return(NULL)
@@ -1094,12 +1098,41 @@ validate_landis_scenario <- function(
   if (!fs::file_exists(f) || fs::file_size(f) == 0) {
     return(NULL)
   }
-  utils::read.csv(
-    f,
-    colClasses = "character",
-    check.names = FALSE,
-    strip.white = !verbatim,
-    na.strings = if (verbatim) character(0) else "NA"
+  tryCatch(
+    {
+      lines <- suppressWarnings(readLines(f, warn = FALSE))
+      lines <- iconv(lines, "UTF-8", "UTF-8", sub = "byte")
+      lines[1L] <- sub("^\ufeff", "", lines[1L])
+      lines <- lines[nzchar(trimws(lines))]
+      if (length(lines) == 0L) {
+        return(data.frame())
+      }
+      n <- max(utils::count.fields(textConnection(lines), sep = ",", quote = "\""), na.rm = TRUE)
+      df <- utils::read.csv(
+        text = lines,
+        header = FALSE,
+        col.names = paste0("V", seq_len(n)),
+        colClasses = "character",
+        fill = TRUE,
+        strip.white = !verbatim,
+        na.strings = if (verbatim) character(0) else "NA"
+      )
+      hdr <- as.character(df[1L, ])
+      df <- df[-1L, , drop = FALSE]
+      ## the last field when every line ends in a comma, or only the data lines or only the header
+      last <- c(hdr[[n]], df[[n]])
+      if (n > 1L && all(is.na(last) | last == "")) {
+        hdr <- hdr[-n]
+        df <- df[-n]
+      }
+      names(df) <- ifelse(is.na(hdr), "", hdr)
+      rownames(df) <- NULL
+      df
+    },
+    error = function(e) {
+      warning(file, ": cannot read as CSV (", conditionMessage(e), "); not checked", call. = FALSE)
+      NULL
+    }
   )
 }
 
@@ -1440,11 +1473,17 @@ validate_landis_scenario <- function(
   out
 }
 
-## Prescription names defined in a harvest extension's config file (`Prescription <name>` lines).
+## The prescriptions a harvest extension applies: the second column of its HarvestImplementations
+## table, which ends at the next section the Biomass and Base Harvest configs can hold. A
+## prescription defined but not implemented never harvests, so no succession extension meets it.
 .landis_prescriptions <- function(file) {
-  tok <- strsplit(trimws(.landis_config_lines(file)), "[[:space:]]+")
-  tok <- Filter(function(x) length(x) >= 2L && x[[1L]] == "Prescription", tok)
-  unique(vapply(tok, `[[`, "", 2L))
+  rows <- .landis_config_section(
+    file,
+    "HarvestImplementations",
+    c("PrescriptionMaps", "BiomassMaps", "EventLog", "SummaryLog")
+  )
+  rows <- Filter(function(x) length(x) >= 2L, rows)
+  unique(vapply(rows, `[[`, "", 2L))
 }
 
 ## Which harvest-reduction rows match a prescription, by Biomass Succession's rule
@@ -1666,15 +1705,13 @@ AspectMapName                  0       360     FALSE  FALSE
 }
 
 ## Checks that NECN's or DGS's soil and climate maps hold values within `ranges` (as
-## .NECN_MAP_RANGES) on every active cell. LANDIS-II ignores a map's NoData flag, so NoData on an
-## active cell is a problem too: a float NaN passes the range checks and runs on as NaN. The wilting
-## point must also be below field capacity, or with `wp_at_fc` not above it. Maps that do not match
-## the ecoregions map in size are left to the geometry checks.
+## .NECN_MAP_RANGES) on every active cell. LANDIS-II reads the stored values and ignores a map's
+## NoData flag, so these do too; a float NaN is a problem, as it passes the range checks and runs on
+## as NaN. The wilting point must also be below field capacity, or with `wp_at_fc` not above it.
+## Maps that do not match the ecoregions map in size are left to the geometry checks.
 .landis_check_soil_maps <- function(path, cfg, eco_file, eco_map, ranges, wp_at_fc) {
   ok <- function(f) !is.na(f) && fs::file_exists(f)
-  read <- function(f) {
-    tryCatch(terra::values(read_landis_raster(f), mat = FALSE), error = function(e) NULL)
-  }
+  read <- .landis_raw_values
   if (!ok(eco_file) || !ok(eco_map) || is.null(eco <- read(eco_map))) {
     return(character(0))
   }
@@ -1699,7 +1736,7 @@ AspectMapName                  0       360     FALSE  FALSE
     hi <- ranges$hi[[i]]
     bad <- is.na(x) | x > hi | (if (ranges$open[[i]]) x <= lo else x < lo)
     if (any(bad)) {
-      shown <- unique(ifelse(is.na(v[bad]), "NoData", as.character(signif(v[bad], 7))))
+      shown <- unique(ifelse(is.na(v[bad]), "NaN", as.character(signif(v[bad], 7))))
       if (length(shown) > 10L) {
         shown <- c(shown[1:10], "...")
       }
@@ -1974,4 +2011,26 @@ InitialDeadCoarseRootsMapName  0       50000   FALSE  FALSE
 
   ## Maps: DGS stops only when the wilting point is above field capacity (ReadMaps.cs:219-221).
   c(out, .landis_check_soil_maps(path, cfg, eco_file, eco_map, .DGS_MAP_RANGES, wp_at_fc = TRUE))
+}
+
+## A map's cell values as LANDIS-II reads them, in the row order read_landis_raster() gives: the
+## stored numbers, with any NoData flag ignored (a VRT that drops it). NULL when it cannot be read.
+.landis_raw_values <- function(file) {
+  vrt <- tempfile(fileext = ".vrt")
+  on.exit(unlink(vrt), add = TRUE)
+  tryCatch(
+    {
+      r <- suppressWarnings(terra::vrt(
+        as.character(file),
+        vrt,
+        options = c("-srcnodata", "None", "-vrtnodata", "None"),
+        overwrite = TRUE
+      ))
+      if (.landis_raster_south_up(file)) {
+        r <- terra::flip(r, direction = "vertical")
+      }
+      terra::values(r, mat = FALSE)
+    },
+    error = function(e) NULL
+  )
 }
