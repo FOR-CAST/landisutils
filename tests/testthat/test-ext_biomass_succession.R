@@ -333,13 +333,23 @@ test_that("BiomassSuccession$write() stops when a required input is not set", {
     SpeciesDataFile = NULL,
     HarvestReductionParameters = NULL
   )
+  expect_error(ext$write(), "required inputs not set: ClimateConfigFile, SpeciesDataFile$")
+  ext <- .biomass_ext(tmp, InitialCommunitiesFiles = file.path(tmp, "ic.csv"))
   expect_error(
     ext$write(),
-    "required inputs not set: ClimateConfigFile, SpeciesDataFile, HarvestReductionParameters",
+    "InitialCommunitiesFiles needs two files, the initial communities CSV and its map; got ic.csv",
     fixed = TRUE
   )
-  ext <- .biomass_ext(tmp, InitialCommunitiesFiles = file.path(tmp, "ic.csv"))
-  expect_error(ext$write(), "InitialCommunitiesFiles needs two files", fixed = TRUE)
+
+  ## with no harvest table the keyword is written with no rows, which the parser accepts
+  ## (InputParameterParser.cs:323-358)
+  ext <- .biomass_ext(tmp, HarvestReductionParameters = NULL)
+  ext$write()
+  out <- readLines(file.path(tmp, ext$files[1]))
+  expect_equal(
+    utils::tail(out[nzchar(out) & !startsWith(out, ">>")], 1L),
+    "HarvestReductionParameters"
+  )
 })
 
 test_that("the MinRelativeBiomass table is checked as Biomass Succession reads it", {
@@ -438,7 +448,11 @@ test_that("prepSpeciesEcoregionDataFile stops on values Biomass Succession misha
     establishprob = c(0.5, 1.2, NA),
     maxANPP = c(800, 900, 700)
   )
-  expect_error(prepSpeciesEcoregionDataFile(df, tmp), "missing values: row 3", fixed = TRUE)
+  expect_error(
+    prepSpeciesEcoregionDataFile(df, tmp),
+    "missing values: row 3 (ProbEstablish)",
+    fixed = TRUE
+  )
   expect_error(
     prepSpeciesEcoregionDataFile(df, tmp),
     "ProbEstablish must be from 0 to 1: row 2 (1.2)",

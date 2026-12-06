@@ -358,3 +358,25 @@ testthat::test_that("DGS harvest reductions need one-word names and fractions, a
   out <- readLines(file.path(tmp_pth, ext$files[1]))
   testthat::expect_identical(utils::tail(out[nzchar(out)], 4L)[[1]], "HarvestReductionParameters")
 })
+
+testthat::test_that("DGS reduction tables name the columns they are missing", {
+  fire <- prepDGSFireReductionParameters()
+  testthat::expect_error(
+    insertDGSFireReductionParameters(fire[names(fire) != "OrganicHorizonReduction"]),
+    "columns missing: OrganicHorizonReduction",
+    fixed = TRUE
+  )
+  harvest <- data.frame(
+    PrescriptionName = "MaxAgeClearcut",
+    DeadWoodReduction = 0.5,
+    DeadLitterReduction = 0.15,
+    SOMReduction = 0.2,
+    CohortWoodRemoval = 0.8,
+    CohortLeafRemoval = 0.15
+  )
+  testthat::expect_error(
+    insertDGSHarvestReductionParameters(harvest[-2]),
+    "columns missing: DeadWoodReduction",
+    fixed = TRUE
+  )
+})

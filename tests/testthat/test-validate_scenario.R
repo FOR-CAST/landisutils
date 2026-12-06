@@ -1708,3 +1708,22 @@ test_that("CSV files are split as LANDIS-II's CSVParser splits them", {
     fixed = TRUE
   )
 })
+
+test_that("Biomass CSV columns are found whatever their case, as a .NET DataTable finds them", {
+  skip_if_not_installed("terra")
+  dir <- .add_biomass_tables(local_landis_scenario())
+  lower <- function(df) stats::setNames(df, tolower(names(df)))
+  .edit_csv(fs::path(dir, "biomass-species.csv"), lower)
+  .edit_csv(fs::path(dir, "species-ecoregion.csv"), lower)
+  expect_equal(validate_landis_scenario(dir, error = FALSE), character(0))
+})
+
+test_that("SHAW/GIPL config paths may be absolute", {
+  skip_if_not_installed("terra")
+  dir <- .add_dgs(local_landis_scenario())
+  cfg <- fs::path(dir, "ShawGiplConfig.txt")
+  lines <- readLines(cfg)
+  writeLines(sub("\t\t(SHAW|GIPL)/", paste0("\t\t", dir, "/\\1/"), lines), cfg)
+  expect_match(readLines(cfg), dir, all = FALSE, fixed = TRUE)
+  expect_equal(validate_landis_scenario(dir, error = FALSE), character(0))
+})

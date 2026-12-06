@@ -7,7 +7,8 @@
 insertHarvestReductionParameters(df)
 }
 \arguments{
-\item{df}{data.frame}
+\item{df}{data.frame, or \code{NULL} to write the keyword with no rows, which the
+parser accepts.}
 }
 \value{
 Character string(s) to write to the suitable LANDIS-II input file.

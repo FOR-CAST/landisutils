@@ -38,7 +38,8 @@ BiomassSuccession <- R6Class(
     #' @param EcoregionParameters `data.frame`.
     #' @param SpeciesEcoregionDataFile Character. Relative file path.
     #' @param FireReductionParameters `data.frame`.
-    #' @param HarvestReductionParameters `data.frame`.
+    #' @param HarvestReductionParameters `data.frame`. `NULL` writes the keyword
+    #'   with no rows, which the parser accepts.
     initialize = function(
       path = NULL,
       Timestep = 10L,
@@ -95,8 +96,7 @@ BiomassSuccession <- R6Class(
         "SpeciesDataFile",
         "EcoregionParameters",
         "SpeciesEcoregionDataFile",
-        "FireReductionParameters",
-        "HarvestReductionParameters"
+        "FireReductionParameters"
       )
       unset <- required[vapply(required, \(f) is.null(self[[f]]), logical(1))]
       if (length(unset) > 0L) {
@@ -109,7 +109,8 @@ BiomassSuccession <- R6Class(
       if (length(self$InitialCommunitiesFiles) != 2L || anyNA(self$InitialCommunitiesFiles)) {
         stop(
           "BiomassSuccession$write(): InitialCommunitiesFiles needs two files, ",
-          "the initial communities CSV and its map",
+          "the initial communities CSV and its map; got ",
+          paste(self$InitialCommunitiesFiles, collapse = ", "),
           call. = FALSE
         )
       }
@@ -277,7 +278,7 @@ BiomassSuccession <- R6Class(
       }
     },
 
-    #' @field HarvestReductionParameters `data.frame`.
+    #' @field HarvestReductionParameters `data.frame`, or `NULL` for no rows.
     HarvestReductionParameters = function(value) {
       if (missing(value)) {
         return(private$.HarvestReductionParameters)
@@ -591,7 +592,8 @@ prepHarvestReductionParameters <- function(df = NULL) {
 
 #' Specify Biomass Succession Extension `HarvestReductionParameters` Table
 #'
-#' @param df data.frame
+#' @param df data.frame, or `NULL` to write the keyword with no rows, which the
+#'   parser accepts.
 #'
 #' @template return_insert
 #'
@@ -603,9 +605,11 @@ insertHarvestReductionParameters <- function(df) {
     glue::glue("HarvestReductionParameters"),
     glue::glue(">>      Name    DeadWood    DeadLitter    Cohort        Cohort"),
     glue::glue(">>              Reduction   Reduction     WoodRemoval   LeafRemoval"),
-    apply(df, 1, function(x) {
-      glue::glue_collapse(x, sep = "      ")
-    }),
+    if (!is.null(df)) {
+      apply(df, 1, function(x) {
+        glue::glue_collapse(x, sep = "      ")
+      })
+    },
     glue::glue("") ## add blank line after each item group
   )
 }
@@ -732,12 +736,13 @@ insertHarvestReductionParameters <- function(df) {
   probs$stop_if_any("FireReductionParameters table")
 }
 
-## HarvestReductionParameters (InputParameterParser.cs:323-358; HarvestEffects.cs:41-84): always
-## read, so required; a one-word prescription name, then dead wood and litter reductions and cohort
-## wood and leaf removal, each from 0 to 1, by position.
+## HarvestReductionParameters (InputParameterParser.cs:323-358; HarvestEffects.cs:41-84): the
+## keyword is always read, its rows are optional (NULL); each row a one-word prescription name,
+## then dead wood and litter reductions and cohort wood and leaf removal, each from 0 to 1, by
+## position.
 .checkBiomassHarvestReductions <- function(df) {
   if (is.null(df)) {
-    stop("HarvestReductionParameters table is required", call. = FALSE)
+    return(invisible(NULL))
   }
   if (ncol(df) != 5L) {
     stop(
@@ -776,7 +781,13 @@ insertHarvestReductionParameters <- function(df) {
 .checkSpeciesEcoregionData <- function(df) {
   probs <- .landisProblems()
   rowId <- paste("row", seq_len(nrow(df)))
-  probs$add(!stats::complete.cases(df), "missing values", rowId)
+  miss <- is.na(df)
+  probs$add(
+    rowSums(miss) > 0L,
+    "missing values",
+    rowId,
+    apply(miss, 1L, function(m) paste(names(df)[m], collapse = ", "))
+  )
   for (col in c("ProbEstablish", "ProbMortality")) {
     probs$add(df[[col]] < 0 | df[[col]] > 1, paste(col, "must be from 0 to 1"), rowId, df[[col]])
   }

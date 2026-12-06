@@ -155,7 +155,7 @@ MapNames <- function(type, ext_type, path = ".") {
 ## FireEffects.cs:31-86): columns by name, `cols[1]` the severity, from 1 to 10 (each table holds
 ## 10: NECN InputParameters.cs:1347, DGS :107) and each once, then five reductions from 0 to 1.
 .checkFireReductions <- function(df, cols) {
-  stopifnot(is.data.frame(df), all(cols %in% colnames(df)))
+  .checkTableColumns(df, cols, "FireReductionParameters table")
   sev <- suppressWarnings(as.numeric(df[[cols[[1L]]]]))
   red <- matrix(suppressWarnings(as.numeric(unlist(df[, cols[-1]]))), ncol = 5L)
   okSev <- !is.na(sev) & sev == round(sev) & sev >= 1 & sev <= 10
@@ -176,7 +176,7 @@ MapNames <- function(type, ext_type, path = ".") {
 ## HarvestEffects.cs:41-104): a one-word prescription name, then five reductions and removals from
 ## 0 to 1.
 .checkHarvestReductions <- function(df, cols) {
-  stopifnot(is.data.frame(df), all(cols %in% colnames(df)))
+  .checkTableColumns(df, cols, "HarvestReductionParameters table")
   nm <- as.character(df$PrescriptionName)
   v <- matrix(suppressWarnings(as.numeric(unlist(df[, cols[-1]]))), ncol = 5L)
 
@@ -209,4 +209,12 @@ MapNames <- function(type, ext_type, path = ".") {
     )
   }
   invisible(NULL)
+}
+
+## Stops, naming them, if the data.frame `df` lacks any of the columns `cols`.
+.checkTableColumns <- function(df, cols, subject) {
+  stopifnot(is.data.frame(df))
+  probs <- .landisProblems()
+  probs$add(!cols %in% colnames(df), "columns missing", cols)
+  probs$stop_if_any(subject)
 }

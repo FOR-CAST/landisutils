@@ -10,9 +10,10 @@
 
 ## Format a numeric as text that always carries a decimal point.
 ##
-## Biomass Succession parses species.csv into a .NET DataTable, and DataTable infers each column's
-## TYPE FROM THE FIRST DATA ROW. A whole number written bare -- `write.csv()` renders 0 as "0" -- types
-## the column Int32, and every later decimal in that column then aborts the run at extension load:
+## Biomass Succession parses species.csv into a .NET DataTable, and its CSVParser types each column
+## from its first 5 data rows (CSVParser.cs). A whole number written bare -- `write.csv()` renders 0
+## as "0" -- types the column Int32, and every later decimal in that column then aborts the run at
+## extension load:
 ##
 ##   Couldn't store <0.1> in GrowthCurve Column.  Expected type is Int32.
 ##

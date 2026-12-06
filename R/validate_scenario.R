@@ -1367,19 +1367,24 @@ validate_landis_scenario <- function(
   spp <- .landis_read_csv(path, landis_directive(file, "SpeciesDataFile"))
   if (!is.null(spp) && length(species) > 0L) {
     p <- .landisProblems()
-    p$add(!.BIOMASS_SPECIES_COLUMNS %in% names(spp), "columns missing", .BIOMASS_SPECIES_COLUMNS)
-    if ("SpeciesCode" %in% names(spp)) {
-      code <- trimws(spp$SpeciesCode)
+    col <- function(x) .landis_csv_column(spp, x)
+    p$add(
+      vapply(.BIOMASS_SPECIES_COLUMNS, \(x) is.null(col(x)), logical(1)),
+      "columns missing",
+      .BIOMASS_SPECIES_COLUMNS
+    )
+    if (!is.null(col("SpeciesCode"))) {
+      code <- trimws(col("SpeciesCode"))
       p$add(!code %in% species, "not in the core species file", code)
       p$add(rep(TRUE, length(dups(code))), "species listed twice", dups(code))
       p$add(!species %in% code, "core species with no row (their parameters default to 0)", species)
       classes <- vapply(section("SufficientLight"), `[[`, "", 1L)
-      if (length(classes) > 0L && "ShadeTolerance" %in% names(spp)) {
+      if (length(classes) > 0L && !is.null(col("ShadeTolerance"))) {
         p$add(
-          !spp$ShadeTolerance %in% classes,
+          !col("ShadeTolerance") %in% classes,
           "ShadeTolerance is not a SufficientLight shade class, so the species never establishes",
           code,
-          spp$ShadeTolerance
+          col("ShadeTolerance")
         )
       }
     }
@@ -1414,17 +1419,22 @@ validate_landis_scenario <- function(
   se <- .landis_read_csv(path, landis_directive(file, "SpeciesEcoregionDataFile"))
   if (!is.null(se) && length(species) > 0L && length(eco) > 0L) {
     p <- .landisProblems()
-    p$add(!.BIOMASS_SPP_ECO_COLUMNS %in% names(se), "columns missing", .BIOMASS_SPP_ECO_COLUMNS)
-    if (all(c("Year", "EcoregionName", "SpeciesCode") %in% names(se))) {
-      sp <- unique(trimws(se$SpeciesCode))
-      ec <- unique(se$EcoregionName)
+    col <- function(x) .landis_csv_column(se, x)
+    p$add(
+      vapply(.BIOMASS_SPP_ECO_COLUMNS, \(x) is.null(col(x)), logical(1)),
+      "columns missing",
+      .BIOMASS_SPP_ECO_COLUMNS
+    )
+    if (all(!vapply(c("Year", "EcoregionName", "SpeciesCode"), \(x) is.null(col(x)), logical(1)))) {
+      sp <- unique(trimws(col("SpeciesCode")))
+      ec <- unique(col("EcoregionName"))
       p$add(!sp %in% species, "species not in the core species file", sp)
       p$add(!ec %in% names(eco), "ecoregion not in the ecoregions file", ec)
-      years <- unique(trimws(se$Year))
+      years <- unique(trimws(col("Year")))
       years <- years[order(suppressWarnings(as.numeric(years)))]
       want <- expand.grid(e = active, s = species, y = years, stringsAsFactors = FALSE)
       want <- paste("Year", want$y, want$s, want$e)
-      got <- paste("Year", trimws(se$Year), trimws(se$SpeciesCode), se$EcoregionName)
+      got <- paste("Year", trimws(col("Year")), trimws(col("SpeciesCode")), col("EcoregionName"))
       p$add(
         !want %in% got,
         "species x active ecoregion with no row; LANDIS-II gives it no establishment or growth",
@@ -2002,7 +2012,8 @@ InitialDeadCoarseRootsMapName  0       50000   FALSE  FALSE
     keys <- .DGS_SHAW_GIPL_KEYS
     found <- keys[keys %in% names(val)]
     paths <- unname(val[found])
-    there <- !is.na(paths) & fs::file_exists(fs::path(path, ifelse(is.na(paths), "", paths)))
+    there <- !is.na(paths) &
+      fs::file_exists(fs::path_abs(ifelse(is.na(paths), "", paths), start = path))
     p <- .landisProblems()
     p$add(!keys %in% names(val), "keys missing", keys)
     p$add(!there, "files not found", found, ifelse(is.na(paths), "no path given", paths))
