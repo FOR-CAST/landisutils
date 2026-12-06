@@ -938,6 +938,22 @@ test_that("Biomass ecoregion parameters need an AET above 0 for every active eco
   )
 })
 
+test_that("a Biomass ecoregion row with a name and no AET is missing its AET", {
+  skip_if_not_installed("terra")
+  dir <- .add_biomass_tables(local_landis_scenario())
+  bs <- fs::path(dir, "biomass-succession.txt")
+  .edit_lines(bs, "^eco2  600$", "eco2")
+  expect_match(
+    validate_landis_scenario(dir, error = FALSE),
+    paste0(
+      "[EcoregionParameters]: AET must be above 0 for every active ecoregion (at 0, litter ",
+      "grows instead of decaying): eco2 (missing)"
+    ),
+    all = FALSE,
+    fixed = TRUE
+  )
+})
+
 test_that("Biomass species-ecoregion rows must name known species and cover every pair", {
   skip_if_not_installed("terra")
   dir <- .add_biomass_tables(local_landis_scenario())
@@ -1148,7 +1164,8 @@ test_that("the Biomass checks need the core species and ecoregions files", {
   invisible(file)
 }
 
-.add_necn <- function(dir, harvest = NULL) {
+## The fixture's scenario, switched to NECN Succession; `...` goes to NECNSuccession$new().
+.add_necn <- function(dir, harvest = NULL, ...) {
   soil <- lapply(names(.necn_soil_values), function(k) {
     .write_necn_map(fs::path(dir, paste0(k, ".tif")), .necn_soil_values[[k]])
   })
@@ -1176,7 +1193,8 @@ test_that("the Biomass checks need the core species and ecoregions files", {
     SpeciesParameters = fs::path(dir, "necn-species.csv"),
     DroughtMortalityParameters = fs::path(dir, "necn-drought.csv"),
     FireReductionParameters = prepNECNFireReductionParameters(),
-    HarvestReductionParameters = harvest
+    HarvestReductionParameters = harvest,
+    ...
   )$write()
   scen <- fs::path(dir, "scenario.txt")
   from <- '"Biomass Succession"( +)biomass-succession.txt'
@@ -1259,6 +1277,16 @@ test_that("a CSV column typed as whole numbers by its first five rows cannot hol
     fixed = TRUE
   )
   expect_identical(out$unknown, "Foo")
+
+  ## without the id column, rows are named by number
+  out <- .landis_check_csv_columns(df[names(df) != "SpeciesCode"], spec, "SpeciesCode")
+  expect_match(out$problems, "columns missing: SpeciesCode", all = FALSE, fixed = TRUE)
+  expect_match(
+    out$problems,
+    "LeafLignin must be a number from 0 to 0.4: row 7 ()",
+    all = FALSE,
+    fixed = TRUE
+  )
 })
 
 test_that("NECN drought parameters must name NECN species and stay in range", {
@@ -1266,11 +1294,16 @@ test_that("NECN drought parameters must name NECN species and stay in range", {
   dir <- .add_necn(local_landis_scenario())
   .edit_csv(fs::path(dir, "necn-drought.csv"), function(df) {
     df$LagCWD[[2]] <- "11"
+    df$Foo <- "1"
     df <- df[names(df) != "BetaAge"]
     rbind(df, transform(df[1, ], SpeciesCode = "tsugcana"), df[3, ])
   })
 
-  problems <- validate_landis_scenario(dir, error = FALSE)
+  expect_warning(
+    problems <- validate_landis_scenario(dir, error = FALSE),
+    "necn-succession.txt [DroughtMortalityParameters]: columns NECN does not read: Foo",
+    fixed = TRUE
+  )
   pre <- "necn-succession.txt [DroughtMortalityParameters]: "
   for (p in c(
     "columns missing: BetaAge",
@@ -1357,6 +1390,7 @@ test_that("NECN soil maps must hold values the parser accepts on active cells", 
   set("InitialSOM1CsoilMapName", active[1], 1)
   set("SoilWiltingPointMapName", active[3:4], c(0.2, NA))
   set("SoilDrainMapName", inactive[1], 999)
+  set("SoilPercentSandMapName", active[1:11], 1 + (1:11) / 10)
 
   problems <- validate_landis_scenario(dir, error = FALSE)
   pre <- "necn-succession.txt "
@@ -1391,7 +1425,34 @@ test_that("NECN soil maps must hold values the parser accepts on active cells", 
     all = FALSE,
     fixed = TRUE
   )
+  expect_match(
+    problems,
+    paste0(
+      pre,
+      "[SoilPercentSandMapName]: 11 active cell(s) outside [0, 1]: 1.1, 1.2, 1.3, 1.4, 1.5, 1.6, ",
+      "1.7, 1.8, 1.9, 2, ..."
+    ),
+    all = FALSE,
+    fixed = TRUE
+  )
   expect_false(any(grepl("SoilDrainMapName", problems)))
+})
+
+test_that("a NECN storm flow map is not checked when StormFlowOverride replaces it", {
+  skip_if_not_installed("terra")
+  ## NECN reads the map only when the override is 0 or absent (ReadMaps.cs:94)
+  dir <- .add_necn(local_landis_scenario())
+  .write_necn_map(fs::path(dir, "SoilStormFlowMapName.tif"), 2)
+  expect_match(
+    validate_landis_scenario(dir, error = FALSE),
+    "[SoilStormFlowMapName]: 14 active cell(s) outside [0, 1]: 2",
+    all = FALSE,
+    fixed = TRUE
+  )
+
+  dir <- .add_necn(local_landis_scenario(), VariableOverrides = list(StormFlowOverride = 0.5))
+  .write_necn_map(fs::path(dir, "SoilStormFlowMapName.tif"), 2)
+  expect_equal(validate_landis_scenario(dir, error = FALSE), character(0))
 })
 
 ## --- DGS Succession -----------------------------------------------------------
@@ -1700,7 +1761,9 @@ test_that("CSV files are split as LANDIS-II's CSVParser splits them", {
   df <- .landis_read_csv(dir, put("latin1.csv", latin1))
   expect_equal(df$Code, "a")
   expect_no_error(tolower(names(df)))
-  ## a file R cannot read is skipped with a warning
+  ## a file R cannot read is skipped with a warning; Windows reports a directory's size as 0, so
+  ## there it is skipped as an empty file
+  skip_on_os("windows")
   fs::dir_create(fs::path(dir, "folder.csv"))
   expect_warning(
     expect_null(.landis_read_csv(dir, "folder.csv")),
@@ -1722,8 +1785,52 @@ test_that("SHAW/GIPL config paths may be absolute", {
   skip_if_not_installed("terra")
   dir <- .add_dgs(local_landis_scenario())
   cfg <- fs::path(dir, "ShawGiplConfig.txt")
-  lines <- readLines(cfg)
-  writeLines(sub("\t\t(SHAW|GIPL)/", paste0("\t\t", dir, "/\\1/"), lines), cfg)
-  expect_match(readLines(cfg), dir, all = FALSE, fixed = TRUE)
+  ## forward slashes, so a Windows path's backslashes are not read as escapes by sub()
+  abs <- gsub("\\", "/", dir, fixed = TRUE)
+  writeLines(sub("\t\t(SHAW|GIPL)/", paste0("\t\t", abs, "/\\1/"), readLines(cfg)), cfg)
+  expect_match(readLines(cfg), abs, all = FALSE, fixed = TRUE)
   expect_equal(validate_landis_scenario(dir, error = FALSE), character(0))
+})
+
+test_that("NECN and DGS tables are checked without the core species file or ecoregions map", {
+  skip_if_not_installed("terra")
+  for (succ in c("necn", "dgs")) {
+    dir <- if (succ == "necn") {
+      .add_necn(local_landis_scenario())
+    } else {
+      .add_dgs(local_landis_scenario())
+    }
+    .edit_csv(fs::path(dir, paste0(succ, "-species.csv")), function(df) {
+      df$GDDMinimum[[1]] <- "0"
+      df
+    })
+    .write_necn_map(fs::path(dir, "SoilDepthMapName.tif"), 0)
+    fs::file_delete(fs::path(dir, c("species.txt", "ecoregions.tif")))
+
+    expect_message(
+      problems <- validate_landis_scenario(dir, error = FALSE),
+      "no readable ecoregions map"
+    )
+    expect_match(problems, "file not found: species.txt", all = FALSE, fixed = TRUE)
+    expect_match(
+      problems,
+      paste0(
+        succ,
+        "-succession.txt [SpeciesParameters]: GDDMinimum must be a whole number from 1 to 4000: ",
+        "abiebals (0)"
+      ),
+      all = FALSE,
+      fixed = TRUE
+    )
+    ## with no ecoregions map, no cell is known to be active
+    expect_no_match(problems, "SoilDepthMapName", fixed = TRUE)
+  }
+})
+
+test_that("maps stored south-up are read in the order LANDIS-II reads them", {
+  skip_if_not_installed("terra")
+  ## 4 x 3 cells with a south-up geotransform, holding 1..12 in file order
+  expect_equal(.landis_raw_values(test_path("fixtures", "landis-output-south-up.tif")), 1:12)
+  ## 15 x 1 cells with no geotransform, holding 3..17 in file order
+  expect_equal(.landis_raw_values(test_path("fixtures", "landis-output-no-geotransform.tif")), 3:17)
 })

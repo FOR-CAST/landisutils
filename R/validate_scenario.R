@@ -1398,7 +1398,7 @@ validate_landis_scenario <- function(
   ep <- section("EcoregionParameters")
   if (length(ep) > 0L && length(eco) > 0L) {
     nm <- vapply(ep, `[[`, "", 1L)
-    aet <- vapply(ep, function(x) if (length(x) >= 2L) x[[2L]] else "", "")
+    aet <- vapply(ep, function(x) x[2L], "")
     at <- match(active, nm)
     value <- suppressWarnings(as.numeric(aet[at]))
     p <- .landisProblems()
@@ -1408,7 +1408,7 @@ validate_landis_scenario <- function(
       is.na(value) | value <= 0,
       "AET must be above 0 for every active ecoregion (at 0, litter grows instead of decaying)",
       active,
-      ifelse(is.na(at), "missing", aet[at])
+      ifelse(is.na(aet[at]), "missing", aet[at])
     )
     report("EcoregionParameters", p)
   }
@@ -2024,23 +2024,31 @@ InitialDeadCoarseRootsMapName  0       50000   FALSE  FALSE
   c(out, .landis_check_soil_maps(path, cfg, eco_file, eco_map, .DGS_MAP_RANGES, wp_at_fc = TRUE))
 }
 
-## A map's cell values as LANDIS-II reads them, in the row order read_landis_raster() gives: the
-## stored numbers, with any NoData flag ignored (a VRT that drops it). NULL when it cannot be read.
+## A map's cell values as LANDIS-II reads them: band 1 in file order, the stored numbers with any
+## NoData flag ignored. NULL when it cannot be read. It reads through a VRT written here, with a
+## north-up geotransform and no NoData value, as terra::vrt() cannot wrap a south-up file.
 .landis_raw_values <- function(file) {
   vrt <- tempfile(fileext = ".vrt")
   on.exit(unlink(vrt), add = TRUE)
   tryCatch(
     {
-      r <- suppressWarnings(terra::vrt(
-        as.character(file),
-        vrt,
-        options = c("-srcnodata", "None", "-vrtnodata", "None"),
-        overwrite = TRUE
-      ))
-      if (.landis_raster_south_up(file)) {
-        r <- terra::flip(r, direction = "vertical")
-      }
-      terra::values(r, mat = FALSE)
+      d <- dim(suppressWarnings(terra::rast(as.character(file))))
+      src <- gsub("<", "&lt;", gsub("&", "&amp;", fs::path_abs(file), fixed = TRUE), fixed = TRUE)
+      writeLines(
+        c(
+          sprintf('<VRTDataset rasterXSize="%d" rasterYSize="%d">', d[[2L]], d[[1L]]),
+          "  <GeoTransform>0, 1, 0, 0, 0, -1</GeoTransform>",
+          '  <VRTRasterBand dataType="Float64" band="1">',
+          "    <SimpleSource>",
+          sprintf('      <SourceFilename relativeToVRT="0">%s</SourceFilename>', src),
+          "      <SourceBand>1</SourceBand>",
+          "    </SimpleSource>",
+          "  </VRTRasterBand>",
+          "</VRTDataset>"
+        ),
+        vrt
+      )
+      terra::values(terra::rast(vrt), mat = FALSE)
     },
     error = function(e) NULL
   )
