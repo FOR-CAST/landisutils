@@ -591,10 +591,12 @@ validate_landis_scenario <- function(
     return(c(problems, paste0("initial-communities CSV has no MapCode column: ", basename(csv))))
   }
   ## LANDIS-II reads the first line as the header and every later line as a row, a blank one
-  ## included, and stops on a row with no map code (Library-Initial-Community@5dc6dd2,
-  ## CSVParser.cs:74-76, 170-182; DatasetParser.cs:100-103). fread keeps a blank line inside the
-  ## file as a row with no values and drops blank lines before the header, but keeps only some of
-  ## those at the end: they are counted from the file, and any empty last rows set aside.
+  ## included, and converts each map code to a whole number: an empty or text code stops the run
+  ## and a fraction is rounded (Library-Initial-Community@5dc6dd2, CSVParser.cs:74-76, 170-182;
+  ## DatasetParser.cs:100-103). As with whole-number columns elsewhere, a fraction is refused.
+  ## fread keeps a blank line inside the file as a row with no values and drops blank lines before
+  ## the header, but keeps only some of those at the end: they are counted from the file, and any
+  ## empty last rows set aside.
   edge <- .landis_csv_edge_blank_lines(csv)
   empty <- function(i) all(vapply(d[i], \(v) is.na(v) || !nzchar(trimws(v)), logical(1)))
   n <- nrow(d)
@@ -602,23 +604,23 @@ validate_landis_scenario <- function(
     n <- n - 1L
   }
   x <- d[["MapCode"]][seq_len(n)]
-  none <- which(if (is.character(x)) is.na(x) | !nzchar(trimws(x)) else is.na(x))
+  bad <- which(if (is.character(x)) !grepl("^-?[0-9]+$", trimws(x)) else is.na(x) | x != round(x))
   p <- .landisProblems()
   p$add(
-    rep(TRUE, length(none) + edge[["lead"]] + edge[["trail"]]),
+    rep(TRUE, length(bad) + edge[["lead"]] + edge[["trail"]]),
     paste0(
       "initial-communities CSV ",
       basename(csv),
-      ": blank lines or rows with no map code, which LANDIS-II stops on"
+      ": blank lines or rows with no whole-number map code, which LANDIS-II stops on or rounds"
     ),
     c(
       seq_len(edge[["lead"]]),
-      edge[["lead"]] + 1L + none,
+      edge[["lead"]] + 1L + bad,
       edge[["lead"]] + 1L + n + seq_len(edge[["trail"]])
     )
   )
   problems <- c(problems, p$messages())
-  keep <- setdiff(seq_len(n), none)
+  keep <- setdiff(seq_len(n), bad)
   if (length(keep) < nrow(d)) {
     d <- d[keep]
   }

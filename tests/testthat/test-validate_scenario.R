@@ -559,30 +559,37 @@ test_that("an initial-communities CSV without a MapCode column is caught", {
   )
 })
 
-test_that("blank lines and rows with no map code in the initial-communities CSV are caught", {
+test_that("initial-communities CSV rows with no whole-number map code are caught", {
   skip_if_not_installed("terra")
   ## LANDIS-II reads the first line as the header and every later line as a row, a blank one
-  ## included, and stops on a row with no map code (Library-Initial-Community@5dc6dd2,
-  ## CSVParser.cs:74-76, 170-182; DatasetParser.cs:100-103)
+  ## included, and converts each map code to a whole number: an empty or text code stops the run,
+  ## a fraction is rounded (Library-Initial-Community@5dc6dd2, CSVParser.cs:74-76, 170-182;
+  ## DatasetParser.cs:100-103)
   dir <- local_landis_scenario()
   csv <- fs::path(dir, "initial-communities.csv")
   lines <- readLines(csv)
   writeLines(c(lines[1:2], "", lines[3:4], "  ", ",picemari,5,100", lines[5], "", ""), csv)
-  pre <- "initial-communities CSV initial-communities.csv: blank lines or rows with no map code, "
+  pre <- paste0(
+    "initial-communities CSV initial-communities.csv: blank lines or rows with no whole-number ",
+    "map code, which LANDIS-II stops on or rounds: "
+  )
   problems <- validate_landis_scenario(dir, error = FALSE)
-  expect_contains(problems, paste0(pre, "which LANDIS-II stops on: 3, 6, 7, 9, 10"))
+  expect_contains(problems, paste0(pre, "3, 6, 7, 9, 10"))
   ## the other checks pass over those rows
   expect_no_match(problems, "species not in", fixed = TRUE)
 
   ## a blank first line is read as the header
   writeLines(c("", lines), csv)
-  expect_contains(
-    validate_landis_scenario(dir, error = FALSE),
-    paste0(pre, "which LANDIS-II stops on: 1")
-  )
+  expect_contains(validate_landis_scenario(dir, error = FALSE), paste0(pre, "1"))
+
+  ## a text code or a fraction, in a column read as text or as numbers
+  writeLines(c(lines[1:2], "x,abiebals,10,500", "", "1.5,picemari,30,1200", lines[3:5]), csv)
+  expect_contains(validate_landis_scenario(dir, error = FALSE), paste0(pre, "3, 4, 5"))
+  writeLines(c(lines[1:2], "1.5,picemari,30,1200", lines[3:5]), csv)
+  expect_contains(validate_landis_scenario(dir, error = FALSE), paste0(pre, "3"))
 
   writeLines(lines, csv)
-  expect_no_match(validate_landis_scenario(dir, error = FALSE), "no map code", fixed = TRUE)
+  expect_no_match(validate_landis_scenario(dir, error = FALSE), "map code, which", fixed = TRUE)
 })
 
 test_that("blank lines at either end of a file are counted as LANDIS-II reads them", {
