@@ -1404,6 +1404,27 @@ test_that("NECN fire reductions must cover the severities the fire extensions wr
   )
 })
 
+test_that("Biomass Succession cannot run with Social Climate Fire, which writes severities above 5", {
+  skip_if_not_installed("terra")
+  ## Social Climate Fire writes severities up to 10 (Extension-Social-Climate-Fire@a79e742,
+  ## src/FireEvent.cs:349-350). Biomass Succession's table holds 1 to 5
+  ## (Extension-Biomass-Succession@7802869, src/utility/InputParameters.cs:404), so the first site
+  ## that burns above 5 is an index error (src/PlugIn.cs:261-265).
+  dir <- .add_biomass_tables(local_landis_scenario())
+  expect_no_match(validate_landis_scenario(dir, error = FALSE), "above 5", fixed = TRUE)
+  .add_extension(dir, "Social Climate Fire", "scrpple.txt", "Timestep  1")
+  expect_match(
+    validate_landis_scenario(dir, error = FALSE),
+    paste0(
+      "biomass-succession.txt [FireReductionParameters]: fire extensions that write severities ",
+      "above 5, which Biomass Succession cannot read (the run stops at the first site that burns ",
+      "above 5; NECN and DGS Succession read 1 to 10): Social Climate Fire"
+    ),
+    all = FALSE,
+    fixed = TRUE
+  )
+})
+
 test_that("NECN soil maps must hold values the parser accepts on active cells", {
   skip_if_not_installed("terra")
   dir <- .add_necn(local_landis_scenario())

@@ -1462,6 +1462,20 @@ validate_landis_scenario <- function(
     )
     report("FireReductionParameters", p)
   }
+  ## The table holds severities 1 to 5 (InputParameters.cs:404; InputParameterParser.cs:299-302),
+  ## and Social Climate Fire writes up to 10, so the first site that burns above 5 is an index
+  ## error (PlugIn.cs:261-265).
+  p <- .landisProblems()
+  over <- fire[.LANDIS_FIRE_SEVERITY_MAX[fire] > 5L]
+  p$add(
+    rep(TRUE, length(over)),
+    paste0(
+      "fire extensions that write severities above 5, which Biomass Succession cannot read (the ",
+      "run stops at the first site that burns above 5; NECN and DGS Succession read 1 to 10)"
+    ),
+    over
+  )
+  report("FireReductionParameters", p)
 
   ## Harvest reductions: a prescription with no row only draws a warning when it harvests, and the
   ## defaults apply. A row matches a prescription by its exact name, or, when it ends in `*`, by
