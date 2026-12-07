@@ -923,6 +923,9 @@ validate_landis_scenario <- function(
         )
       )
     }
+    if (ext %in% names(.LANDIS_SUCCESSION_FIRE_SEVERITY_MAX)) {
+      problems <- c(problems, .landis_check_fire_severity_max(cfg, ext, exts))
+    }
   }
   problems
 }
@@ -1462,20 +1465,6 @@ validate_landis_scenario <- function(
     )
     report("FireReductionParameters", p)
   }
-  ## The table holds severities 1 to 5 (InputParameters.cs:404; InputParameterParser.cs:299-302),
-  ## and Social Climate Fire writes up to 10, so the first site that burns above 5 is an index
-  ## error (PlugIn.cs:261-265).
-  p <- .landisProblems()
-  over <- fire[.LANDIS_FIRE_SEVERITY_MAX[fire] > 5L]
-  p$add(
-    rep(TRUE, length(over)),
-    paste0(
-      "fire extensions that write severities above 5, which Biomass Succession cannot read (the ",
-      "run stops at the first site that burns above 5; NECN and DGS Succession read 1 to 10)"
-    ),
-    over
-  )
-  report("FireReductionParameters", p)
 
   ## Harvest reductions: a prescription with no row only draws a warning when it harvests, and the
   ## defaults apply. A row matches a prescription by its exact name, or, when it ends in `*`, by
@@ -2080,4 +2069,35 @@ InitialDeadCoarseRootsMapName  0       50000   FALSE  FALSE
 .landis_add_blank_lines <- function(p, df) {
   b <- attr(df, "blank_lines")
   p$add(rep(TRUE, length(b)), "blank lines, which LANDIS-II stops on", b)
+}
+
+
+## The highest fire severity a succession extension holds fire effects for, where that is below
+## what a fire extension can write. Biomass Succession's table holds 1 to 5 (InputParameters.cs:404)
+## and ForC Succession's 5 intensities (FireEffects.cs:15); a site that burns above that is an
+## index error (Biomass PlugIn.cs:261-265; ForC Soil.cs:879-892). NECN and DGS hold 1 to 10.
+.LANDIS_SUCCESSION_FIRE_SEVERITY_MAX <- c("Biomass Succession" = 5L, "ForC Succession" = 5L)
+
+## The scenario's fire extensions that write severities above what succession extension `ext`
+## (configured in `cfg`) holds, as problems: Social Climate Fire writes up to 10 (FireEvent.cs:
+## 349-350), so the run stops at the first site that burns above 5.
+.landis_check_fire_severity_max <- function(cfg, ext, exts) {
+  max <- .LANDIS_SUCCESSION_FIRE_SEVERITY_MAX[[ext]]
+  fire <- unname(exts[exts %in% names(.LANDIS_FIRE_SEVERITY_MAX)])
+  over <- fire[.LANDIS_FIRE_SEVERITY_MAX[fire] > max]
+  p <- .landisProblems()
+  p$add(
+    rep(TRUE, length(over)),
+    sprintf(
+      paste0(
+        "fire extensions that write severities above %d, which %s cannot read (the run stops at ",
+        "the first site that burns above %d; NECN and DGS Succession read 1 to 10)"
+      ),
+      max,
+      ext,
+      max
+    ),
+    over
+  )
+  paste0(cfg, ": ", p$messages(), recycle0 = TRUE)
 }

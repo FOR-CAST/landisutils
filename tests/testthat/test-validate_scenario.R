@@ -1404,22 +1404,36 @@ test_that("NECN fire reductions must cover the severities the fire extensions wr
   )
 })
 
-test_that("Biomass Succession cannot run with Social Climate Fire, which writes severities above 5", {
+test_that("Biomass and ForC Succession cannot run with Social Climate Fire, which writes above 5", {
   skip_if_not_installed("terra")
   ## Social Climate Fire writes severities up to 10 (Extension-Social-Climate-Fire@a79e742,
   ## src/FireEvent.cs:349-350). Biomass Succession's table holds 1 to 5
-  ## (Extension-Biomass-Succession@7802869, src/utility/InputParameters.cs:404), so the first site
-  ## that burns above 5 is an index error (src/PlugIn.cs:261-265).
+  ## (Extension-Biomass-Succession@7802869, src/utility/InputParameters.cs:404) and ForC
+  ## Succession's 5 intensities (Extension-ForCS-Succession, src/FireEffects.cs:15), so the first
+  ## site that burns above 5 is an index error (Biomass src/PlugIn.cs:261-265, ForC src/Soil.cs:
+  ## 879-892).
+  msg <- paste0(
+    ": fire extensions that write severities above 5, which %s cannot read (the run stops at the ",
+    "first site that burns above 5; NECN and DGS Succession read 1 to 10): Social Climate Fire"
+  )
   dir <- .add_biomass_tables(local_landis_scenario())
   expect_no_match(validate_landis_scenario(dir, error = FALSE), "above 5", fixed = TRUE)
   .add_extension(dir, "Social Climate Fire", "scrpple.txt", "Timestep  1")
   expect_match(
     validate_landis_scenario(dir, error = FALSE),
-    paste0(
-      "biomass-succession.txt [FireReductionParameters]: fire extensions that write severities ",
-      "above 5, which Biomass Succession cannot read (the run stops at the first site that burns ",
-      "above 5; NECN and DGS Succession read 1 to 10): Social Climate Fire"
-    ),
+    paste0("biomass-succession.txt", sprintf(msg, "Biomass Succession")),
+    all = FALSE,
+    fixed = TRUE
+  )
+
+  ## the same scenario with ForC Succession
+  writeLines(c('LandisData  "ForC Succession"', "Timestep  1"), fs::path(dir, "forc.txt"))
+  scen <- fs::path(dir, "scenario.txt")
+  from <- '"Biomass Succession"( +)biomass-succession.txt'
+  writeLines(sub(from, '"ForC Succession"\\1forc.txt', readLines(scen)), scen)
+  expect_match(
+    validate_landis_scenario(dir, error = FALSE),
+    paste0("forc.txt", sprintf(msg, "ForC Succession")),
     all = FALSE,
     fixed = TRUE
   )
