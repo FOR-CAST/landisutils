@@ -559,6 +559,49 @@ test_that("an initial-communities CSV without a MapCode column is caught", {
   )
 })
 
+test_that("blank lines and rows with no map code in the initial-communities CSV are caught", {
+  skip_if_not_installed("terra")
+  ## LANDIS-II reads the first line as the header and every later line as a row, a blank one
+  ## included, and stops on a row with no map code (Library-Initial-Community@5dc6dd2,
+  ## CSVParser.cs:74-76, 170-182; DatasetParser.cs:100-103)
+  dir <- local_landis_scenario()
+  csv <- fs::path(dir, "initial-communities.csv")
+  lines <- readLines(csv)
+  writeLines(c(lines[1:2], "", lines[3:4], "  ", ",picemari,5,100", lines[5], "", ""), csv)
+  pre <- "initial-communities CSV initial-communities.csv: blank lines or rows with no map code, "
+  problems <- validate_landis_scenario(dir, error = FALSE)
+  expect_contains(problems, paste0(pre, "which LANDIS-II stops on: 3, 6, 7, 9, 10"))
+  ## the other checks pass over those rows
+  expect_no_match(problems, "species not in", fixed = TRUE)
+
+  ## a blank first line is read as the header
+  writeLines(c("", lines), csv)
+  expect_contains(
+    validate_landis_scenario(dir, error = FALSE),
+    paste0(pre, "which LANDIS-II stops on: 1")
+  )
+
+  writeLines(lines, csv)
+  expect_no_match(validate_landis_scenario(dir, error = FALSE), "no map code", fixed = TRUE)
+})
+
+test_that("blank lines at either end of a file are counted as LANDIS-II reads them", {
+  f <- withr::local_tempfile(fileext = ".csv")
+  edge <- function(text) {
+    writeBin(charToRaw(text), f)
+    unlist(.landis_csv_edge_blank_lines(f))
+  }
+  expect_equal(edge("a\nb\n"), c(lead = 0L, trail = 0L))
+  expect_equal(edge("a\nb"), c(lead = 0L, trail = 0L))
+  expect_equal(edge("a\nb  \n\n"), c(lead = 0L, trail = 1L))
+  expect_equal(edge("a\nb\n  "), c(lead = 0L, trail = 1L))
+  expect_equal(edge("a\r\nb\r\n\r\n\r\n"), c(lead = 0L, trail = 2L))
+  expect_equal(edge("\n \na\nb\n"), c(lead = 2L, trail = 0L))
+  ## only the last `bytes` bytes are read
+  writeBin(charToRaw(paste0("a\n", strrep("x", 10000), "\n\n")), f)
+  expect_equal(.landis_csv_edge_blank_lines(f, bytes = 16L)$trail, 1L)
+})
+
 test_that("an extension file with no LandisData line is passed over", {
   skip_if_not_installed("terra")
   dir <- local_landis_scenario()

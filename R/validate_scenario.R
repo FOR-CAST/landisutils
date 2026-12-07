@@ -590,6 +590,38 @@ validate_landis_scenario <- function(
   if (is.null(d) || !("MapCode" %in% names(d))) {
     return(c(problems, paste0("initial-communities CSV has no MapCode column: ", basename(csv))))
   }
+  ## LANDIS-II reads the first line as the header and every later line as a row, a blank one
+  ## included, and stops on a row with no map code (Library-Initial-Community@5dc6dd2,
+  ## CSVParser.cs:74-76, 170-182; DatasetParser.cs:100-103). fread keeps a blank line inside the
+  ## file as a row with no values and drops blank lines before the header, but keeps only some of
+  ## those at the end: they are counted from the file, and any empty last rows set aside.
+  edge <- .landis_csv_edge_blank_lines(csv)
+  empty <- function(i) all(vapply(d[i], \(v) is.na(v) || !nzchar(trimws(v)), logical(1)))
+  n <- nrow(d)
+  while (n > 0L && n > nrow(d) - edge[["trail"]] && empty(n)) {
+    n <- n - 1L
+  }
+  x <- d[["MapCode"]][seq_len(n)]
+  none <- which(if (is.character(x)) is.na(x) | !nzchar(trimws(x)) else is.na(x))
+  p <- .landisProblems()
+  p$add(
+    rep(TRUE, length(none) + edge[["lead"]] + edge[["trail"]]),
+    paste0(
+      "initial-communities CSV ",
+      basename(csv),
+      ": blank lines or rows with no map code, which LANDIS-II stops on"
+    ),
+    c(
+      seq_len(edge[["lead"]]),
+      edge[["lead"]] + 1L + none,
+      edge[["lead"]] + 1L + n + seq_len(edge[["trail"]])
+    )
+  )
+  problems <- c(problems, p$messages())
+  keep <- setdiff(seq_len(n), none)
+  if (length(keep) < nrow(d)) {
+    d <- d[keep]
+  }
   r <- tryCatch(read_landis_raster(tif), error = function(e) NULL)
   if (is.null(r)) {
     return(problems) ## already reported as unreadable
@@ -2100,4 +2132,24 @@ InitialDeadCoarseRootsMapName  0       50000   FALSE  FALSE
     over
   )
   paste0(cfg, ": ", p$messages(), recycle0 = TRUE)
+}
+
+## The number of blank lines before the first line of text in `file` ("lead") and after the last
+## ("trail"), from its first 100 lines and last `bytes` bytes, so a large file is not read whole. A
+## line of spaces counts as blank.
+.landis_csv_edge_blank_lines <- function(file, bytes = 4096L) {
+  head <- readLines(file, n = 100L, warn = FALSE)
+  lead <- match(TRUE, grepl("[^[:space:]]", head, useBytes = TRUE), nomatch = length(head) + 1L)
+  con <- file(file, "rb")
+  on.exit(close(con))
+  seek(con, max(0, as.numeric(fs::file_size(file)) - bytes))
+  b <- readBin(con, "raw", bytes)
+  text <- which(!as.integer(b) %in% c(9L, 10L, 13L, 32L))
+  ws <- rawToChar(b[seq_along(b) > max(c(0L, text))])
+  ## the first line break ends the last line of text and each later one a blank line; spaces after
+  ## the last line break are one more blank line
+  breaks <- lengths(regmatches(ws, gregexpr("\r\n|\n|\r", ws)))
+  rest <- sub("^.*(\r\n|\n|\r)", "", ws)
+  trail <- max(breaks - 1L, 0L) + (breaks > 0L && nzchar(rest))
+  list(lead = lead - 1L, trail = as.integer(trail))
 }
