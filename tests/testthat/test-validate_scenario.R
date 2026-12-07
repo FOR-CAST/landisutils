@@ -559,6 +559,56 @@ test_that("an initial-communities CSV without a MapCode column is caught", {
   )
 })
 
+test_that("initial-communities CSV rows with no whole-number map code are caught", {
+  skip_if_not_installed("terra")
+  ## LANDIS-II reads the first line as the header and every later line as a row, a blank one
+  ## included, and converts each map code to a whole number: an empty or text code stops the run,
+  ## a fraction is rounded (Library-Initial-Community@5dc6dd2, CSVParser.cs:74-76, 170-182;
+  ## DatasetParser.cs:100-103)
+  dir <- local_landis_scenario()
+  csv <- fs::path(dir, "initial-communities.csv")
+  lines <- readLines(csv)
+  writeLines(c(lines[1:2], "", lines[3:4], "  ", ",picemari,5,100", lines[5], "", ""), csv)
+  pre <- paste0(
+    "initial-communities CSV initial-communities.csv: blank lines or rows with no whole-number ",
+    "map code, which LANDIS-II stops on or rounds: "
+  )
+  problems <- validate_landis_scenario(dir, error = FALSE)
+  expect_contains(problems, paste0(pre, "3, 6, 7, 9, 10"))
+  ## the other checks pass over those rows
+  expect_no_match(problems, "species not in", fixed = TRUE)
+
+  ## a blank first line is read as the header
+  writeLines(c("", lines), csv)
+  expect_contains(validate_landis_scenario(dir, error = FALSE), paste0(pre, "1"))
+
+  ## a text code or a fraction, in a column read as text or as numbers
+  writeLines(c(lines[1:2], "x,abiebals,10,500", "", "1.5,picemari,30,1200", lines[3:5]), csv)
+  expect_contains(validate_landis_scenario(dir, error = FALSE), paste0(pre, "3, 4, 5"))
+  writeLines(c(lines[1:2], "1.5,picemari,30,1200", lines[3:5]), csv)
+  expect_contains(validate_landis_scenario(dir, error = FALSE), paste0(pre, "3"))
+
+  writeLines(lines, csv)
+  expect_no_match(validate_landis_scenario(dir, error = FALSE), "map code, which", fixed = TRUE)
+})
+
+test_that("blank lines at either end of a file are counted as LANDIS-II reads them", {
+  f <- withr::local_tempfile(fileext = ".csv")
+  edge <- function(text) {
+    writeBin(charToRaw(text), f)
+    unlist(.landis_csv_edge_blank_lines(f))
+  }
+  expect_equal(edge("a\nb\n"), c(lead = 0L, trail = 0L))
+  expect_equal(edge("a\nb"), c(lead = 0L, trail = 0L))
+  expect_equal(edge("a\nb  \n\n"), c(lead = 0L, trail = 1L))
+  expect_equal(edge("a\nb\n  "), c(lead = 0L, trail = 1L))
+  expect_equal(edge("a\r\nb\r\n\r\n\r\n"), c(lead = 0L, trail = 2L))
+  expect_equal(edge("\n \na\nb\n"), c(lead = 2L, trail = 0L))
+  ## only the last `bytes` bytes are read
+  writeBin(charToRaw(paste0("a\n", strrep("x", 10000), "\n\n")), f)
+  expect_equal(.landis_csv_edge_blank_lines(f, bytes = 16L)$trail, 1L)
+})
+
 test_that("an extension file with no LandisData line is passed over", {
   skip_if_not_installed("terra")
   dir <- local_landis_scenario()
@@ -1289,6 +1339,38 @@ test_that("a CSV column typed as whole numbers by its first five rows cannot hol
   )
 })
 
+test_that("a blank line in a CSV that LANDIS-II reads is a problem", {
+  skip_if_not_installed("terra")
+  ## LANDIS-II reads a blank line as a row with no values and stops on its empty species code
+  ## (Biomass InputParameterParser.cs:214-216, :455-461; NECN :429-431, :548-553, :713-719) or
+  ## year (Biomass :258-260)
+  blank <- function(file, after) {
+    lines <- readLines(file)
+    writeLines(append(lines, "", after = after), file)
+  }
+  dir <- .add_biomass_tables(local_landis_scenario())
+  blank(fs::path(dir, "biomass-species.csv"), 2L)
+  blank(fs::path(dir, "species-ecoregion.csv"), 1L)
+  problems <- validate_landis_scenario(dir, error = FALSE)
+  for (p in c(
+    "biomass-succession.txt [SpeciesDataFile]: blank lines, which LANDIS-II stops on: 3",
+    "biomass-succession.txt [SpeciesEcoregionDataFile]: blank lines, which LANDIS-II stops on: 2"
+  )) {
+    expect_match(problems, p, all = FALSE, fixed = TRUE)
+  }
+
+  dir <- .add_necn(local_landis_scenario())
+  blank(fs::path(dir, "necn-species.csv"), 4L)
+  blank(fs::path(dir, "necn-drought.csv"), 1L)
+  problems <- validate_landis_scenario(dir, error = FALSE)
+  for (p in c(
+    "necn-succession.txt [SpeciesParameters]: blank lines, which LANDIS-II stops on: 5",
+    "necn-succession.txt [DroughtMortalityParameters]: blank lines, which LANDIS-II stops on: 2"
+  )) {
+    expect_match(problems, p, all = FALSE, fixed = TRUE)
+  }
+})
+
 test_that("NECN drought parameters must name NECN species and stay in range", {
   skip_if_not_installed("terra")
   dir <- .add_necn(local_landis_scenario())
@@ -1367,6 +1449,41 @@ test_that("NECN fire reductions must cover the severities the fire extensions wr
   expect_match(
     validate_landis_scenario(dir, error = FALSE),
     paste0(pre, "Dynamic Fire System and Social Climate Fire can write: 5, 6, 7, 8, 9, 10"),
+    all = FALSE,
+    fixed = TRUE
+  )
+})
+
+test_that("Biomass and ForC Succession cannot run with Social Climate Fire, which writes above 5", {
+  skip_if_not_installed("terra")
+  ## Social Climate Fire writes severities up to 10 (Extension-Social-Climate-Fire@a79e742,
+  ## src/FireEvent.cs:349-350). Biomass Succession's table holds 1 to 5
+  ## (Extension-Biomass-Succession@7802869, src/utility/InputParameters.cs:404) and ForC
+  ## Succession's 5 intensities (Extension-ForCS-Succession, src/FireEffects.cs:15), so the first
+  ## site that burns above 5 is an index error (Biomass src/PlugIn.cs:261-265, ForC src/Soil.cs:
+  ## 879-892).
+  msg <- paste0(
+    ": fire extensions that write severities above 5, which %s cannot read (the run stops at the ",
+    "first site that burns above 5; NECN and DGS Succession read 1 to 10): Social Climate Fire"
+  )
+  dir <- .add_biomass_tables(local_landis_scenario())
+  expect_no_match(validate_landis_scenario(dir, error = FALSE), "above 5", fixed = TRUE)
+  .add_extension(dir, "Social Climate Fire", "scrpple.txt", "Timestep  1")
+  expect_match(
+    validate_landis_scenario(dir, error = FALSE),
+    paste0("biomass-succession.txt", sprintf(msg, "Biomass Succession")),
+    all = FALSE,
+    fixed = TRUE
+  )
+
+  ## the same scenario with ForC Succession
+  writeLines(c('LandisData  "ForC Succession"', "Timestep  1"), fs::path(dir, "forc.txt"))
+  scen <- fs::path(dir, "scenario.txt")
+  from <- '"Biomass Succession"( +)biomass-succession.txt'
+  writeLines(sub(from, '"ForC Succession"\\1forc.txt', readLines(scen)), scen)
+  expect_match(
+    validate_landis_scenario(dir, error = FALSE),
+    paste0("forc.txt", sprintf(msg, "ForC Succession")),
     all = FALSE,
     fixed = TRUE
   )
@@ -1750,6 +1867,11 @@ test_that("CSV files are split as LANDIS-II's CSVParser splits them", {
   df <- .landis_read_csv(dir, put("trail.csv", charToRaw("Year,Code\n0,a,\n0,b,\n")), TRUE)
   expect_equal(names(df), c("Year", "Code"))
   expect_equal(df$Code, c("a", "b"))
+  ## the parser reads every line after the first as a row, a blank one included (CSVParser.cs:
+  ## 89-101, 170-182); the file's line numbers of blank lines are kept for the checks
+  df <- .landis_read_csv(dir, put("blank-rows.csv", charToRaw("Code\na\n\n  \nb\n\n")), TRUE)
+  expect_equal(df$Code, c("a", "b"))
+  expect_equal(attr(df, "blank_lines"), c(3L, 4L, 6L))
   ## a byte-order mark is not part of the first name
   bom <- as.raw(c(0xef, 0xbb, 0xbf))
   expect_equal(names(.landis_read_csv(dir, put("bom.csv", c(bom, charToRaw("Code\na\n"))))), "Code")

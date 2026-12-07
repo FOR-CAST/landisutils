@@ -590,6 +590,40 @@ validate_landis_scenario <- function(
   if (is.null(d) || !("MapCode" %in% names(d))) {
     return(c(problems, paste0("initial-communities CSV has no MapCode column: ", basename(csv))))
   }
+  ## LANDIS-II reads the first line as the header and every later line as a row, a blank one
+  ## included, and converts each map code to a whole number: an empty or text code stops the run
+  ## and a fraction is rounded (Library-Initial-Community@5dc6dd2, CSVParser.cs:74-76, 170-182;
+  ## DatasetParser.cs:100-103). As with whole-number columns elsewhere, a fraction is refused.
+  ## fread keeps a blank line inside the file as a row with no values and drops blank lines before
+  ## the header, but keeps only some of those at the end: they are counted from the file, and any
+  ## empty last rows set aside.
+  edge <- .landis_csv_edge_blank_lines(csv)
+  empty <- function(i) all(vapply(d[i], \(v) is.na(v) || !nzchar(trimws(v)), logical(1)))
+  n <- nrow(d)
+  while (n > 0L && n > nrow(d) - edge[["trail"]] && empty(n)) {
+    n <- n - 1L
+  }
+  x <- d[["MapCode"]][seq_len(n)]
+  bad <- which(if (is.character(x)) !grepl("^-?[0-9]+$", trimws(x)) else is.na(x) | x != round(x))
+  p <- .landisProblems()
+  p$add(
+    rep(TRUE, length(bad) + edge[["lead"]] + edge[["trail"]]),
+    paste0(
+      "initial-communities CSV ",
+      basename(csv),
+      ": blank lines or rows with no whole-number map code, which LANDIS-II stops on or rounds"
+    ),
+    c(
+      seq_len(edge[["lead"]]),
+      edge[["lead"]] + 1L + bad,
+      edge[["lead"]] + 1L + n + seq_len(edge[["trail"]])
+    )
+  )
+  problems <- c(problems, p$messages())
+  keep <- setdiff(seq_len(n), bad)
+  if (length(keep) < nrow(d)) {
+    d <- d[keep]
+  }
   r <- tryCatch(read_landis_raster(tif), error = function(e) NULL)
   if (is.null(r)) {
     return(problems) ## already reported as unreadable
@@ -923,6 +957,9 @@ validate_landis_scenario <- function(
         )
       )
     }
+    if (ext %in% names(.LANDIS_SUCCESSION_FIRE_SEVERITY_MAX)) {
+      problems <- c(problems, .landis_check_fire_severity_max(cfg, ext, exts))
+    }
   }
   problems
 }
@@ -1103,7 +1140,8 @@ validate_landis_scenario <- function(
       lines <- suppressWarnings(readLines(f, warn = FALSE))
       lines <- iconv(lines, "UTF-8", "UTF-8", sub = "byte")
       lines[1L] <- sub("^\ufeff", "", lines[1L])
-      lines <- lines[nzchar(trimws(lines))]
+      blank <- !nzchar(trimws(lines))
+      lines <- lines[!blank]
       if (length(lines) == 0L) {
         return(data.frame())
       }
@@ -1127,6 +1165,7 @@ validate_landis_scenario <- function(
       }
       names(df) <- ifelse(is.na(hdr), "", hdr)
       rownames(df) <- NULL
+      attr(df, "blank_lines") <- which(blank)
       df
     },
     error = function(e) {
@@ -1160,6 +1199,7 @@ validate_landis_scenario <- function(
 ## @5dc6dd2, CSVParser.cs:60-110), which has no TRUE/FALSE type: such a column is text.
 .landis_check_csv_columns <- function(df, spec, ids, bools = TRUE) {
   p <- .landisProblems()
+  .landis_add_blank_lines(p, df)
   want <- c(ids, spec$column[spec$required])
   p$add(
     vapply(want, function(x) is.null(.landis_csv_column(df, x)), logical(1)),
@@ -1367,6 +1407,7 @@ validate_landis_scenario <- function(
   spp <- .landis_read_csv(path, landis_directive(file, "SpeciesDataFile"))
   if (!is.null(spp) && length(species) > 0L) {
     p <- .landisProblems()
+    .landis_add_blank_lines(p, spp)
     col <- function(x) .landis_csv_column(spp, x)
     p$add(
       vapply(.BIOMASS_SPECIES_COLUMNS, \(x) is.null(col(x)), logical(1)),
@@ -1419,6 +1460,7 @@ validate_landis_scenario <- function(
   se <- .landis_read_csv(path, landis_directive(file, "SpeciesEcoregionDataFile"))
   if (!is.null(se) && length(species) > 0L && length(eco) > 0L) {
     p <- .landisProblems()
+    .landis_add_blank_lines(p, se)
     col <- function(x) .landis_csv_column(se, x)
     p$add(
       vapply(.BIOMASS_SPP_ECO_COLUMNS, \(x) is.null(col(x)), logical(1)),
@@ -2052,4 +2094,64 @@ InitialDeadCoarseRootsMapName  0       50000   FALSE  FALSE
     },
     error = function(e) NULL
   )
+}
+
+## Adds to the .landisProblems() `p` the blank lines of a CSV read by .landis_read_csv().
+## LANDIS-II's CSVParser reads every line after the first as a row, a blank one included (NECN
+## Succession, src/utility/CSVParser.cs:89-101, 170-182), and the run stops on the row's empty
+## species code (InputParameterParser.cs:429-431, 713-719) or year (Biomass Succession, :258-260).
+.landis_add_blank_lines <- function(p, df) {
+  b <- attr(df, "blank_lines")
+  p$add(rep(TRUE, length(b)), "blank lines, which LANDIS-II stops on", b)
+}
+
+
+## The highest fire severity a succession extension holds fire effects for, where that is below
+## what a fire extension can write. Biomass Succession's table holds 1 to 5 (InputParameters.cs:404)
+## and ForC Succession's 5 intensities (FireEffects.cs:15); a site that burns above that is an
+## index error (Biomass PlugIn.cs:261-265; ForC Soil.cs:879-892). NECN and DGS hold 1 to 10.
+.LANDIS_SUCCESSION_FIRE_SEVERITY_MAX <- c("Biomass Succession" = 5L, "ForC Succession" = 5L)
+
+## The scenario's fire extensions that write severities above what succession extension `ext`
+## (configured in `cfg`) holds, as problems: Social Climate Fire writes up to 10 (FireEvent.cs:
+## 349-350), so the run stops at the first site that burns above 5.
+.landis_check_fire_severity_max <- function(cfg, ext, exts) {
+  max <- .LANDIS_SUCCESSION_FIRE_SEVERITY_MAX[[ext]]
+  fire <- unname(exts[exts %in% names(.LANDIS_FIRE_SEVERITY_MAX)])
+  over <- fire[.LANDIS_FIRE_SEVERITY_MAX[fire] > max]
+  p <- .landisProblems()
+  p$add(
+    rep(TRUE, length(over)),
+    sprintf(
+      paste0(
+        "fire extensions that write severities above %d, which %s cannot read (the run stops at ",
+        "the first site that burns above %d; NECN and DGS Succession read 1 to 10)"
+      ),
+      max,
+      ext,
+      max
+    ),
+    over
+  )
+  paste0(cfg, ": ", p$messages(), recycle0 = TRUE)
+}
+
+## The number of blank lines before the first line of text in `file` ("lead") and after the last
+## ("trail"), from its first 100 lines and last `bytes` bytes, so a large file is not read whole. A
+## line of spaces counts as blank.
+.landis_csv_edge_blank_lines <- function(file, bytes = 4096L) {
+  head <- readLines(file, n = 100L, warn = FALSE)
+  lead <- match(TRUE, grepl("[^[:space:]]", head, useBytes = TRUE), nomatch = length(head) + 1L)
+  con <- file(file, "rb")
+  on.exit(close(con))
+  seek(con, max(0, as.numeric(fs::file_size(file)) - bytes))
+  b <- readBin(con, "raw", bytes)
+  text <- which(!as.integer(b) %in% c(9L, 10L, 13L, 32L))
+  ws <- rawToChar(b[seq_along(b) > max(c(0L, text))])
+  ## the first line break ends the last line of text and each later one a blank line; spaces after
+  ## the last line break are one more blank line
+  breaks <- lengths(regmatches(ws, gregexpr("\r\n|\n|\r", ws)))
+  rest <- sub("^.*(\r\n|\n|\r)", "", ws)
+  trail <- max(breaks - 1L, 0L) + (breaks > 0L && nzchar(rest))
+  list(lead = lead - 1L, trail = as.integer(trail))
 }
