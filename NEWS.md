@@ -1,3 +1,10 @@
+# landisutils 0.0.196
+
+## Extension inputs
+
+* `validate_landis_scenario()` reports blank lines in the CSV files LANDIS-II reads: the Biomass, NECN and DGS Succession species tables, Biomass's species-ecoregion table, NECN's drought table, and the initial-communities CSV, where a row with no map code is reported too. LANDIS-II reads a blank line as a row with no values and stops on it.
+* `validate_landis_scenario()` refuses Biomass or ForC Succession with Social Climate Fire. Social Climate Fire writes fire severities up to 10, but these two hold fire effects only for severities 1 to 5, so the run stops at the first site that burns above 5. NECN and DGS Succession hold 1 to 10.
+
 # landisutils 0.0.195
 
 ## Extension inputs
