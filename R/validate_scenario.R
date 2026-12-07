@@ -1103,7 +1103,8 @@ validate_landis_scenario <- function(
       lines <- suppressWarnings(readLines(f, warn = FALSE))
       lines <- iconv(lines, "UTF-8", "UTF-8", sub = "byte")
       lines[1L] <- sub("^\ufeff", "", lines[1L])
-      lines <- lines[nzchar(trimws(lines))]
+      blank <- !nzchar(trimws(lines))
+      lines <- lines[!blank]
       if (length(lines) == 0L) {
         return(data.frame())
       }
@@ -1127,6 +1128,7 @@ validate_landis_scenario <- function(
       }
       names(df) <- ifelse(is.na(hdr), "", hdr)
       rownames(df) <- NULL
+      attr(df, "blank_lines") <- which(blank)
       df
     },
     error = function(e) {
@@ -1160,6 +1162,7 @@ validate_landis_scenario <- function(
 ## @5dc6dd2, CSVParser.cs:60-110), which has no TRUE/FALSE type: such a column is text.
 .landis_check_csv_columns <- function(df, spec, ids, bools = TRUE) {
   p <- .landisProblems()
+  .landis_add_blank_lines(p, df)
   want <- c(ids, spec$column[spec$required])
   p$add(
     vapply(want, function(x) is.null(.landis_csv_column(df, x)), logical(1)),
@@ -1367,6 +1370,7 @@ validate_landis_scenario <- function(
   spp <- .landis_read_csv(path, landis_directive(file, "SpeciesDataFile"))
   if (!is.null(spp) && length(species) > 0L) {
     p <- .landisProblems()
+    .landis_add_blank_lines(p, spp)
     col <- function(x) .landis_csv_column(spp, x)
     p$add(
       vapply(.BIOMASS_SPECIES_COLUMNS, \(x) is.null(col(x)), logical(1)),
@@ -1419,6 +1423,7 @@ validate_landis_scenario <- function(
   se <- .landis_read_csv(path, landis_directive(file, "SpeciesEcoregionDataFile"))
   if (!is.null(se) && length(species) > 0L && length(eco) > 0L) {
     p <- .landisProblems()
+    .landis_add_blank_lines(p, se)
     col <- function(x) .landis_csv_column(se, x)
     p$add(
       vapply(.BIOMASS_SPP_ECO_COLUMNS, \(x) is.null(col(x)), logical(1)),
@@ -2052,4 +2057,13 @@ InitialDeadCoarseRootsMapName  0       50000   FALSE  FALSE
     },
     error = function(e) NULL
   )
+}
+
+## Adds to the .landisProblems() `p` the blank lines of a CSV read by .landis_read_csv().
+## LANDIS-II's CSVParser reads every line after the first as a row, a blank one included (NECN
+## Succession, src/utility/CSVParser.cs:89-101, 170-182), and the run stops on the row's empty
+## species code (InputParameterParser.cs:429-431, 713-719) or year (Biomass Succession, :258-260).
+.landis_add_blank_lines <- function(p, df) {
+  b <- attr(df, "blank_lines")
+  p$add(rep(TRUE, length(b)), "blank lines, which LANDIS-II stops on", b)
 }

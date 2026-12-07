@@ -1289,6 +1289,38 @@ test_that("a CSV column typed as whole numbers by its first five rows cannot hol
   )
 })
 
+test_that("a blank line in a CSV that LANDIS-II reads is a problem", {
+  skip_if_not_installed("terra")
+  ## LANDIS-II reads a blank line as a row with no values and stops on its empty species code
+  ## (Biomass InputParameterParser.cs:214-216, :455-461; NECN :429-431, :548-553, :713-719) or
+  ## year (Biomass :258-260)
+  blank <- function(file, after) {
+    lines <- readLines(file)
+    writeLines(append(lines, "", after = after), file)
+  }
+  dir <- .add_biomass_tables(local_landis_scenario())
+  blank(fs::path(dir, "biomass-species.csv"), 2L)
+  blank(fs::path(dir, "species-ecoregion.csv"), 1L)
+  problems <- validate_landis_scenario(dir, error = FALSE)
+  for (p in c(
+    "biomass-succession.txt [SpeciesDataFile]: blank lines, which LANDIS-II stops on: 3",
+    "biomass-succession.txt [SpeciesEcoregionDataFile]: blank lines, which LANDIS-II stops on: 2"
+  )) {
+    expect_match(problems, p, all = FALSE, fixed = TRUE)
+  }
+
+  dir <- .add_necn(local_landis_scenario())
+  blank(fs::path(dir, "necn-species.csv"), 4L)
+  blank(fs::path(dir, "necn-drought.csv"), 1L)
+  problems <- validate_landis_scenario(dir, error = FALSE)
+  for (p in c(
+    "necn-succession.txt [SpeciesParameters]: blank lines, which LANDIS-II stops on: 5",
+    "necn-succession.txt [DroughtMortalityParameters]: blank lines, which LANDIS-II stops on: 2"
+  )) {
+    expect_match(problems, p, all = FALSE, fixed = TRUE)
+  }
+})
+
 test_that("NECN drought parameters must name NECN species and stay in range", {
   skip_if_not_installed("terra")
   dir <- .add_necn(local_landis_scenario())
@@ -1750,6 +1782,11 @@ test_that("CSV files are split as LANDIS-II's CSVParser splits them", {
   df <- .landis_read_csv(dir, put("trail.csv", charToRaw("Year,Code\n0,a,\n0,b,\n")), TRUE)
   expect_equal(names(df), c("Year", "Code"))
   expect_equal(df$Code, c("a", "b"))
+  ## the parser reads every line after the first as a row, a blank one included (CSVParser.cs:
+  ## 89-101, 170-182); the file's line numbers of blank lines are kept for the checks
+  df <- .landis_read_csv(dir, put("blank-rows.csv", charToRaw("Code\na\n\n  \nb\n\n")), TRUE)
+  expect_equal(df$Code, c("a", "b"))
+  expect_equal(attr(df, "blank_lines"), c(3L, 4L, 6L))
   ## a byte-order mark is not part of the first name
   bom <- as.raw(c(0xef, 0xbb, 0xbf))
   expect_equal(names(.landis_read_csv(dir, put("bom.csv", c(bom, charToRaw("Code\na\n"))))), "Code")
