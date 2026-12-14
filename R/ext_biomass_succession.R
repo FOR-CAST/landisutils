@@ -652,11 +652,14 @@ insertHarvestReductionParameters <- function(df) {
 
 ## SufficientLight (InputParameterParser.cs:145-205; SufficientLight.cs:68-144): shade classes 1 to
 ## 5 in order, each with 6 probabilities (light levels 0 to 5) from 0 to 1. The writer labels the
-## rows 1 to 5 itself, so the first column must already be 1 to 5 in that order.
-.checkSufficientLight <- function(df) {
+## rows 1 to 5 itself, so the first column must already be 1 to 5 in that order. ForC Succession's
+## LightEstablishmentTable is the same table (Extension-ForCS-Succession@ca3d760,
+## src/utility/InputParameterParser.cs:331-363; src/SufficientLight.cs:77-126).
+.checkSufficientLight <- function(df, table = "SufficientLight") {
   if (nrow(df) != 5L || ncol(df) != 7L) {
     stop(
-      "SufficientLight table needs 5 rows (shade classes 1 to 5) and 7 columns (the class, then ",
+      table,
+      " table needs 5 rows (shade classes 1 to 5) and 7 columns (the class, then ",
       "probabilities for light levels 0 to 5); got ",
       nrow(df),
       " rows and ",
@@ -680,7 +683,7 @@ insertHarvestReductionParameters <- function(df) {
     paste0("class ", row(p), " light ", col(p) - 1L),
     as.character(p)
   )
-  probs$stop_if_any("SufficientLight table")
+  probs$stop_if_any(paste(table, "table"))
 }
 
 ## EcoregionParameters (InputParameterParser.cs:226-249, :387-404; InputParameters.cs:398): an
