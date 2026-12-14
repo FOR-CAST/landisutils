@@ -944,6 +944,11 @@ validate_landis_scenario <- function(
           core("EcoregionsMap")
         )
       )
+    } else if (ext == "ForC Succession") {
+      problems <- c(
+        problems,
+        .landis_check_forc_succession(path, cfg, core("Species"), core("Ecoregions"))
+      )
     } else if (ext == "DGS Succession") {
       problems <- c(
         problems,
@@ -2154,4 +2159,219 @@ InitialDeadCoarseRootsMapName  0       50000   FALSE  FALSE
   rest <- sub("^.*(\r\n|\n|\r)", "", ws)
   trail <- max(breaks - 1L, 0L) + (breaks > 0L && nzchar(rest))
   list(lead = lead - 1L, trail = as.integer(trail))
+}
+
+## ForC Succession keywords, in the order its parser reads them (Extension-ForCS-Succession@ca3d760,
+## src/utility/InputParameterParser.cs): each ends the table before it.
+.FORCS_SECTIONS <- c(
+  "ForCSClimateFile",
+  "InitialCommunities",
+  "InitialCommunitiesMap",
+  "DisturbanceMatrixFile",
+  "SnagFile",
+  "SpinupMortalityFraction",
+  "ForCSOutput",
+  "ForCSMapControl",
+  "MapOutputInterval",
+  "SpinUp",
+  "SpinUpReturnIntervals",
+  "SpinUpLastDisturbanceMap",
+  "AvailableLightBiomass",
+  "LightEstablishmentTable",
+  "SpeciesParameters",
+  "DOMPools",
+  "EcoSppDOMParameters",
+  "ForCSProportions",
+  "ANPPTimeSeries",
+  "MaxBiomassTimeSeries",
+  "EstablishProbabilities",
+  "RootDynamics"
+)
+
+## The value columns of the four ForCS CSV tables, read by name with Convert.ToInt32 or ToDouble
+## (InputParameterParser.cs:486-662), with the ranges the parser and ANPP.cs enforce.
+.FORCS_CSV_COLUMNS <- list(
+  EcoSppDOMParameters = data.frame(
+    column = c("DOMPool", "DecayRate", "AmountT0", "Q10"),
+    type = c("int", "num", "num", "num"),
+    lo = c(1, 0, 0, 1),
+    hi = c(10, 1, Inf, 5),
+    required = TRUE
+  ),
+  ANPPTimeSeries = data.frame(
+    column = c("Year", "ANPP", "ANPP-Std"),
+    type = c("int", "num", "num"),
+    lo = c(-Inf, 0, 0),
+    hi = Inf,
+    required = TRUE
+  ),
+  MaxBiomassTimeSeries = data.frame(
+    column = c("Year", "MaxBiomass"),
+    type = c("int", "num"),
+    lo = c(-Inf, 0),
+    hi = Inf,
+    required = TRUE
+  ),
+  EstablishProbabilities = data.frame(
+    column = c("Year", "Probability"),
+    type = c("int", "num"),
+    lo = 0,
+    hi = c(Inf, 1),
+    required = TRUE
+  )
+)
+
+## ForC Succession inputs against the core species and ecoregion files. ForCS counts rows to decide
+## whether a table is complete, so a repeated row can hide a missing one, and a table that covers
+## only some ecoregions or species either stops the run or leaves values at their defaults with no
+## message; each check below says which.
+.landis_check_forc_succession <- function(path, cfg, species_file, eco_file) {
+  file <- fs::path(path, cfg)
+  have <- function(f) !is.na(f) && fs::file_exists(f)
+  if (!have(species_file) || !have(eco_file)) {
+    return(character(0))
+  }
+  species <- .landis_species_codes(species_file)
+  longevity <- .landis_species_longevity(species_file)
+  eco <- .landis_ecoregion_table(eco_file)
+  active <- names(eco)[eco]
+  section <- function(header) .landis_config_section(file, header, .FORCS_SECTIONS)
+  dups <- function(x) unique(x[duplicated(x)])
+  pairs <- function() {
+    g <- expand.grid(e = active, s = species, stringsAsFactors = FALSE)
+    paste(g$e, g$s)
+  }
+  out <- character(0)
+  report <- function(table, p, more = character(0)) {
+    out <<- c(out, paste0(cfg, " [", table, "]: ", c(more, p$messages()), recycle0 = TRUE))
+  }
+  known <- function(p, ec, sp) {
+    p$add(!unique(ec) %in% names(eco), "ecoregion not in the ecoregions file", unique(ec))
+    p$add(!unique(sp) %in% species, "species not in the core species file", unique(sp))
+  }
+
+  ## AvailableLightBiomass: its first row names active ecoregions, each once (:856-869), and an
+  ## active ecoregion with no column stops the run at its first cohort (PlugIn.cs:428-433).
+  alb <- section("AvailableLightBiomass")
+  if (length(alb) > 0L) {
+    hdr <- alb[[1L]]
+    p <- .landisProblems()
+    p$add(!hdr %in% names(eco), "not in the ecoregions file", hdr)
+    p$add(hdr %in% names(eco) & !hdr %in% active, "inactive ecoregion", hdr)
+    p$add(rep(TRUE, length(dups(hdr))), "ecoregion named twice", dups(hdr))
+    p$add(!active %in% hdr, "no column for active ecoregion", active)
+    report("AvailableLightBiomass", p)
+  }
+
+  ## SpeciesParameters: core species, one row each and none missing (:367-425, :792-806). ForCS only
+  ## prints a line when MerchMinAge is above the species' longevity (InputParameters.cs:558-559).
+  sp <- section("SpeciesParameters")
+  if (length(sp) > 0L) {
+    code <- vapply(sp, `[[`, "", 1L)
+    p <- .landisProblems()
+    p$add(!code %in% species, "not in the core species file", code)
+    p$add(rep(TRUE, length(dups(code))), "species listed twice", dups(code))
+    p$add(!species %in% code, "core species with no row", species)
+    report("SpeciesParameters", p)
+    age <- suppressWarnings(as.numeric(vapply(sp, function(x) x[4L], "")))
+    lon <- unname(longevity[code])
+    late <- !is.na(age) & !is.na(lon) & age > lon
+    if (any(late)) {
+      warning(
+        cfg,
+        " [SpeciesParameters]: MerchMinAge above the species' longevity, so no stems become ",
+        "merchantable: ",
+        paste0(code[late], " (", age[late], " > ", lon[late], ")", collapse = ", "),
+        call. = FALSE
+      )
+    }
+  }
+
+  ## The four CSV tables. EcoSppDOMParameters needs a row for every active ecoregion, species and
+  ## pool (:486-507); the time series a Year 0 row for every active ecoregion and species (:574-583,
+  ## :618-627), and EstablishProbabilities one too, or a pair keeps the previous pair's probability
+  ## (SpeciesData.cs:207-211).
+  for (table in names(.FORCS_CSV_COLUMNS)) {
+    df <- .landis_read_csv(path, landis_directive(file, table))
+    if (is.null(df)) {
+      next
+    }
+    chk <- .landis_check_csv_columns(df, .FORCS_CSV_COLUMNS[[table]], "Species")
+    p <- .landisProblems()
+    ec <- .landis_csv_column(df, "Ecoregion")
+    sp <- .landis_csv_column(df, "Species")
+    p$add(is.null(ec), "columns missing", "Ecoregion")
+    unknown <- setdiff(chk$unknown, "Ecoregion")
+    if (length(unknown) > 0L) {
+      warning(
+        cfg,
+        " [",
+        table,
+        "]: columns ForC Succession does not read: ",
+        paste(unknown, collapse = ", "),
+        call. = FALSE
+      )
+    }
+    if (!is.null(ec) && !is.null(sp)) {
+      ec <- trimws(ec)
+      sp <- trimws(sp)
+      known(p, ec, sp)
+      if (table == "EcoSppDOMParameters") {
+        pool <- suppressWarnings(as.numeric(trimws(.landis_csv_column(df, "DOMPool") %||% "")))
+        g <- expand.grid(e = active, s = species, d = 1:10, stringsAsFactors = FALSE)
+        got <- paste(ec, sp, "pool", pool)
+        p$add(rep(TRUE, length(dups(got))), "listed twice", dups(got))
+        p$add(
+          !paste(g$e, g$s, "pool", g$d) %in% got,
+          "active ecoregion, species and pool with no row",
+          paste(g$e, g$s, "pool", g$d)
+        )
+      } else {
+        year <- suppressWarnings(as.numeric(trimws(.landis_csv_column(df, "Year") %||% "")))
+        got <- paste(ec, sp)[!is.na(year) & year == 0]
+        p$add(!pairs() %in% got, "active ecoregion and species with no Year 0 row", pairs())
+      }
+    }
+    report(table, p, chk$problems)
+  }
+
+  ## RootDynamics: a MinABio 0 row for every active ecoregion and species (:665-710).
+  rd <- section("RootDynamics")
+  if (length(rd) > 0L) {
+    ec <- vapply(rd, `[[`, "", 1L)
+    sp <- vapply(rd, function(x) x[2L], "")
+    zero <- suppressWarnings(as.numeric(vapply(rd, function(x) x[3L], ""))) == 0
+    p <- .landisProblems()
+    known(p, ec, sp)
+    p$add(
+      !pairs() %in% paste(ec, sp)[zero %in% TRUE],
+      "active ecoregion and species with no MinABio 0 row",
+      pairs()
+    )
+    report("RootDynamics", p)
+  }
+
+  ## The climate file: known ecoregions (InputClimateParser.cs:87-94), and a Year 0 row for each
+  ## active one, or it keeps no temperature, with no message (EcoregionData.cs:182-213).
+  clim <- landis_directive(file, "ForCSClimateFile")
+  if (!is.na(clim) && fs::file_exists(fs::path(path, clim))) {
+    ct <- .landis_config_section(fs::path(path, clim), "ClimateTable")
+    ec <- vapply(ct, function(x) x[2L], "")
+    year <- suppressWarnings(as.numeric(vapply(ct, `[[`, "", 1L)))
+    p <- .landisProblems()
+    p$add(!unique(ec) %in% names(eco), "ecoregion not in the ecoregions file", unique(ec))
+    p$add(!active %in% ec[year %in% 0], "active ecoregion with no Year 0 row", active)
+    report(paste("ForCSClimateFile", clim), p)
+  }
+
+  ## The snag file: core species (InputSnagParser.cs:80-82).
+  snag <- landis_directive(file, "SnagFile")
+  if (!is.na(snag) && fs::file_exists(fs::path(path, snag))) {
+    sp <- vapply(.landis_config_section(fs::path(path, snag), "SnagData"), `[[`, "", 1L)
+    p <- .landisProblems()
+    p$add(!unique(sp) %in% species, "not in the core species file", unique(sp))
+    report(paste("SnagFile", snag), p)
+  }
+
+  out
 }

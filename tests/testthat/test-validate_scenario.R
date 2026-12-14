@@ -1956,3 +1956,174 @@ test_that("maps stored south-up are read in the order LANDIS-II reads them", {
   ## 15 x 1 cells with no geotransform, holding 3..17 in file order
   expect_equal(.landis_raw_values(test_path("fixtures", "landis-output-no-geotransform.tif")), 3:17)
 })
+
+## --- ForC Succession ------------------------------------------------------------------------------
+##
+## NOTE: rules from Extension-ForCS-Succession@ca3d760 (the release image's commit),
+## src/utility/InputParameterParser.cs unless noted.
+
+## A ForC Succession config for the fixture's three species on its two ecoregions, replacing Biomass
+## Succession in the scenario.
+.add_forc <- function(dir) {
+  sp <- c("abiebals", "picemari", "pinubank")
+  eco <- c("eco1", "eco2")
+  g <- expand.grid(Ecoregion = eco, Species = sp, stringsAsFactors = FALSE)
+  light <- data.frame(
+    class = 1:5,
+    X0 = c(1, 0.5, 0, 0, 0),
+    X1 = c(0, 1, 0.5, 0, 0),
+    X2 = c(0, 0, 1, 0.5, 0),
+    X3 = c(0, 0, 0.5, 1, 0.5),
+    X4 = c(0, 0, 0, 0, 1),
+    X5 = c(0, 0, 0, 0, 0.5)
+  )
+  ForCS$new(
+    path = dir,
+    Timestep = 1,
+    ForCSClimateFile = prepClimateFile(data.frame(Year = 0, Ecoregion = eco, AvgT = 5), path = dir),
+    InitialCommunitiesFiles = fs::path(
+      dir,
+      c("initial-communities.csv", "initial-communities.tif")
+    ),
+    DisturbanceMatrixFile = prepDisturbanceMatrixFile(
+      DisturbFireTransferDOM = data.frame(intensity = 1, from = 1, air = 0.5, dom = 0, fps = 0),
+      DisturbOtherTransferDOM = data.frame(type = "wind", from = 8, air = 0, dom = 1, fps = 0),
+      DisturbFireTransferBiomass = data.frame(intensity = 1, from = 1, air = 0, fps = 0, dom = 1),
+      DisturbOtherTransferBiomass = data.frame(type = "wind", from = 1, air = 0, fps = 0, dom = 1),
+      path = dir
+    ),
+    SnagFile = prepSnagFile(data.frame(sp = "pinubank", age = 40, tsd = 1, cause = "wind"), dir),
+    OutputTables = data.frame(Biomass = 1, DOM_Pools = 1, Fluxes = 1, Summary = 1),
+    ForCSMapControl = data.frame(a = 1, b = 1, c = 1, d = 1, e = 1, f = 1, g = 1),
+    MapOutputInterval = 10,
+    SpinUp = data.frame(Flag = 1, BiomassSpinUpFlag = 1, Tolerance = 1, MaxIter = 20),
+    AvailableLightBiomass = data.frame(Class = 1:5, eco1 = c(30, 35, 55, 80, 100), eco2 = 50),
+    LightEstablishmentTable = light,
+    SpeciesParameters = data.frame(
+      Species = sp,
+      LeafLong = 3,
+      MortalShape = 10,
+      MerchMinAge = 5,
+      MerchCurveA = 0.7546,
+      MerchCurveB = 0.983,
+      PropNonMerch = 0.25,
+      GrowthShape = 0.9,
+      ShadeTolerance = c(5L, 4L, 1L),
+      FireTolerance = c(1L, 2L, 3L)
+    ),
+    DOMPools = data.frame(ID = 1:10, Name = paste("pool", 1:10), PropAir = 0.83),
+    EcoSppDOMParameters = merge(
+      g,
+      data.frame(DOMPool = 1:10, DecayRate = 0.1, AmountT0 = 10, Q10 = 2)
+    ),
+    ForCSProportions = data.frame(a = 0.5, b = 0.5, c = 0.006, d = 0.032, e = 0.1),
+    ANPPTimeSeries = cbind(Year = 0, g, ANPP = 648, `ANPP-Std` = 0.1),
+    MaxBiomassTimeSeries = cbind(Year = 0, g, MaxBiomass = 15000),
+    EstablishProbabilities = cbind(Year = 0, g, Probability = 0.1),
+    RootDynamics = cbind(g, MinABio = 0, Ratio = 0.4, PropFine = 0.18, Fine = 0.6, Coarse = 0.02)
+  )$write()
+  scen <- fs::path(dir, "scenario.txt")
+  from <- '"Biomass Succession"( +)biomass-succession.txt'
+  writeLines(sub(from, '"ForC Succession"\\1forc-succession.txt', readLines(scen)), scen)
+  invisible(dir)
+}
+
+test_that("a ForC scenario whose inputs agree with the core files validates", {
+  skip_if_not_installed("terra")
+  dir <- .add_forc(local_landis_scenario())
+  expect_no_warning(problems <- validate_landis_scenario(dir, error = FALSE))
+  expect_equal(problems, character(0))
+})
+
+test_that("ForC light and species tables must match the core files", {
+  skip_if_not_installed("terra")
+  dir <- .add_forc(local_landis_scenario())
+  cfg <- fs::path(dir, "forc-succession.txt")
+  ## the header names active ecoregions (:856-869); one with no column stops the run
+  ## (PlugIn.cs:428-433)
+  .edit_lines(cfg, "^   eco1   eco2$", "   eco1   eco3")
+  ## core species, each once (:367-425); MerchMinAge above longevity only prints
+  ## (InputParameters.cs:558-559)
+  .edit_lines(cfg, "^picemari  ", "picemarx  ")
+  .edit_lines(cfg, "^pinubank  3  10  5  ", "pinubank  3  10  150  ")
+
+  expect_warning(
+    problems <- validate_landis_scenario(dir, error = FALSE),
+    "forc-succession.txt [SpeciesParameters]: MerchMinAge above the species' longevity, so no stems become merchantable: pinubank (150 > 100)",
+    fixed = TRUE
+  )
+  expect_contains(
+    problems,
+    paste0(
+      "forc-succession.txt [",
+      c(
+        "AvailableLightBiomass]: not in the ecoregions file: eco3",
+        "AvailableLightBiomass]: no column for active ecoregion: eco2",
+        "SpeciesParameters]: not in the core species file: picemarx",
+        "SpeciesParameters]: core species with no row: picemari"
+      )
+    )
+  )
+})
+
+test_that("ForC CSV tables need a row for every active ecoregion and species", {
+  skip_if_not_installed("terra")
+  dir <- .add_forc(local_landis_scenario())
+  ## ForCS counts rows (:504-507), so a repeated row hides the missing one
+  .edit_csv(fs::path(dir, "ForCS_EcoSppDOMParameters.csv"), function(df) {
+    drop <- df$Ecoregion == "eco2" & df$Species == "abiebals" & df$DOMPool == "10"
+    rbind(df[!drop, ], df[1, ])
+  })
+  ## a Year 0 row for each pair (:574-583)
+  .edit_csv(fs::path(dir, "ForCS_ANPPTimeSeries.csv"), function(df) {
+    df$Year[df$Ecoregion == "eco1" & df$Species == "picemari"] <- "10"
+    df$Foo <- "1"
+    df
+  })
+  .edit_csv(fs::path(dir, "ForCS_EstablishProbabilities.csv"), function(df) {
+    df$Species[[1]] <- "tsugcana"
+    df
+  })
+
+  expect_warning(
+    problems <- validate_landis_scenario(dir, error = FALSE),
+    "forc-succession.txt [ANPPTimeSeries]: columns ForC Succession does not read: Foo",
+    fixed = TRUE
+  )
+  expect_contains(
+    problems,
+    paste0(
+      "forc-succession.txt [",
+      c(
+        "EcoSppDOMParameters]: listed twice: eco1 abiebals pool 1",
+        "EcoSppDOMParameters]: active ecoregion, species and pool with no row: eco2 abiebals pool 10",
+        "ANPPTimeSeries]: active ecoregion and species with no Year 0 row: eco1 picemari",
+        "EstablishProbabilities]: species not in the core species file: tsugcana",
+        "EstablishProbabilities]: active ecoregion and species with no Year 0 row: eco1 abiebals"
+      )
+    )
+  )
+})
+
+test_that("ForC roots, climate and snags must match the core files", {
+  skip_if_not_installed("terra")
+  dir <- .add_forc(local_landis_scenario())
+  ## a MinABio 0 row for each pair (:665-710)
+  .edit_lines(fs::path(dir, "forc-succession.txt"), "^eco2  pinubank  0  ", "eco2  pinubank  100  ")
+  ## a Year 0 row for each active ecoregion (EcoregionData.cs:182-213)
+  .edit_lines(fs::path(dir, "ForCS_climate.txt"), "^0  eco2  5$", "5  eco2  5")
+  ## core species (InputSnagParser.cs:80-82)
+  .edit_lines(fs::path(dir, "ForCS_snags.txt"), "^pinubank  ", "pinubankx  ")
+
+  expect_contains(
+    validate_landis_scenario(dir, error = FALSE),
+    paste0(
+      "forc-succession.txt [",
+      c(
+        "RootDynamics]: active ecoregion and species with no MinABio 0 row: eco2 pinubank",
+        "ForCSClimateFile ForCS_climate.txt]: active ecoregion with no Year 0 row: eco2",
+        "SnagFile ForCS_snags.txt]: not in the core species file: pinubankx"
+      )
+    )
+  )
+})
