@@ -2105,6 +2105,11 @@ test_that("ForC CSV tables need a row for every active ecoregion and species", {
   )
 })
 
+test_that("ForC inputs are not checked against core files that are missing", {
+  ## the core-file checks report those files; nothing here can be compared
+  expect_identical(.landis_check_forc_succession(tempdir(), "forc.txt", NA, NA), character(0))
+})
+
 test_that("ForC roots, climate and snags must match the core files", {
   skip_if_not_installed("terra")
   dir <- .add_forc(local_landis_scenario())

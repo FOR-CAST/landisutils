@@ -845,6 +845,14 @@ testthat::test_that("ForCS checks its one-row tables", {
     "intervals must be whole numbers of 1 or more: Biomass"
   )
   testthat::expect_error(ext$OutputTables <- data.frame(Biomass = 1, Fluxes = 1), "4 columns")
+  testthat::expect_error(
+    ext$OutputTables <- data.frame(Biomass = 1:2, DOM_Pools = 1, Fluxes = 1, Summary = 1),
+    "needs 1 row; got 2"
+  )
+  testthat::expect_error(
+    ext$SpinUp <- data.frame(Flag = 1, BiomassSpinUpFlag = 1, Tolerance = 1, MaxIter = 1:2),
+    "SpinUp table needs 1 row; got 2"
+  )
   ## each at least 0 (InputParameters.cs:978-1048)
   testthat::expect_error(
     ext$ForCSMapControl <- data.frame(a = 1, b = 1, c = 0.5, d = 1, e = 1, f = -1, g = 1),
@@ -1102,5 +1110,10 @@ testthat::test_that("prepSnagFile checks the snag table", {
       "TimeSinceDeath must be a whole number from 0 to 999: row 2 \\(2.5\\).*",
       "Cause must be harvest, wind, bda, drought or other: row 1 \\(fire\\), row 2 \\(Wind\\)"
     )
+  )
+  ## ForCS reads at most 20 (InputSnagParser.cs:84-85)
+  testthat::expect_error(
+    prepSnagFile(data.frame(sp = "pinubank", age = 1:21, tsd = 1, cause = "wind"), path = dir),
+    "at most 20 rows; got 21"
   )
 })
