@@ -1,3 +1,13 @@
+# landisutils 0.0.198
+
+## Extension inputs
+
+* `check_pnet_parameters()` checks values as PnET-Succession reads them: a number where one is read; `true` or `false` for switches, in lower case for `SpinUpWaterStress` and `PrecipEventsWithReplacement`, which PnET otherwise takes as the default; the ranges it enforces (`MaxCanopyLayers` a whole number from 0 to 20, `IMAX` from 1 to 65535, `CanopySumScale` 0 to 1, `PrecipEvents` a whole number, `Timestep` 1 to 255, `StartYear` 1 to 9999); known `PARunits`, `InitialCommunitiesSpinup`, `O3StomataSens` and `Lifeform` values; and the values it divides by (`HalfSat`, `DNSC`, `CFracBiomass` and `FrActWd` above 0, `FracBelowG` below 1, `MaxLAI` above 0 or -9999). For each species, `PsnTMin` must be below `PsnTOpt` and `PsnTMax` above it, and it warns when `H1` to `H4` are out of order. With a `ClimateConfigFile`, `Latitude` must be a single value. `prepPnETGenericParameters()`, `prepPnETSpeciesParameters()` and `prepPnETEcoregionParameters()` check values the same way before writing.
+* `PnETSuccession` requires `StartYear` to be a whole number from 1 to 9999. `$write()` stops when a `ClimateFileName` file is missing, and registers the climate files with the other inputs.
+* `prepPnETClimateFile()` refuses a negative `O3` and a year range written later year first. `prepPNEToutputsites()` refuses repeated site names, a `Row` or `Column` that is not a whole number of 1 or more, two sites on one cell, and map coordinates at or beyond their maximum.
+* `validate_landis_scenario()` checks PnET-Succession inputs against the core files, the maps and the years of the run. The species and ecoregion tables must name each core species and active ecoregion in matching case, as PnET matches case when it looks a value up; a one-row table, which PnET applies to all, gives a warning. Each `SoilType` must be a soil code of the Saxton and Rawls table in use. Climate files must exist and have a row for every month from the start of spin-up to the end of the run, with a warning when rows overlap; spin-up starts `StartYear` less the oldest initial cohort's age, so `StartYear` must be at least that age. Climate with ozone needs an `O3StomataSens` for every species. Output sites must be active cells, and litter and woody-debris maps within PnET's ranges on active cells. It also runs `check_pnet_parameters()` on the files.
+* `prepSpeciesData(type = "succession")` and `prepSpeciesEcoregionDataFile()` write fractional values with up to 15 significant digits; they were cut to 7.
+
 # landisutils 0.0.197
 
 ## Extension inputs
