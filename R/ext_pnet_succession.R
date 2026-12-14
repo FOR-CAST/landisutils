@@ -48,7 +48,9 @@ PnETSuccession <- R6Class(
   public = list(
     #' @param path Character. Directory path.
     #' @param Timestep Integer. Succession timestep in years (recommended <= 10).
-    #' @param StartYear Integer. Climate year in which the simulation begins.
+    #' @param StartYear Integer. Climate year in which the simulation begins, from 1
+    #'   to 9999. Spin-up starts `StartYear - (oldest initial cohort age - 1)` years
+    #'   earlier, so it must be at least that age.
     #' @template param_SeedingAlgorithm
     #' @param Latitude (Optional) Numeric. Global study-site latitude in degrees,
     #'   0 to 90. Can instead be set per ecoregion in the `EcoregionParameters`
@@ -126,7 +128,10 @@ PnETSuccession <- R6Class(
     },
 
     #' @description Write extension inputs to disk, then check the parameter
-    #'   files it names against each other with [check_pnet_parameters()].
+    #'   files it names against each other with [check_pnet_parameters()]. Every
+    #'   file named, and each `ClimateFileName` of the ecoregion or generic file
+    #'   when no `ClimateConfigFile` is used, must exist; the climate files are
+    #'   registered with the others.
     write = function() {
       stopifnot(
         !is.null(self$StartYear),
@@ -168,6 +173,19 @@ PnETSuccession <- R6Class(
           "PnET-Succession input files not found: ",
           paste0(names(absent), " = '", absent, "'", collapse = ", ")
         )
+      }
+      ## without the climate library, each ecoregion's ClimateFileName is read at start-up
+      ## (ObservedClimate.cs:114-118)
+      climate <- character(0)
+      if (is.null(self$ClimateConfigFile)) {
+        tabs <- lapply(c(self$EcoregionParameters, self$PnETGenericParameters), function(f) {
+          read_pnet_parameters(file.path(self$path, f))
+        })
+        climate <- .pnetClimateFileNames(tabs)
+        absent <- climate[!file.exists(file.path(self$path, climate))]
+        if (length(absent) > 0L) {
+          stop("PnET-Succession climate files not found: ", paste(absent, collapse = ", "))
+        }
       }
 
       writeLines(
@@ -251,6 +269,9 @@ PnETSuccession <- R6Class(
       if (!is.null(self$SaxtonAndRawlsParameters)) {
         self$add_file(self$SaxtonAndRawlsParameters)
       }
+      for (f in climate) {
+        self$add_file(f)
+      }
 
       return(invisible(self))
     }
@@ -284,7 +305,8 @@ PnETSuccession <- R6Class(
           private$.StartYear <- NULL
           return(invisible())
         }
-        stopifnot(as.integer(value) > 0L)
+        ## a DateTime year (PlugIn.cs:185)
+        .checkValue(value, "StartYear", 1, 9999, whole = TRUE)
         private$.StartYear <- as.integer(value)
       }
     },
@@ -450,8 +472,11 @@ PnETSuccession <- R6Class(
 #'   allowed parameter lists above and are written in upstream casing. Values
 #'   for `r .fmtKeys(.pnetBooleanKeys)` are written `true` or `false` via
 #'   [truefalse()]; `Parallel` takes `TRUE`, `FALSE` or a whole number of
-#'   threads >= 1. Ecoregion parameters must lie in the ranges the extension
-#'   enforces.
+#'   threads >= 1. Values must be ones the extension accepts: numbers in the
+#'   ranges it enforces (e.g. `MaxCanopyLayers` a whole number from 0 to 20,
+#'   `IMAX` from 1 to 65535), `PARunits` `umol` or `W/m2`, a `Lifeform` naming at
+#'   most one of `dark`, `light`, `decid`, `ground` and `open`, and divisors such
+#'   as `HalfSat`, `DNSC`, `CFracBiomass` and `FrActWd` above 0.
 #'
 #' @template param_path
 #'
@@ -487,9 +512,9 @@ prepPnETGenericParameters <- function(params = NULL, path, filename = "PnETGener
     stop("PnETGenericParameters provided twice: ", paste(dups, collapse = ", "))
   }
   names(params) <- matched
-  .pnetCheckRanges(params, rep("the generic file", length(params)), "PnETGenericParameters")
 
   values <- vapply(matched, function(k) .pnetGenericValue(k, params[[k]]), character(1))
+  .pnetCheckValues(as.list(values), NULL, "PnETGenericParameters")
   rendered <- paste0(matched, "  ", values)
 
   file <- file.path(path, filename)
@@ -512,10 +537,15 @@ prepPnETGenericParameters <- function(params = NULL, path, filename = "PnETGener
 #' Writes the PnET species parameters file (§8 of the user guide). One
 #' row per species, keyed by `SpeciesCode`. Allowed columns, matched ignoring
 #' case and written in upstream casing: `r .fmtKeys(.pnetSpeciesKeys)`.
-#' Unknown columns trigger an error, as do missing values and values containing
-#' whitespace. Columns may be left out when the generic parameters file sets
-#' them; `r .fmtKeys(.pnetRequiredKeys)` have no default and must be set in one
-#' of the two files.
+#' Unknown columns trigger an error, as do missing values, values containing
+#' whitespace and values the extension rejects or divides by: `HalfSat`, `DNSC`,
+#' `CFracBiomass` and `FrActWd` must be above 0, `FracBelowG` below 1, `MaxLAI`
+#' above 0 or -9999, `Lifeform` must name at most one of `dark`, `light`,
+#' `decid`, `ground` and `open`, and `O3StomataSens` must be one of
+#' `r .fmtKeys(.pnetO3StomataSens)` or `NA`. Columns may be left out when the
+#' generic parameters file sets them; `r .fmtKeys(.pnetRequiredKeys)` have no
+#' default and must be set in one of the two files. [check_pnet_parameters()]
+#' checks values across the two files.
 #'
 #' @param df `data.frame` with one row per species. The first column must be
 #'   `SpeciesCode` (species name as it appears in the LANDIS-II species file).
@@ -531,6 +561,8 @@ prepPnETGenericParameters <- function(params = NULL, path, filename = "PnETGener
 #' @export
 prepPnETSpeciesParameters <- function(df = NULL, path, filename = "PnETSpeciesParameters.txt") {
   df <- .pnetTableColumns(df, "SpeciesCode", .pnetSpeciesKeys, "PnETSpeciesParameters")
+  out <- .pnetFormatTable(df)
+  .pnetCheckValues(out[-1L], out[[1L]], "PnETSpeciesParameters")
   .pnetWriteTable(df, "PnETSpeciesParameters", file.path(path, filename))
 }
 
@@ -541,8 +573,8 @@ prepPnETSpeciesParameters <- function(df = NULL, path, filename = "PnETSpeciesPa
 #' `r .fmtKeys(.pnetEcoregionRequired)`. Other allowed columns, matched
 #' ignoring case: `r .fmtKeys(.pnetEcoregionKeys)`. `ClimateFileName` is
 #' required when the top-level `ClimateConfigFile` is not in use. Values must
-#' lie in the ranges the extension enforces, e.g. `RootingDepth` 0 to 1000 and
-#' `Latitude` 0 to 90.
+#' lie in the ranges the extension enforces, e.g. `RootingDepth` 0 to 1000,
+#' `Latitude` 0 to 90 and `PrecipEvents` a whole number from 1 to 100.
 #'
 #' @param df `data.frame` with one row per ecoregion. The first column must be
 #'   `EcoregionName` (matching the ecoregion names in the LANDIS-II ecoregion
@@ -563,7 +595,8 @@ prepPnETEcoregionParameters <- function(df = NULL, path, filename = "EcoregionPa
   if (length(missing_required) > 0L) {
     stop("missing required EcoregionParameters columns: ", paste(missing_required, collapse = ", "))
   }
-  .pnetCheckRanges(df[-1L], as.character(df[[1L]]), "EcoregionParameters")
+  out <- .pnetFormatTable(df)
+  .pnetCheckValues(out[-1L], out[[1L]], "EcoregionParameters")
   .pnetWriteTable(df, "EcoregionParameters", file.path(path, filename))
 }
 
@@ -667,8 +700,10 @@ prepPnETDisturbanceReductions <- function(df = NULL, path, filename = "Disturban
 #' @param df `data.frame` with columns `Year`, `Month`, `TMax`, `TMin`, `PAR`,
 #'   `Prec`, `CO2`, and optionally `O3`, matched ignoring case; other columns
 #'   are dropped with a message. `Year` may be a 4-digit integer or a range
-#'   string of the form `"1700-1979"` (see §6.3.1). As the extension requires,
-#'   `TMax` must lie from -80 to 80 and `TMin` from -80 to `TMax`.
+#'   string of the form `"1700-1979"` (see §6.3.1), earlier year first. As the
+#'   extension requires, `TMax` must lie from -80 to 80, `TMin` from -80 to
+#'   `TMax`, and `O3` must be 0 or more. When any `O3` is above 0, every species
+#'   needs an `O3StomataSens`.
 #'
 #' @template param_path
 #'
@@ -714,6 +749,15 @@ prepPnETClimateFile <- function(df = NULL, path, filename = "PnET_climate.txt") 
       paste(unique(year[bad_year]), collapse = ", ")
     )
   }
+  rng <- grepl("-", year, fixed = TRUE)
+  ends <- lapply(strsplit(year[rng], "-", fixed = TRUE), as.integer)
+  reversed <- vapply(ends, function(e) e[[1L]] > e[[2L]], logical(1))
+  if (any(reversed)) {
+    stop(
+      "Year ranges must run from the earlier year to the later: ",
+      paste(unique(year[rng][reversed]), collapse = ", ")
+    )
+  }
   out <- .pnetFormatTable(df)
 
   stopifnot(
@@ -730,6 +774,10 @@ prepPnETClimateFile <- function(df = NULL, path, filename = "PnET_climate.txt") 
   bad_tmin <- df$TMin < -80 | df$TMin > df$TMax
   if (any(bad_tmin)) {
     stop("TMin must lie from -80 to TMax; not so in rows ", paste(which(bad_tmin), collapse = ", "))
+  }
+  ## ObservedClimate.cs:254
+  if ("O3" %in% names(df) && any(df$O3 < 0)) {
+    stop("O3 must be 0 or more; not so in rows ", paste(which(df$O3 < 0), collapse = ", "))
   }
 
   file <- file.path(path, filename)
@@ -751,7 +799,11 @@ prepPnETClimateFile <- function(df = NULL, path, filename = "PnET_climate.txt") 
 #'   `Row`, `Column`.
 #'
 #' @param df `data.frame` whose first column (`Site`) names each site, with
-#'   the remaining columns matching `coords`.
+#'   the remaining columns matching `coords`. Site names must be distinct; `Row`
+#'   and `Column` whole numbers of 1 or more, with no two sites on one cell;
+#'   `MapCoordinatesX` and `MapCoordinatesY` below `MapCoordinatesMaxX` and
+#'   `MapCoordinatesMaxY`. [validate_landis_scenario()] checks that each site is
+#'   an active cell of the map.
 #' @param coords Character, one of `"map"` or `"rowcol"`. Default `"rowcol"`.
 #'
 #' @template param_path
@@ -787,6 +839,47 @@ prepPNEToutputsites <- function(
     )
   }
   df <- df[, expected, drop = FALSE]
+
+  ## AssignOutputFiles.cs:80-129: names are table labels, and two sites on one cell are one
+  ## dictionary key
+  p <- .landisProblems()
+  site <- as.character(df$Site)
+  dups <- unique(site[duplicated(site)])
+  p$add(rep(TRUE, length(dups)), "site names listed twice", dups)
+  num <- function(k) suppressWarnings(as.numeric(df[[k]]))
+  if (coords == "rowcol") {
+    for (k in c("Row", "Column")) {
+      v <- num(k)
+      p$add(
+        is.na(v) | v < 1 | v != round(v),
+        paste(k, "must be a whole number of 1 or more"),
+        site,
+        as.character(df[[k]])
+      )
+    }
+    cell <- paste0("row ", df$Row, ", column ", df$Column)
+    groups <- split(site, cell)[unique(cell[duplicated(cell)])]
+    p$add(
+      rep(TRUE, length(groups)),
+      "sites on one cell, which PnET-Succession refuses",
+      paste0(vapply(groups, paste, "", collapse = ", "), " (", names(groups), ")")
+    )
+  } else {
+    for (k in expected[-1L]) {
+      p$add(is.na(num(k)), paste(k, "must be a number"), site, as.character(df[[k]]))
+    }
+    for (a in c("X", "Y")) {
+      v <- num(paste0("MapCoordinates", a))
+      mx <- num(paste0("MapCoordinatesMax", a))
+      p$add(
+        v >= mx,
+        sprintf("MapCoordinates%s must be below MapCoordinatesMax%s", a, a),
+        site,
+        paste0(v, ", Max", a, " ", mx)
+      )
+    }
+  }
+  p$stop_if_any("PNEToutputsites")
 
   .pnetWriteTable(df, "PNEToutputsites", file.path(path, filename))
 }

@@ -137,7 +137,8 @@
   PnETSpeciesParameters = "SpeciesCode",
   EcoregionParameters = "EcoregionName",
   SaxtonAndRawlsParameters = "SoilCode",
-  DisturbanceReductions = "Pool"
+  DisturbanceReductions = "Pool",
+  PNEToutputsites = "Site"
 )
 
 ## Match `x` against `keys` ignoring case, as the parser does; returns the casing in `keys`,
@@ -157,42 +158,78 @@
   if (anyNA(num[!is.na(x)])) x else num
 }
 
-## Ranges the parser enforces on ecoregion parameters (EcoregionData.cs, Initialize()).
-.pnetEcoregionRanges <- list(
-  RootingDepth = c(0, 1000),
-  PrecIntConst = c(0, 1),
-  PrecLossFrac = c(0, 1),
-  SnowSublimFrac = c(0, 1),
-  Latitude = c(0, 90),
-  LeakageFrostDepth = c(0, 999999),
-  PrecipEvents = c(1, 100),
-  WinterSTD = c(0, 100),
-  MossDepth = c(0, 1000),
-  EvapDepth = c(0, 9999999),
-  LeakageFrac = c(0, 1),
-  RunoffCapture = c(0, 999999),
-  FrostFactor = c(0, 999999)
+## Ranges the parser enforces, as lo, hi and 1 when the value must be a whole number: the
+## ecoregion keys (EcoregionData.cs, Initialize()), MaxCanopyLayers, LayerThreshRatio,
+## CanopySumScale and MinFolRatioFactor (Names.GetParameter(label, min, max), SiteCohorts.cs:304-309,
+## PlugIn.cs:301), and keys read as integers: PrecipEvents (ushort.Parse, EcoregionData.cs:366), IMAX
+## (a divisor read as ushort, PlugIn.cs:186), Timestep (byte, SiteCohorts.cs:303) and StartYear (a
+## DateTime year, PlugIn.cs:185).
+.pnetRanges <- list(
+  RootingDepth = c(0, 1000, 0),
+  PrecIntConst = c(0, 1, 0),
+  PrecLossFrac = c(0, 1, 0),
+  SnowSublimFrac = c(0, 1, 0),
+  Latitude = c(0, 90, 0),
+  LeakageFrostDepth = c(0, 999999, 0),
+  PrecipEvents = c(1, 100, 1),
+  WinterSTD = c(0, 100, 0),
+  MossDepth = c(0, 1000, 0),
+  EvapDepth = c(0, 9999999, 0),
+  LeakageFrac = c(0, 1, 0),
+  RunoffCapture = c(0, 999999, 0),
+  FrostFactor = c(0, 999999, 0),
+  MaxCanopyLayers = c(0, 20, 1),
+  LayerThreshRatio = c(0, Inf, 0),
+  CanopySumScale = c(0, 1, 0),
+  MinFolRatioFactor = c(0, Inf, 0),
+  IMAX = c(1, 65535, 1),
+  Timestep = c(1, 255, 1),
+  StartYear = c(1, 9999, 1)
 )
 
-## Error listing every value of a ranged key that is not a number or lies outside its range.
-## `x` is a named list of columns in upstream casing; `rows` labels their elements.
-.pnetCheckRanges <- function(x, rows, what) {
-  bad <- character(0)
-  for (k in intersect(names(x), names(.pnetEcoregionRanges))) {
-    r <- .pnetEcoregionRanges[[k]]
-    v <- suppressWarnings(as.numeric(x[[k]]))
-    hit <- (is.na(v) | v < r[1] | v > r[2]) & !is.na(x[[k]])
-    if (any(hit)) {
-      bad <- c(
-        bad,
-        sprintf("%s = %s for %s (allowed %s to %s)", k, x[[k]][hit], rows[hit], r[1], r[2])
-      )
-    }
-  }
-  if (length(bad) > 0L) {
-    stop(what, " values outside the range the parser accepts: ", paste(bad, collapse = "; "))
-  }
-  invisible(TRUE)
+## Keys read as text. Every other key of the lists above, and Timestep and StartYear of the main
+## file, is read as a number.
+.pnetTextKeys <- c(
+  "Lifeform",
+  "O3StomataSens",
+  "InitialCommunitiesSpinup",
+  "PressureHeadCalculationMethod",
+  "PARunits",
+  "SoilType",
+  "ClimateFileName"
+)
+
+## Boolean keys read as text and compared, case included, with "true"/"yes" or "false"/"no", so
+## "True" is taken as the default (Cohort.cs:1285-1286, SiteCohorts.cs:319-322). The other
+## .pnetBooleanKeys go through bool.Parse, which ignores case.
+.pnetYesNoKeys <- c("SpinUpWaterStress", "PrecipEventsWithReplacement")
+
+## O3StomataSens values PnET-Succession accepts when the climate has ozone (Cohort.cs:1324-1343).
+.pnetO3StomataSens <- c("Sensitive", "Sens", "Tolerant", "Tol", "Intermediate", "Int")
+
+## Lifeform terms of which a value may name one, as case-insensitive substrings (Names.cs:76,
+## 186-205).
+.pnetLifeforms <- c("dark", "light", "decid", "ground", "open")
+
+## InitialCommunitiesSpinup values, compared ignoring case (SiteCohorts.cs:391-412).
+.pnetSpinup <- c("Spinup", "NoSpinup", "SpinupLayers", "SpinupLayersRescale")
+
+## Shipped defaults of the species keys the relation checks read
+## (deploy/Defaults/PnETGenericDefaultParameters.txt, Extension-PnET-Succession a1b02ac).
+.pnetSpeciesDefaults <- c(
+  H1 = 0,
+  H2 = 3.64,
+  H3 = 150,
+  H4 = 150,
+  PsnTMax = -9999,
+  O3StomataSens = NA
+)
+
+## Error listing every value in `x` that PnET-Succession would reject; see .pnetValueProblems().
+.pnetCheckValues <- function(x, rows, what) {
+  p <- .landisProblems()
+  .pnetValueProblems(p, x, rows)
+  p$stop_if_any(paste(what, "values"))
 }
 
 ## Check and rename the columns of a row table: `id` (the row-label column) and `keys`
@@ -314,7 +351,8 @@
 #'
 #' Reads any of the PnET-Succession input files in the format the extension
 #' parses: the main input file, the generic, species and ecoregion parameter
-#' files, the Saxton and Rawls soil table and the disturbance-reductions table.
+#' files, the Saxton and Rawls soil table, the disturbance-reductions table and
+#' the output-sites file.
 #' Lines starting with `>>` and text after `<<` are comments.
 #'
 #' @param file Path to the file.
@@ -324,9 +362,10 @@
 #'   - `table`: a tibble. For files of name and value pairs (the main and
 #'     generic files) its columns are `name` and `value`, both character, with
 #'     names as written. For row tables (species, ecoregion, Saxton and Rawls,
-#'     disturbance reductions) the first column is named `SpeciesCode`,
-#'     `EcoregionName`, `SoilCode` or `Pool`, the others keep their header names,
-#'     and columns whose values are all numbers are converted to double.
+#'     disturbance reductions, output sites) the first column is named
+#'     `SpeciesCode`, `EcoregionName`, `SoilCode`, `Pool` or `Site`, the others
+#'     keep their header names, and columns whose values are all numbers are
+#'     converted to double.
 #'
 #' @family PnET Succession helpers
 #'
@@ -435,10 +474,30 @@ read_pnet_parameters <- function(file) {
 #' - `Latitude` set in none of the main, ecoregion and generic files (checked
 #'   when `main` is given);
 #' - `ClimateFileName` set in none of the main, ecoregion and generic files
-#'   while `climate_config` is `FALSE` (checked when `ecoregion` is given).
+#'   while `climate_config` is `FALSE` (checked when `ecoregion` is given);
+#' - `Latitude` set per ecoregion while `climate_config` is `TRUE`: the climate
+#'   library reads a single value;
+#' - a value the extension cannot parse or rejects: a number where one is read
+#'   (`true` or `false` for its switches), outside the range it enforces (e.g.
+#'   `MaxCanopyLayers` a whole number from 0 to 20, `IMAX` from 1 to 65535,
+#'   `Timestep` from 1 to 255, `StartYear` from 1 to 9999), `PARunits` other
+#'   than `umol` or `W/m2`, an unknown `InitialCommunitiesSpinup` or
+#'   `O3StomataSens`, or a `Lifeform` naming two of `dark`, `light`, `decid`,
+#'   `ground` and `open`;
+#' - a value the extension divides by: `HalfSat`, `DNSC`, `CFracBiomass` and
+#'   `FrActWd` of 0 or less, `FracBelowG` of 1 or more, `MaxLAI` of 0 or less
+#'   other than -9999;
+#' - for each species, `PsnTMin` not below `PsnTOpt`, or `PsnTMax` not above it
+#'   (unless -9999), taking each value from the species file, else the generic
+#'   file, else the shipped default.
 #'
-#' The last two are skipped when `main` names a generic or ecoregion file that
-#' is not given, since that file could set the parameter.
+#' It warns when `H1 <= H2 <= H3 <= H4` does not hold for a species, as the
+#' extension then builds its water-stress curve from values out of order.
+#'
+#' The `Latitude` and `ClimateFileName` checks are skipped when `main` names a
+#' generic or ecoregion file that is not given, since that file could set the
+#' parameter. [validate_landis_scenario()] also checks the files against the
+#' scenario's species, ecoregions, maps and years.
 #'
 #' @param main,species,generic,ecoregion Each a path to that file, a value
 #'   returned by [read_pnet_parameters()], or `NULL` to leave the file out.
@@ -538,8 +597,209 @@ check_pnet_parameters <- function(
     )
   }
 
+  ## Latitude with the climate library: read as a single value (ClimateRegionData.cs:32)
+  et <- files$ecoregion$table
+  if (isTRUE(climate_config) && "latitude" %in% tolower(names(et)[-1L]) && nrow(et) > 1L) {
+    problems <- c(
+      problems,
+      paste0(
+        "Latitude is set per ecoregion in ",
+        labels[["ecoregion"]],
+        ", but with a ClimateConfigFile PnET-Succession reads a single value: set it in the main ",
+        "or generic file"
+      )
+    )
+  }
+
+  ## values, as the parser reads them
+  vp <- .landisProblems()
+  for (nm in names(files)) {
+    x <- files[[nm]]
+    prefix <- paste0(labels[[nm]], ": ")
+    if (tolower(x$type) %in% tolower(names(.pnetRowTableKeys))) {
+      .pnetValueProblems(vp, as.list(x$table[-1L]), x$table[[1L]], prefix)
+    } else {
+      .pnetValueProblems(vp, stats::setNames(as.list(x$table$value), x$table$name), NULL, prefix)
+    }
+  }
+  problems <- c(problems, vp$messages())
+
+  ## relations between species values, each from the species file, else the generic file, else
+  ## the shipped default: photosynthesis temperatures divide by their differences
+  ## (EcoregionPnETVariables.cs:204, 215); H1-H4 build the water-stress curve unchecked
+  ## (Cohort.cs:1596-1612)
+  if (!is.null(files$species)) {
+    sp <- as.character(files$species$table[[1L]])
+    val <- function(k) {
+      suppressWarnings(as.numeric(.pnetSpeciesValue(files$species, files$generic, k)))
+    }
+    num <- function(x) as.character(x)
+    tmin <- val("PsnTMin")
+    topt <- val("PsnTOpt")
+    tmax <- val("PsnTMax")
+    rp <- .landisProblems()
+    rp$add(
+      tmin >= topt,
+      "PsnTMin must be below PsnTOpt",
+      sp,
+      paste0(num(tmin), ", PsnTOpt ", num(topt))
+    )
+    rp$add(
+      tmax != -9999 & tmax <= topt,
+      "PsnTMax must be above PsnTOpt, or -9999",
+      sp,
+      paste0(num(tmax), ", PsnTOpt ", num(topt))
+    )
+    problems <- c(problems, paste0(labels[["species"]], ": ", rp$messages(), recycle0 = TRUE))
+
+    h <- lapply(c(H1 = "H1", H2 = "H2", H3 = "H3", H4 = "H4"), val)
+    hp <- .landisProblems()
+    hp$add(
+      h$H1 > h$H2 | h$H2 > h$H3 | h$H3 > h$H4,
+      "H1 <= H2 <= H3 <= H4 does not hold, so the water-stress curve is out of order",
+      sp,
+      paste0("H1 ", num(h$H1), ", H2 ", num(h$H2), ", H3 ", num(h$H3), ", H4 ", num(h$H4))
+    )
+    if (length(hp$messages()) > 0L) {
+      warning("PnET-Succession parameter files: ", hp$messages(), call. = FALSE)
+    }
+  }
+
   if (length(problems) > 0L) {
     stop("PnET-Succession parameter files:\n", paste0("  - ", problems, collapse = "\n"))
   }
   invisible(TRUE)
+}
+
+## Add to the .landisProblems() `p` every value in `x` that PnET-Succession would reject or
+## misread. `x` is a named list of columns (or single values) as written, keys in any case; keys
+## this does not know are skipped. `rows` labels the elements of each column, or NULL for single
+## values, which are then listed themselves. `prefix` starts each message.
+.pnetValueProblems <- function(p, x, rows = NULL, prefix = "") {
+  keys <- c(.pnetSpeciesKeys, .pnetGenericOnlyKeys, .pnetEcoregionKeys, "Timestep", "StartYear")
+  for (nm in names(x)) {
+    k <- .pnetKeyMatch(nm, keys)
+    if (is.na(k)) {
+      next
+    }
+    s <- as.character(x[[nm]])
+    ids <- if (is.null(rows)) s else as.character(rows)
+    detail <- if (is.null(rows)) NULL else s
+    add <- function(bad, why) p$add(bad & !is.na(s), paste0(prefix, k, " ", why), ids, detail)
+    if (k %in% .pnetTextKeys) {
+      if (k == "PARunits") {
+        add(!s %in% c("umol", "W/m2"), "must be umol or W/m2")
+      } else if (k == "InitialCommunitiesSpinup") {
+        add(!tolower(s) %in% tolower(.pnetSpinup), paste("must be", .pnetOr(.pnetSpinup)))
+      } else if (k == "Lifeform") {
+        n <- vapply(
+          tolower(s),
+          function(l) sum(vapply(.pnetLifeforms, grepl, logical(1), x = l, fixed = TRUE)),
+          integer(1)
+        )
+        add(n > 1L, paste("names more than one of", paste(.pnetLifeforms, collapse = ", ")))
+      } else if (k == "O3StomataSens") {
+        add(
+          !s %in% c(.pnetO3StomataSens, "NA"),
+          paste0("must be ", paste(.pnetO3StomataSens, collapse = ", "), " or NA")
+        )
+      }
+      next
+    }
+    if (k %in% .pnetYesNoKeys) {
+      add(!s %in% c("true", "false", "yes", "no"), "must be true, false, yes or no, in lower case")
+      next
+    }
+    if (k %in% .pnetBooleanKeys) {
+      add(!tolower(s) %in% c("true", "false"), "must be true or false")
+      next
+    }
+    n <- suppressWarnings(as.numeric(s))
+    if (k == "Parallel") {
+      add(
+        !s %in% c("true", "false") & (is.na(n) | n < 1 | n != round(n)),
+        "must be true, false or a whole number of 1 or more"
+      )
+      next
+    }
+    if (any(is.na(n) & !is.na(s))) {
+      add(is.na(n), "must be a number")
+      next
+    }
+    r <- .pnetRanges[[k]]
+    if (!is.null(r)) {
+      whole <- r[[3L]] == 1
+      add(
+        n < r[[1L]] | n > r[[2L]] | (whole & n != round(n)),
+        paste0(
+          "must be ",
+          if (whole) "a whole number" else "a number",
+          .rangeText(r[[1L]], r[[2L]])
+        )
+      )
+    }
+    ## divisors (Cohort.cs:798, 807, 880, 922, 1097, 1586-1593; SpeciesPnET.cs:240)
+    if (k %in% c("HalfSat", "DNSC", "CFracBiomass", "FrActWd")) {
+      add(n <= 0, "must be above 0")
+    } else if (k == "FracBelowG") {
+      add(n >= 1, "must be below 1")
+    } else if (k == "MaxLAI") {
+      add(n <= 0 & n != -9999, "must be above 0, or -9999 to derive it from FrActWd")
+    }
+  }
+  invisible(p)
+}
+
+## "a, b, c or d"
+.pnetOr <- function(x) {
+  if (length(x) < 2L) {
+    return(x)
+  }
+  paste(paste(x[-length(x)], collapse = ", "), "or", x[length(x)])
+}
+
+## The value of species key `key` for each species of the species file `species` (a value of
+## read_pnet_parameters()): its column there, else the generic file's value, else the shipped
+## default in .pnetSpeciesDefaults, else NA. Character, as written.
+.pnetSpeciesValue <- function(species, generic, key) {
+  st <- species$table
+  n <- nrow(st)
+  j <- which(tolower(names(st)[-1L]) == tolower(key)) + 1L
+  if (length(j) > 0L) {
+    return(as.character(st[[j[[1L]]]]))
+  }
+  if (!is.null(generic)) {
+    i <- which(tolower(generic$table$name) == tolower(key))
+    if (length(i) > 0L) {
+      return(rep(generic$table$value[[i[[1L]]]], n))
+    }
+  }
+  rep(
+    if (key %in% names(.pnetSpeciesDefaults)) {
+      as.character(.pnetSpeciesDefaults[[key]])
+    } else {
+      NA_character_
+    },
+    n
+  )
+}
+
+## The ClimateFileName values set in any of `files`, values of read_pnet_parameters() (NULL
+## elements skipped), as written.
+.pnetClimateFileNames <- function(files) {
+  out <- character(0)
+  for (x in files) {
+    if (is.null(x)) {
+      next
+    }
+    if (tolower(x$type) %in% tolower(names(.pnetRowTableKeys))) {
+      j <- which(tolower(names(x$table)[-1L]) == "climatefilename") + 1L
+      if (length(j) > 0L) {
+        out <- c(out, as.character(x$table[[j[[1L]]]]))
+      }
+    } else {
+      out <- c(out, x$table$value[tolower(x$table$name) == "climatefilename"])
+    }
+  }
+  unique(out[!is.na(out)])
 }

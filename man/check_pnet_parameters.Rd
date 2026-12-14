@@ -39,11 +39,31 @@ given);
 \item \code{Latitude} set in none of the main, ecoregion and generic files (checked
 when \code{main} is given);
 \item \code{ClimateFileName} set in none of the main, ecoregion and generic files
-while \code{climate_config} is \code{FALSE} (checked when \code{ecoregion} is given).
+while \code{climate_config} is \code{FALSE} (checked when \code{ecoregion} is given);
+\item \code{Latitude} set per ecoregion while \code{climate_config} is \code{TRUE}: the climate
+library reads a single value;
+\item a value the extension cannot parse or rejects: a number where one is read
+(\code{true} or \code{false} for its switches), outside the range it enforces (e.g.
+\code{MaxCanopyLayers} a whole number from 0 to 20, \code{IMAX} from 1 to 65535,
+\code{Timestep} from 1 to 255, \code{StartYear} from 1 to 9999), \code{PARunits} other
+than \code{umol} or \code{W/m2}, an unknown \code{InitialCommunitiesSpinup} or
+\code{O3StomataSens}, or a \code{Lifeform} naming two of \code{dark}, \code{light}, \code{decid},
+\code{ground} and \code{open};
+\item a value the extension divides by: \code{HalfSat}, \code{DNSC}, \code{CFracBiomass} and
+\code{FrActWd} of 0 or less, \code{FracBelowG} of 1 or more, \code{MaxLAI} of 0 or less
+other than -9999;
+\item for each species, \code{PsnTMin} not below \code{PsnTOpt}, or \code{PsnTMax} not above it
+(unless -9999), taking each value from the species file, else the generic
+file, else the shipped default.
 }
 
-The last two are skipped when \code{main} names a generic or ecoregion file that
-is not given, since that file could set the parameter.
+It warns when \verb{H1 <= H2 <= H3 <= H4} does not hold for a species, as the
+extension then builds its water-stress curve from values out of order.
+
+The \code{Latitude} and \code{ClimateFileName} checks are skipped when \code{main} names a
+generic or ecoregion file that is not given, since that file could set the
+parameter. \code{\link[=validate_landis_scenario]{validate_landis_scenario()}} also checks the files against the
+scenario's species, ecoregions, maps and years.
 }
 \seealso{
 Other PnET Succession helpers:

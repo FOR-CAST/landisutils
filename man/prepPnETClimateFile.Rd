@@ -10,8 +10,10 @@ prepPnETClimateFile(df = NULL, path, filename = "PnET_climate.txt")
 \item{df}{\code{data.frame} with columns \code{Year}, \code{Month}, \code{TMax}, \code{TMin}, \code{PAR},
 \code{Prec}, \code{CO2}, and optionally \code{O3}, matched ignoring case; other columns
 are dropped with a message. \code{Year} may be a 4-digit integer or a range
-string of the form \code{"1700-1979"} (see §6.3.1). As the extension requires,
-\code{TMax} must lie from -80 to 80 and \code{TMin} from -80 to \code{TMax}.}
+string of the form \code{"1700-1979"} (see §6.3.1), earlier year first. As the
+extension requires, \code{TMax} must lie from -80 to 80, \code{TMin} from -80 to
+\code{TMax}, and \code{O3} must be 0 or more. When any \code{O3} is above 0, every species
+needs an \code{O3StomataSens}.}
 
 \item{path}{Character. Path specifying a directory to use for the scenario runs.}
 
