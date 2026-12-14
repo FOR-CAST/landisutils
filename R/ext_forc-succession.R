@@ -37,10 +37,12 @@ ForCS <- R6Class(
     #'   raster.
     #' @param DisturbanceMatrixFile Character. Relative file path.
     #' @param SnagFile (Optional) Character. Relative file path. May be `NULL`.
-    #' @param SpinupMortalityFraction (Optional) Numeric in `[0, 1)`. Extra fraction of each
+    #' @param SpinupMortalityFraction (Optional) Numeric in `[0, 0.5]`. Extra fraction of each
     #'   cohort's biomass removed as age-related mortality in every spin-up year (ForCS
     #'   `CohortBiomass.ComputeAgeMortality`); lowers spun-up biomass while the DOM spin-up still
-    #'   receives its inputs. `NULL` (default) omits the line, which ForCS reads as 0.
+    #'   receives its inputs. `NULL` (default) omits the line, which ForCS reads as 0. A value
+    #'   above 0 warns: ForCS adds it after capping age mortality at the cohort's biomass, so a
+    #'   spin-up cohort near its longevity stops the run.
     #' @param OutputTables `data.frame` corresponding to `ForCSOutput` (one row,
     #'   four columns: Biomass, DOM_Pools, Fluxes, Summary intervals).
     #' @param ForCSMapControl `data.frame` (one row, seven columns: `BiomassC`,
@@ -52,6 +54,9 @@ ForCS <- R6Class(
     #'   `ReturnInterval` (integer >= 1, years), `CycleDisturbance` and `LastDisturbance`
     #'   (each `"fire 1"` to `"fire 5"`, or a single-word disturbance type). The spin-up of a
     #'   listed ecoregion cycles a stand of the return interval's age. `NULL` (default) omits it.
+    #'   Only ForCS builds with the return-interval spin-up (its `integration/4.2.x` branches) read
+    #'   this or `SpinUpLastDisturbanceMap`; the released ForCS stops at them, so `write()` refuses
+    #'   both unless `options(landisutils.forcs_return_interval_spinup = TRUE)`.
     #' @param SpinUpLastDisturbanceMap (Optional) Character. Relative path to a GeoTIFF of
     #'   last-disturbance codes that override the ecoregion's `LastDisturbance` cell by cell.
     #'   Needs `SpinUpReturnIntervals` and `SpinUpLastDisturbanceCodes`.
@@ -63,12 +68,20 @@ ForCS <- R6Class(
     #'   `LeafLong`, `MortalShape`, `MerchMinAge`, `MerchCurveA`, `MerchCurveB`,
     #'   `PropNonMerchToFastAG`, `GrowthShape`, `ShadeTolerance`, `FireTolerance`.
     #' @param DOMPools `data.frame`.
-    #' @param EcoSppDOMParameters `data.frame`.
+    #' @param EcoSppDOMParameters `data.frame` with columns `Ecoregion`, `Species`, `DOMPool`,
+    #'   `DecayRate`, `AmountT0`, `Q10`: one row per ecoregion, species and DOM pool. This and the
+    #'   next three tables are written to CSV files, which ForCS reads by column name: columns with
+    #'   all of these names (ignoring case) are matched by name, otherwise taken in this order.
     #' @param ForCSProportions `data.frame`.
-    #' @param ANPPTimeSeries `data.frame`.
-    #' @param MaxBiomassTimeSeries `data.frame`.
-    #' @param EstablishProbabilities `data.frame`.
-    #' @param RootDynamics `data.frame`.
+    #' @param ANPPTimeSeries `data.frame` with columns `Year`, `Ecoregion`, `Species`, `ANPP`,
+    #'   `ANPP-Std`, with a Year 0 row for each ecoregion and species.
+    #' @param MaxBiomassTimeSeries `data.frame` with columns `Year`, `Ecoregion`, `Species`,
+    #'   `MaxBiomass`, with a Year 0 row for each ecoregion and species.
+    #' @param EstablishProbabilities `data.frame` with columns `Year`, `Ecoregion`, `Species`,
+    #'   `Probability`, with a Year 0 row for each ecoregion and species.
+    #' @param RootDynamics `data.frame` with columns `Ecoregion`, `Species`, `MinABio`, `Ratio`,
+    #'   `PropFine`, `FineTurnover`, `CoarseTurnover`, in this order: up to 5 rows per ecoregion
+    #'   and species, the first with `MinABio` 0, then rising.
     #'
     initialize = function(
       path,
@@ -163,6 +176,35 @@ ForCS <- R6Class(
         !is.null(self$EstablishProbabilities),
         !is.null(self$RootDynamics)
       )
+
+      ## Only ForCS's integration/4.2.x builds read these; the released ForCS reads
+      ## AvailableLightBiomass after SpinUp and stops at any other keyword
+      ## (InputParameterParser.cs:256-275).
+      if (
+        (!is.null(self$SpinUpReturnIntervals) || !is.null(self$SpinUpLastDisturbanceMap)) &&
+          !isTRUE(getOption("landisutils.forcs_return_interval_spinup", FALSE))
+      ) {
+        stop(
+          "SpinUpReturnIntervals and SpinUpLastDisturbanceMap are read only by ForCS builds with ",
+          "the return-interval spin-up (integration/4.2.x); the released ForCS stops at them. Set ",
+          "options(landisutils.forcs_return_interval_spinup = TRUE) if your build reads them.",
+          call. = FALSE
+        )
+      }
+      ## loaded at start-up (PlugIn.cs:49-58)
+      files <- c(
+        ForCSClimateFile = self$ForCSClimateFile,
+        DisturbanceMatrixFile = self$DisturbanceMatrixFile,
+        SnagFile = self$SnagFile
+      )
+      missing_files <- !file.exists(file.path(self$path, files))
+      if (any(missing_files)) {
+        stop(
+          "files ForC Succession loads at start-up are missing: ",
+          paste0(names(files)[missing_files], " (", files[missing_files], ")", collapse = ", "),
+          call. = FALSE
+        )
+      }
 
       snag_lines <- if (!is.null(self$SnagFile)) {
         insertFile("SnagFile", self$SnagFile)
@@ -303,6 +345,16 @@ ForCS <- R6Class(
       if (missing(value)) {
         return(private$.InitialCommunitiesFiles)
       } else {
+        ## the table, then the map: ReadVar() needs a value for each (InputParameterParser.cs:154-160)
+        if (
+          !is.null(value) &&
+            !(is.character(value) && length(value) == 2L && !anyNA(value) && all(nzchar(value)))
+        ) {
+          stop(
+            "InitialCommunitiesFiles must be 2 file paths, the initial-communities table and map",
+            call. = FALSE
+          )
+        }
         private$.InitialCommunitiesFiles <- .relPath(value, self$path)
       }
     },
@@ -330,8 +382,15 @@ ForCS <- R6Class(
       if (missing(value)) {
         return(private$.SpinupMortalityFraction)
       } else {
-        if (!is.null(value)) {
-          stopifnot(is.numeric(value), length(value) == 1L, !is.na(value), value >= 0, value < 1)
+        ## at most 0.5 (InputParameters.cs:209-210)
+        .checkValue(value, "SpinupMortalityFraction", 0, 0.5)
+        if (!is.null(value) && value > 0) {
+          warning(
+            "SpinupMortalityFraction above 0 adds to a cohort's age mortality after ForCS caps it ",
+            "at the cohort's biomass, so a spin-up cohort near its longevity stops the run with ",
+            "'Error: Mortality exceeds cohort biomass' (CohortBiomass.cs:119-120, 198-206)",
+            call. = FALSE
+          )
         }
         private$.SpinupMortalityFraction <- value
       }
@@ -342,8 +401,7 @@ ForCS <- R6Class(
       if (missing(value)) {
         return(private$.OutputTables)
       } else {
-        stopifnot(inherits(value, "data.frame")) ## TODO: additional column checks
-
+        .checkForCSOutputTables(value)
         private$.OutputTables <- value
       }
     },
@@ -353,8 +411,7 @@ ForCS <- R6Class(
       if (missing(value)) {
         return(private$.ForCSMapControl)
       } else {
-        stopifnot(inherits(value, "data.frame"), nrow(value) == 1L, ncol(value) == 7L)
-
+        .checkForCSMapControl(value)
         private$.ForCSMapControl <- value
       }
     },
@@ -378,8 +435,7 @@ ForCS <- R6Class(
       if (missing(value)) {
         return(private$.SpinUp)
       } else {
-        stopifnot(inherits(value, "data.frame"), nrow(value) == 1L, ncol(value) == 4L)
-
+        .checkForCSSpinUp(value)
         private$.SpinUp <- value
       }
     },
@@ -427,8 +483,7 @@ ForCS <- R6Class(
       if (missing(value)) {
         return(private$.AvailableLightBiomass)
       } else {
-        stopifnot(inherits(value, "data.frame")) ## TODO: additional column checks
-
+        .checkForCSAvailableLight(value)
         private$.AvailableLightBiomass <- value
       }
     },
@@ -438,8 +493,7 @@ ForCS <- R6Class(
       if (missing(value)) {
         return(private$.LightEstablishmentTable)
       } else {
-        stopifnot(inherits(value, "data.frame")) ## TODO: additional column checks
-
+        .checkSufficientLight(value, "LightEstablishmentTable")
         private$.LightEstablishmentTable <- value
       }
     },
@@ -449,8 +503,7 @@ ForCS <- R6Class(
       if (missing(value)) {
         return(private$.SpeciesParameters)
       } else {
-        stopifnot(inherits(value, "data.frame")) ## TODO: additional column checks
-
+        .checkForCSSpecies(value)
         private$.SpeciesParameters <- value
       }
     },
@@ -460,8 +513,7 @@ ForCS <- R6Class(
       if (missing(value)) {
         return(private$.DOMPools)
       } else {
-        stopifnot(inherits(value, "data.frame")) ## TODO: additional column checks
-
+        .checkForCSDOMPools(value)
         private$.DOMPools <- value
       }
     },
@@ -471,8 +523,7 @@ ForCS <- R6Class(
       if (missing(value)) {
         return(private$.EcoSppDOMParameters)
       } else {
-        stopifnot(inherits(value, "data.frame")) ## TODO: additional column checks
-
+        .checkForCSEcoSppDOM(value)
         private$.EcoSppDOMParameters <- value
       }
     },
@@ -493,8 +544,7 @@ ForCS <- R6Class(
       if (missing(value)) {
         return(private$.ANPPTimeSeries)
       } else {
-        stopifnot(inherits(value, "data.frame")) ## TODO: additional column checks
-
+        .checkForCSANPP(value)
         private$.ANPPTimeSeries <- value
       }
     },
@@ -504,8 +554,7 @@ ForCS <- R6Class(
       if (missing(value)) {
         return(private$.MaxBiomassTimeSeries)
       } else {
-        stopifnot(inherits(value, "data.frame")) ## TODO: additional column checks
-
+        .checkForCSMaxBiomass(value)
         private$.MaxBiomassTimeSeries <- value
       }
     },
@@ -515,8 +564,7 @@ ForCS <- R6Class(
       if (missing(value)) {
         return(private$.EstablishProbabilities)
       } else {
-        stopifnot(inherits(value, "data.frame")) ## TODO: additional column checks
-
+        .checkForCSEstablishment(value)
         private$.EstablishProbabilities <- value
       }
     },
@@ -526,8 +574,7 @@ ForCS <- R6Class(
       if (missing(value)) {
         return(private$.RootDynamics)
       } else {
-        stopifnot(inherits(value, "data.frame")) ## TODO: additional column checks
-
+        .checkForCSRoots(value)
         private$.RootDynamics <- value
       }
     },
@@ -568,8 +615,7 @@ ForCS <- R6Class(
 #'
 #' @export
 prepClimateFile <- function(df = NULL, path, filename = "ForCS_climate.txt") {
-  ## TODO: additional checks for columns
-  stopifnot(is.data.frame(df), ncol(df) == 3L)
+  df <- .checkForCSClimate(df)
 
   file <- file.path(path, filename)
   writeLines(
@@ -580,9 +626,7 @@ prepClimateFile <- function(df = NULL, path, filename = "ForCS_climate.txt") {
       glue::glue(">> Time  Ecoregion  AvgT"),
       glue::glue(">> Step             (C)"),
       glue::glue(">> ---------------------"),
-      apply(df, 1, function(x) {
-        glue::glue_collapse(x, sep = "  ")
-      }),
+      .forcsRows(df),
       glue::glue("") ## blank line after each item group
     ),
     file
@@ -620,12 +664,29 @@ prepDisturbanceMatrixFile <- function(
   path,
   filename = "ForCS_DM.txt"
 ) {
-  ## TODO: additional checks for columns
-  stopifnot(
-    is.data.frame(DisturbFireTransferDOM),
-    is.data.frame(DisturbOtherTransferDOM),
-    is.data.frame(DisturbFireTransferBiomass),
-    is.data.frame(DisturbOtherTransferBiomass)
+  DisturbFireTransferDOM <- .checkForCSTransfers(
+    DisturbFireTransferDOM,
+    "DisturbFireTransferDOM",
+    TRUE,
+    "DOM"
+  )
+  DisturbOtherTransferDOM <- .checkForCSTransfers(
+    DisturbOtherTransferDOM,
+    "DisturbOtherTransferDOM",
+    FALSE,
+    "DOM"
+  )
+  DisturbFireTransferBiomass <- .checkForCSTransfers(
+    DisturbFireTransferBiomass,
+    "DisturbFireTransferBiomass",
+    TRUE,
+    "Biomass"
+  )
+  DisturbOtherTransferBiomass <- .checkForCSTransfers(
+    DisturbOtherTransferBiomass,
+    "DisturbOtherTransferBiomass",
+    FALSE,
+    "Biomass"
   )
 
   file <- file.path(path, filename)
@@ -637,33 +698,25 @@ prepDisturbanceMatrixFile <- function(
       glue::glue(">> Intensity  From     To   To   To"),
       glue::glue(">>            Biomass  Air  DOM  FPS"),
       glue::glue(">> -----------------------------------"),
-      apply(DisturbFireTransferDOM, 1, function(x) {
-        glue::glue_collapse(x, sep = "  ")
-      }),
+      .forcsRows(DisturbFireTransferDOM),
       glue::glue(""), ## blank line after each item group
       glue::glue("DisturbOtherTransferDOM"),
       glue::glue(">> Disturbance  From  To   To   To"),
       glue::glue(">> Type         DOM   Air  DOM  FPS"),
       glue::glue(">> --------------------------------"),
-      apply(DisturbOtherTransferDOM, 1, function(x) {
-        glue::glue_collapse(x, sep = "  ")
-      }),
+      .forcsRows(DisturbOtherTransferDOM),
       glue::glue(""), ## blank line after each item group
       glue::glue("DisturbFireTransferBiomass"),
       glue::glue(">> Intensity  From     To   To   To"),
       glue::glue(">>            Biomass  Air  FPS  DOM"),
       glue::glue(">> -----------------------------------"),
-      apply(DisturbFireTransferBiomass, 1, function(x) {
-        glue::glue_collapse(x, sep = "  ")
-      }),
+      .forcsRows(DisturbFireTransferBiomass),
       glue::glue(""), ## blank line after each item group
       glue::glue("DisturbOtherTransferBiomass"),
       glue::glue(">> Disturbance  From     To   To   To"),
       glue::glue(">> Type         Biomass  Air  FPS  DOM"),
       glue::glue(">> -----------------------------------"),
-      apply(DisturbOtherTransferBiomass, 1, function(x) {
-        glue::glue_collapse(x, sep = "  ")
-      }),
+      .forcsRows(DisturbOtherTransferBiomass),
       glue::glue("") ## add blank line after each item group
     ),
     file
@@ -688,9 +741,7 @@ prepDisturbanceMatrixFile <- function(
 #'
 #' @export
 prepSnagFile <- function(df = NULL, path, filename = "ForCS_snags.txt") {
-  stopifnot(is.data.frame(df), ncol(df) == 4L, nrow(df) <= 20L)
-
-  colnames(df) <- c("Species", "AgeAtDeath", "TimeSinceDeath", "Cause")
+  df <- .checkForCSSnags(df)
   df <- dplyr::arrange(df, AgeAtDeath) ## needs to be ascending order by AgeAtDeath
 
   file <- file.path(path, filename)
@@ -701,9 +752,7 @@ prepSnagFile <- function(df = NULL, path, filename = "ForCS_snags.txt") {
       glue::glue("SnagData"),
       glue::glue(">> Species  AgeAtDeath  TimeSinceDeath  Cause"),
       glue::glue(">> ------------------------------------------"),
-      apply(df, 1, function(x) {
-        glue::glue_collapse(x, sep = "  ")
-      }),
+      .forcsRows(df),
       glue::glue("") ## blank line after each item group
     ),
     file
@@ -731,7 +780,7 @@ insertOutputTables <- function(df = NULL) {
     glue::glue(">> Output interval"),
     glue::glue(">> Biomass  DOM_pools  Fluxes  Summary"),
     glue::glue(">> -----------------------------------"),
-    paste0("    ", glue::glue("{df[1, ]}") |> glue::glue_collapse(sep = "        ")),
+    paste0("    ", .forcsRows(df[1, , drop = FALSE], sep = "        ")),
     glue::glue("") ## add blank line after each item group
   )
 }
@@ -747,7 +796,7 @@ insertOutputTables <- function(df = NULL) {
 #'
 #' @export
 insertSpinUp <- function(df) {
-  stopifnot(inherits(df, "data.frame"), nrow(df) == 1L, ncol(df) == 4L)
+  .checkForCSSpinUp(df)
 
   c(
     glue::glue("SpinUp"),
@@ -755,9 +804,7 @@ insertSpinUp <- function(df) {
     glue::glue(">>  Flag    Spin-up    %          Iterations"),
     glue::glue(">>          Flag"),
     glue::glue(">>  ----------------------------------------"),
-    apply(df, 1, function(x) {
-      glue::glue_collapse(x, sep = "  ")
-    }),
+    .forcsRows(df),
     glue::glue("") ## add blank line after each item group
   )
 }
@@ -887,15 +934,13 @@ insertSpinUpLastDisturbanceMap <- function(path, codes) {
 #'
 #' @export
 insertForCSMapControl <- function(df) {
-  stopifnot(inherits(df, "data.frame"), nrow(df) == 1L, ncol(df) == 7L)
+  .checkForCSMapControl(df)
 
   c(
     glue::glue("ForCSMapControl"),
     glue::glue(">>  BiomassC  SDOMC  NBP  NEP  NPP  RH  ToFPS"),
     glue::glue(">>  -----------------------------------------"),
-    apply(df, 1, function(x) {
-      glue::glue_collapse(x, sep = "  ")
-    }),
+    .forcsRows(df),
     glue::glue("") ## add blank line after each item group
   )
 }
@@ -998,9 +1043,7 @@ insertSpeciesParameters <- function(df) {
     glue::glue(
       ">>  ----------------------------------------------------------------------------------------"
     ),
-    apply(df, 1, function(x) {
-      glue::glue_collapse(x, sep = "  ")
-    }),
+    .forcsRows(df),
     glue::glue("") ## add blank line after each item group
   )
 }
@@ -1023,9 +1066,7 @@ insertDOMPools <- function(df) {
     glue::glue(">>  ID    Name            Proportion to"),
     glue::glue(">>                        Atmosphere"),
     glue::glue(">>  -----------------------------------"),
-    apply(df, 1, function(x) {
-      glue::glue_collapse(x, sep = "  ")
-    }),
+    .forcsRows(df),
     glue::glue("") ## add blank line after each item group
   )
 }
@@ -1045,10 +1086,9 @@ insertDOMPools <- function(df) {
 #'
 #' @export
 insertEcoSppDOMParameters <- function(df, path) {
-  stopifnot(ncol(df) == 6L)
+  df <- .checkForCSEcoSppDOM(df)
   csv_file <- "ForCS_EcoSppDOMParameters.csv"
-  colnames(df) <- c("Ecoregion", "Species", "DOMPool", "DecayRate", "AmountT0", "Q10")
-  utils::write.csv(df, file.path(path, csv_file), row.names = FALSE, quote = FALSE)
+  .forcsWriteCsv(df, file.path(path, csv_file), c("DecayRate", "AmountT0", "Q10"))
 
   c(
     glue::glue("EcoSppDOMParameters\t\"{csv_file}\""),
@@ -1074,9 +1114,7 @@ insertForCSProportions <- function(df) {
     glue::glue(">>  Fine     Coarse   SlowAG     StemSnag   BranchSnag"),
     glue::glue(">>                    to SlowBG  to Medium  to FastAG"),
     glue::glue(">>  --------------------------------------------------"),
-    apply(df, 1, function(x) {
-      glue::glue_collapse(x, sep = "  ")
-    }),
+    .forcsRows(df),
     glue::glue("") ## add blank line after each item group
   )
 }
@@ -1096,10 +1134,10 @@ insertForCSProportions <- function(df) {
 #'
 #' @export
 insertANPPTimeSeries <- function(df, path) {
-  stopifnot(ncol(df) == 5L)
+  df <- .checkForCSANPP(df)
+  df <- df[order(as.numeric(as.character(df$Year))), , drop = FALSE] ## ForCS reads Year 0 first
   csv_file <- "ForCS_ANPPTimeSeries.csv"
-  colnames(df) <- c("Year", "Ecoregion", "Species", "ANPP", "ANPP-Std")
-  utils::write.csv(df, file.path(path, csv_file), row.names = FALSE, quote = FALSE)
+  .forcsWriteCsv(df, file.path(path, csv_file), c("ANPP", "ANPP-Std"))
 
   c(
     glue::glue("ANPPTimeSeries\t\"{csv_file}\""),
@@ -1122,10 +1160,10 @@ insertANPPTimeSeries <- function(df, path) {
 #'
 #' @export
 insertMaxBiomassTimeSeries <- function(df, path) {
-  stopifnot(ncol(df) == 4L)
+  df <- .checkForCSMaxBiomass(df)
+  df <- df[order(as.numeric(as.character(df$Year))), , drop = FALSE] ## ForCS reads Year 0 first
   csv_file <- "ForCS_MaxBiomassTimeSeries.csv"
-  colnames(df) <- c("Year", "Ecoregion", "Species", "MaxBiomass")
-  utils::write.csv(df, file.path(path, csv_file), row.names = FALSE, quote = FALSE)
+  .forcsWriteCsv(df, file.path(path, csv_file), "MaxBiomass")
 
   c(
     glue::glue("MaxBiomassTimeSeries\t\"{csv_file}\""),
@@ -1148,10 +1186,10 @@ insertMaxBiomassTimeSeries <- function(df, path) {
 #'
 #' @export
 insertEstablishProbabilities <- function(df, path) {
-  stopifnot(ncol(df) == 4L)
+  df <- .checkForCSEstablishment(df)
+  df <- df[order(as.numeric(as.character(df$Year))), , drop = FALSE]
   csv_file <- "ForCS_EstablishProbabilities.csv"
-  colnames(df) <- c("Year", "Ecoregion", "Species", "Probability")
-  utils::write.csv(df, file.path(path, csv_file), row.names = FALSE, quote = FALSE)
+  .forcsWriteCsv(df, file.path(path, csv_file), "Probability")
 
   c(
     glue::glue("EstablishProbabilities\t\"{csv_file}\""),
@@ -1169,19 +1207,446 @@ insertEstablishProbabilities <- function(df, path) {
 #'
 #' @export
 insertRootDynamics <- function(df) {
-  stopifnot(
-    ncol(df) == 7L
-    ## TODO: verify MinABio values are in ascending order by species
-  )
+  .checkForCSRoots(df)
 
   c(
     glue::glue("RootDynamics"),
     glue::glue(">>  Ecoregion  Species  MinABio  Root  PropFineRt  Frturnover  Crturnover"),
     glue::glue(">>                      (g/m2)   Abio"),
     glue::glue(">>  ---------------------------------------------------------------------"),
-    apply(df, 1, function(x) {
-      glue::glue_collapse(x, sep = "  ")
-    }),
+    .forcsRows(df),
     glue::glue("") ## add blank line after each item group
   )
+}
+
+## ---- ForC Succession input checks ----------------------------------------------------------------
+##
+## The checks follow Extension-ForCS-Succession@ca3d760, the commit in the release image
+## (src/utility/InputParameterParser.cs and InputParameters.cs unless noted). Each stops with every
+## problem in its table at once.
+
+## `df` as a plain data.frame with the column names `cols`. ForCS reads its CSV tables by column name
+## but callers may use their own names, so with `by_name` the columns are matched to `cols` by name,
+## ignoring case, when every one of them is there, and otherwise taken in order.
+.forcsColumns <- function(df, cols, subject, by_name = FALSE) {
+  stopifnot(is.data.frame(df))
+  df <- as.data.frame(df)
+  if (ncol(df) != length(cols)) {
+    stop(
+      subject,
+      " needs ",
+      length(cols),
+      " columns (",
+      paste(cols, collapse = ", "),
+      "); got ",
+      ncol(df),
+      call. = FALSE
+    )
+  }
+  i <- match(tolower(cols), tolower(names(df)))
+  if (by_name && !anyNA(i)) {
+    df <- df[i]
+  }
+  names(df) <- cols
+  rownames(df) <- NULL
+  df
+}
+
+## Adds a problem for each column of `df` named in `spec` (name = c(lo, hi, whole)) whose values are
+## not numbers from lo to hi, or not whole numbers when `whole` is 1. `ids` labels the rows.
+.forcsCheckNumbers <- function(probs, df, spec, ids) {
+  for (col in names(spec)) {
+    r <- spec[[col]]
+    x <- df[[col]]
+    v <- suppressWarnings(as.numeric(as.character(x)))
+    whole <- r[[3L]] == 1
+    probs$add(
+      is.na(v) | v < r[[1L]] | v > r[[2L]] | (whole & v != round(v)),
+      paste0(
+        col,
+        " must be ",
+        if (whole) "a whole number" else "a number",
+        .rangeText(r[[1L]], r[[2L]])
+      ),
+      ids,
+      as.character(x)
+    )
+  }
+  invisible(NULL)
+}
+
+## A one-row table of whole numbers (ForCSOutput, ForCSMapControl).
+.checkForCSRow <- function(df, cols, subject, lo, what) {
+  df <- .forcsColumns(df, cols, subject)
+  if (nrow(df) != 1L) {
+    stop(subject, " needs 1 row; got ", nrow(df), call. = FALSE)
+  }
+  v <- suppressWarnings(as.numeric(unlist(lapply(df, as.character))))
+  probs <- .landisProblems()
+  probs$add(
+    is.na(v) | v < lo | v != round(v),
+    paste0(what, " must be whole numbers", .rangeText(lo)),
+    cols,
+    as.character(unlist(lapply(df, as.character)))
+  )
+  probs$stop_if_any(subject)
+}
+
+## ForCSOutput: four log intervals, each at least 1 (:188-201; InputParameters.cs:426-461).
+.checkForCSOutputTables <- function(df) {
+  .checkForCSRow(
+    df,
+    c("Biomass", "DOM_Pools", "Fluxes", "Summary"),
+    "ForCSOutput table",
+    1,
+    "intervals"
+  )
+}
+
+## ForCSMapControl: seven map switches, each at least 0 (:206-228; InputParameters.cs:978-1048).
+.checkForCSMapControl <- function(df) {
+  cols <- c("BiomassC", "SDOMC", "NBP", "NEP", "NPP", "RH", "ToFPS")
+  .checkForCSRow(df, cols, "ForCSMapControl table", 0, "values")
+}
+
+## SpinUp: two flags, read as whole numbers (on above 0); a tolerance from 0 to 100 and at least 1
+## iteration (:256-270; InputParameters.cs:476-502).
+.checkForCSSpinUp <- function(df) {
+  cols <- c("SpinUpFlag", "BiomassSpinUpFlag", "Tolerance", "MaxIterations")
+  df <- .forcsColumns(df, cols, "SpinUp table")
+  if (nrow(df) != 1L) {
+    stop("SpinUp table needs 1 row; got ", nrow(df), call. = FALSE)
+  }
+  probs <- .landisProblems()
+  flags <- unlist(lapply(df[1:2], as.character))
+  probs$add(!flags %in% c("0", "1"), "flags must be 0 or 1", cols[1:2], flags)
+  .forcsCheckNumbers(
+    probs,
+    df,
+    list(Tolerance = c(0, 100, 0), MaxIterations = c(1, Inf, 1)),
+    "SpinUp"
+  )
+  probs$stop_if_any("SpinUp table")
+}
+
+## AvailableLightBiomass: shade classes 1 to 5 in order, then one column per ecoregion, each value a
+## Percentage from 0% to 100% (:281-298, :856-869). A value of 0 stops the run at the first cohort
+## on that ecoregion (PlugIn.cs:428-433). Values may carry their "%" already.
+.checkForCSAvailableLight <- function(df) {
+  stopifnot(is.data.frame(df))
+  if (nrow(df) != 5L || ncol(df) < 2L) {
+    stop(
+      "AvailableLightBiomass table needs 5 rows (shade classes 1 to 5) and a column for each ",
+      "ecoregion after the class; got ",
+      nrow(df),
+      " rows and ",
+      ncol(df),
+      " columns",
+      call. = FALSE
+    )
+  }
+  eco <- names(df)[-1]
+  vals <- matrix(trimws(as.character(unlist(df[, -1, drop = FALSE]))), nrow = 5L)
+  num <- suppressWarnings(as.numeric(sub("%$", "", vals)))
+
+  probs <- .landisProblems()
+  probs$add(
+    !isTRUE(all(suppressWarnings(as.numeric(df[[1]])) == 1:5)),
+    "shade classes must be 1 to 5 in order",
+    paste(df[[1]], collapse = " ")
+  )
+  probs$add(!grepl("^\\S+$", eco), "ecoregion names must be one word", paste0("'", eco, "'"))
+  probs$add(duplicated(eco), "ecoregion named twice", eco)
+  probs$add(
+    is.na(num) | num <= 0 | num > 100,
+    "values must be above 0% and at most 100%",
+    paste("class", row(vals), eco[col(vals)]),
+    vals
+  )
+  probs$stop_if_any("AvailableLightBiomass table")
+}
+
+## SpeciesParameters (:367-425; InputParameters.cs:528-578, 700-714): the species, each once, then
+## its parameters in this order.
+.FORCS_SPECIES_COLUMNS <- list(
+  LeafLong = c(0.9, 5, 0),
+  MortalShape = c(1, 50, 0),
+  MerchMinAge = c(0, Inf, 1),
+  MerchCurveA = c(0, 1, 0),
+  MerchCurveB = c(0, 1, 0),
+  PropNonMerch = c(0, 1, 0),
+  GrowthShape = c(0, 1, 0),
+  ShadeTolerance = c(0, 5, 1),
+  FireTolerance = c(0, 5, 1)
+)
+
+.checkForCSSpecies <- function(df) {
+  df <- .forcsColumns(df, c("Species", names(.FORCS_SPECIES_COLUMNS)), "SpeciesParameters table")
+  sp <- trimws(as.character(df$Species))
+  probs <- .landisProblems()
+  probs$add(
+    is.na(sp) | !grepl("^\\S+$", sp),
+    "species names must be one word",
+    paste0("'", sp, "'")
+  )
+  probs$add(duplicated(sp), "species listed twice", sp)
+  .forcsCheckNumbers(probs, df, .FORCS_SPECIES_COLUMNS, sp)
+  probs$stop_if_any("SpeciesParameters table")
+}
+
+## DOMPools: 10 pools, IDs 1 to 10 in order, a name and a proportion to air from 0 to 1 (:440-472;
+## Soil.cs:73; DOMPool.cs:111-112).
+.checkForCSDOMPools <- function(df) {
+  df <- .forcsColumns(df, c("ID", "Name", "PropAir"), "DOMPools table")
+  if (nrow(df) != 10L) {
+    stop("DOMPools table needs 10 rows, one for each DOM pool; got ", nrow(df), call. = FALSE)
+  }
+  probs <- .landisProblems()
+  probs$add(
+    !isTRUE(all(suppressWarnings(as.numeric(df$ID)) == 1:10)),
+    "IDs must be 1 to 10 in order",
+    paste(df$ID, collapse = " ")
+  )
+  nm <- as.character(df$Name)
+  probs$add(is.na(nm) | !nzchar(trimws(nm)), "names must not be blank", seq_len(10))
+  .forcsCheckNumbers(probs, df, list(PropAir = c(0, 1, 0)), seq_len(10))
+  probs$stop_if_any("DOMPools table")
+}
+
+## Names in a CSV that LANDIS-II's CSVParser would retype: it types a column from its first 5 rows,
+## so in a column of numbers "01" is read as 1 and no longer matches the ecoregion or species
+## (CSVParser.cs:43-152; InputParameterParser.cs:486-650).
+.forcsRetypedNames <- function(probs, df, cols) {
+  x <- trimws(unlist(lapply(df[cols], as.character)))
+  num <- grepl("^[+-]?([0-9]+([.][0-9]*)?|[.][0-9]+)([eE][+-]?[0-9]+)?$", x)
+  changed <- (num & as.character(suppressWarnings(as.numeric(x))) != x) |
+    tolower(x) %in% c("true", "false")
+  probs$add(changed & !duplicated(x), "names that LANDIS-II would read as numbers", x)
+  probs$add(is.na(x) | !nzchar(x), paste(paste(cols, collapse = " and "), "must not be blank"), x)
+  invisible(NULL)
+}
+
+## A ForCS CSV table: columns by name or position (see .forcsColumns()), values checked by `spec`,
+## names checked by .forcsRetypedNames(), and one row per `key`. Returns the table with the ForCS
+## column names, ready to write.
+.checkForCSCsv <- function(df, cols, spec, key, what, subject) {
+  df <- .forcsColumns(df, cols, subject, by_name = TRUE)
+  probs <- .landisProblems()
+  .forcsRetypedNames(probs, df, intersect(c("Ecoregion", "Species"), cols))
+  .forcsCheckNumbers(probs, df, spec, paste("row", seq_len(nrow(df))))
+  k <- do.call(paste, unname(df[key]))
+  probs$add(duplicated(k), paste("listed twice for one", what), k)
+  if ("Year" %in% cols) {
+    pair <- paste(df$Ecoregion, df$Species)
+    year0 <- pair[suppressWarnings(as.numeric(as.character(df$Year))) == 0]
+    probs$add(!unique(pair) %in% year0, "no Year 0 row", unique(pair))
+  }
+  probs$stop_if_any(subject)
+  df
+}
+
+## EcoSppDOMParameters (:486-507; InputParameters.cs:667-690).
+.checkForCSEcoSppDOM <- function(df) {
+  .checkForCSCsv(
+    df,
+    c("Ecoregion", "Species", "DOMPool", "DecayRate", "AmountT0", "Q10"),
+    list(DOMPool = c(1, 10, 1), DecayRate = c(0, 1, 0), AmountT0 = c(0, Inf, 0), Q10 = c(1, 5, 0)),
+    c("Ecoregion", "Species", "DOMPool"),
+    "ecoregion, species and pool",
+    "EcoSppDOMParameters table"
+  )
+}
+
+## ANPPTimeSeries (:552-583; ANPP.cs:44-59): Year 0 is the first row for every pair. A repeated year
+## replaces the earlier one (TimeInput.cs:91-97).
+.checkForCSANPP <- function(df) {
+  .checkForCSCsv(
+    df,
+    c("Year", "Ecoregion", "Species", "ANPP", "ANPP-Std"),
+    list(Year = c(-Inf, Inf, 1), ANPP = c(0, Inf, 0), `ANPP-Std` = c(0, Inf, 0)),
+    c("Year", "Ecoregion", "Species"),
+    "year, ecoregion and species",
+    "ANPPTimeSeries table"
+  )
+}
+
+## MaxBiomassTimeSeries (:600-627; ANPP.cs:103-104).
+.checkForCSMaxBiomass <- function(df) {
+  .checkForCSCsv(
+    df,
+    c("Year", "Ecoregion", "Species", "MaxBiomass"),
+    list(Year = c(-Inf, Inf, 1), MaxBiomass = c(0, Inf, 0)),
+    c("Year", "Ecoregion", "Species"),
+    "year, ecoregion and species",
+    "MaxBiomassTimeSeries table"
+  )
+}
+
+## EstablishProbabilities (:642-662; ANPP.cs:157-158). A pair with no row at or before a year keeps
+## its previous probability, so Year 0 is needed too (SpeciesData.cs:207-211). ForCS sets no upper
+## bound; a probability above 1 is refused here.
+.checkForCSEstablishment <- function(df) {
+  .checkForCSCsv(
+    df,
+    c("Year", "Ecoregion", "Species", "Probability"),
+    list(Year = c(0, Inf, 1), Probability = c(0, 1, 0)),
+    c("Year", "Ecoregion", "Species"),
+    "year, ecoregion and species",
+    "EstablishProbabilities table"
+  )
+}
+
+## RootDynamics (:665-710; InputParameters.cs:741-770): up to 5 rows for each ecoregion and species
+## (a sixth is an index error), the first with MinABio 0, then rising. ForCS only prints a caution
+## when the order is wrong, and then calculates roots from the wrong rows.
+.checkForCSRoots <- function(df) {
+  cols <- c(
+    "Ecoregion",
+    "Species",
+    "MinABio",
+    "Ratio",
+    "PropFine",
+    "FineTurnover",
+    "CoarseTurnover"
+  )
+  df <- .forcsColumns(df, cols, "RootDynamics table")
+  pair <- paste(df$Ecoregion, df$Species)
+  probs <- .landisProblems()
+  .forcsCheckNumbers(
+    probs,
+    df,
+    list(
+      MinABio = c(0, Inf, 0),
+      Ratio = c(0, 1, 0),
+      PropFine = c(0, 1, 0),
+      FineTurnover = c(0, 1, 0),
+      CoarseTurnover = c(0, 1, 0)
+    ),
+    paste("row", seq_len(nrow(df)))
+  )
+  m <- split(suppressWarnings(as.numeric(as.character(df$MinABio))), factor(pair, unique(pair)))
+  n <- lengths(m)
+  probs$add(n > 5L, "more than 5 rows", names(m), n)
+  rising <- vapply(m, function(v) isTRUE(v[[1L]] == 0 && all(diff(v) > 0)), logical(1))
+  probs$add(
+    !rising,
+    "MinABio must start at 0 and rise for each ecoregion and species",
+    names(m),
+    vapply(m, \(v) paste(v, collapse = ", "), "")
+  )
+  probs$stop_if_any("RootDynamics table")
+}
+
+## Each number of `df` formatted on its own for a whitespace-delimited table, without scientific
+## notation. apply() over a data.frame goes through as.matrix(), which formats a whole column at once,
+## so one small value turns a column scientific and an integer field cannot read 1e+05.
+.forcsRows <- function(df, sep = "  ") {
+  cols <- lapply(df, function(x) {
+    if (is.numeric(x)) {
+      vapply(x, format, "", digits = 15, scientific = FALSE, trim = TRUE)
+    } else {
+      as.character(x)
+    }
+  })
+  do.call(paste, c(unname(cols), sep = sep))
+}
+
+## A double column for a ForCS CSV: each value with a decimal point, so that the CSVParser types the
+## column as Double from its first 5 rows (CSVParser.cs:43-152) and any later fraction fits.
+.forcsDouble <- function(x) {
+  s <- vapply(as.numeric(x), format, "", digits = 15, scientific = FALSE, trim = TRUE)
+  ifelse(grepl("[.]", s), s, paste0(s, ".0"))
+}
+
+## Writes a checked ForCS CSV table, the `double` columns with a decimal point and the whole-number
+## columns without one.
+.forcsWriteCsv <- function(df, file, double) {
+  for (col in names(df)) {
+    if (col %in% double) {
+      df[[col]] <- .forcsDouble(df[[col]])
+    } else if (is.numeric(df[[col]])) {
+      df[[col]] <- vapply(df[[col]], format, "", scientific = FALSE, trim = TRUE)
+    }
+  }
+  utils::write.csv(df, file, row.names = FALSE, quote = FALSE)
+}
+
+## The climate table (InputClimateParser.cs:60-94): a whole Year of 0 or later, an ecoregion and a
+## mean temperature. An ecoregion with no row at or before a year keeps its last temperature, with
+## no message, so each needs a Year 0 row (EcoregionData.cs:182-213).
+.checkForCSClimate <- function(df) {
+  df <- .forcsColumns(df, c("Year", "Ecoregion", "AvgT"), "ForCS climate table")
+  probs <- .landisProblems()
+  eco <- trimws(as.character(df$Ecoregion))
+  probs$add(
+    is.na(eco) | !grepl("^\\S+$", eco),
+    "ecoregion names must be one word",
+    paste0("'", eco, "'")
+  )
+  .forcsCheckNumbers(
+    probs,
+    df,
+    list(Year = c(0, Inf, 1), AvgT = c(-Inf, Inf, 0)),
+    paste("row", seq_len(nrow(df)))
+  )
+  year0 <- eco[suppressWarnings(as.numeric(as.character(df$Year))) == 0]
+  probs$add(!unique(eco) %in% year0, "no Year 0 row", unique(eco))
+  probs$stop_if_any("ForCS climate table")
+  df
+}
+
+## One table of the disturbance matrix file (InputDMParser.cs:80-290). `from` is "DOM" (pools 1-10)
+## or "Biomass" (pools 1-6: the parser takes up to 10 in DisturbOtherTransferBiomass, but pools 7-10
+## do not exist, DisturbTransferFromPool.cs:202-203). DOM rows may sum to at most 1 and biomass rows
+## must sum to 1: ForCS only prints a line when they do not, and the carbon is lost or created.
+.checkForCSTransfers <- function(df, table, fire, from) {
+  to <- if (from == "DOM") c("ToAir", "ToDOM", "ToFPS") else c("ToAir", "ToFPS", "ToDOM")
+  first <- if (fire) "Intensity" else "Disturbance"
+  df <- .forcsColumns(df, c(first, paste0("From", from), to), paste(table, "table"))
+  ids <- paste("row", seq_len(nrow(df)))
+  probs <- .landisProblems()
+  spec <- stats::setNames(list(c(1, if (from == "DOM") 10 else 6, 1)), paste0("From", from))
+  if (fire) {
+    spec <- c(list(Intensity = c(1, 5, 1)), spec)
+  } else {
+    nm <- as.character(df$Disturbance)
+    probs$add(
+      is.na(nm) | !grepl("^\\S+$", nm),
+      "disturbance names must be one word",
+      paste0("'", nm, "'")
+    )
+  }
+  spec[to] <- list(c(0, 1, 0))
+  .forcsCheckNumbers(probs, df, spec, ids)
+  s <- Reduce(`+`, lapply(df[to], \(x) suppressWarnings(as.numeric(as.character(x)))))
+  if (from == "DOM") {
+    probs$add(s > 1 + 1e-9, "proportions must sum to 1 or less", ids, format(s))
+  } else {
+    probs$add(abs(s - 1) > 1e-9, "proportions must sum to 1", ids, format(s))
+  }
+  probs$stop_if_any(paste(table, "table"))
+  df
+}
+
+## The snag table (InputSnagParser.cs:60-146): a species, ages at and since death from 0 to 999, and
+## the cause. CheckDisturbanceType loops down to index 1, so "fire" (index 0) never matches, and
+## "land use" is two words; the match is case-sensitive.
+.FORCS_SNAG_CAUSES <- c("harvest", "wind", "bda", "drought", "other")
+
+.checkForCSSnags <- function(df) {
+  df <- .forcsColumns(df, c("Species", "AgeAtDeath", "TimeSinceDeath", "Cause"), "snag table")
+  if (nrow(df) > 20L) {
+    stop("snag table holds at most 20 rows; got ", nrow(df), call. = FALSE)
+  }
+  ids <- paste("row", seq_len(nrow(df)))
+  probs <- .landisProblems()
+  .forcsCheckNumbers(probs, df, list(AgeAtDeath = c(0, 999, 1), TimeSinceDeath = c(0, 999, 1)), ids)
+  probs$add(
+    !df$Cause %in% .FORCS_SNAG_CAUSES,
+    paste0("Cause must be ", paste(.FORCS_SNAG_CAUSES[1:4], collapse = ", "), " or other"),
+    ids,
+    as.character(df$Cause)
+  )
+  probs$stop_if_any("snag table")
+  df
 }
