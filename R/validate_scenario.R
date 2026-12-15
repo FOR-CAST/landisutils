@@ -932,7 +932,8 @@ validate_landis_scenario <- function(
           refs,
           masks,
           core("Species"),
-          fs::path(path, scenario_file)
+          fs::path(path, scenario_file),
+          exts
         )
       )
     } else if (ext == "Dynamic Fuel System") {
@@ -999,7 +1000,8 @@ validate_landis_scenario <- function(
   refs,
   masks,
   species_file = NA_character_,
-  scenario = NA_character_
+  scenario = NA_character_,
+  exts = character(0)
 ) {
   problems <- .landis_check_fire_species(path, cfg, "Dynamic Fire System", species_file)
   file <- fs::path(path, cfg)
@@ -1081,6 +1083,8 @@ validate_landis_scenario <- function(
     problems,
     paste0(cfg, " [InitialFireEcoregionsMap]: ", p$messages(), recycle0 = TRUE)
   )
+
+  .landis_check_fire_fuels(path, cfg, sizes, exts)
 
   ## each dynamic fire map, read in its year (PlugIn.cs:178-189), must hold only listed codes too
   eco <- .landis_dynamic_files(file, "DynamicEcoregionTable", c("GroundSlopeFile", "SeasonTable"))
@@ -3138,4 +3142,47 @@ InitialDeadCoarseRootsMapName  0       50000   FALSE  FALSE
     out <- c(out, paste0(cfg, " [", directive, "]: ", p$messages(), recycle0 = TRUE))
   }
   out
+}
+
+## Fuel indices Dynamic Fire's FuelTypeTable lacks. A site whose fuel type has no row gets the default
+## FuelType (BaseFuel NoFuel, no coefficients), which becomes its region's OpenFuelIndex where no fir
+## has died (PlugIn.cs:205-221); an OpenFuelIndex with no row is a fuel that never ignites (Event.cs:
+## 212-220). Dynamic Fuels assigns its FuelTypes indices and its DisturbanceConversionTable fuels
+## (Extension-Dynamic-Biomass-Fuels PlugIn.cs). Neither stops the run, so both warn.
+.landis_check_fire_fuels <- function(path, cfg, sizes, exts) {
+  file <- fs::path(path, cfg)
+  rows <- .landis_config_section(file, "FuelTypeTable", "SeverityCalibrationFactor")
+  if (length(rows) == 0L) {
+    return(invisible(NULL))
+  }
+  have <- suppressWarnings(as.numeric(vapply(rows, `[[`, "", 1L)))
+  first <- function(f, header) {
+    suppressWarnings(as.numeric(vapply(.landis_config_block(f, header), `[[`, "", 1L)))
+  }
+  for (fuels in names(exts)[exts == "Dynamic Fuel System"]) {
+    f <- fs::path(path, fuels)
+    assigned <- unique(c(first(f, "FuelTypes"), first(f, "DisturbanceConversionTable")))
+    lacks <- sort(setdiff(assigned[!is.na(assigned)], have))
+    if (length(lacks) > 0L) {
+      warning(
+        cfg,
+        " [FuelTypeTable]: fuel types ",
+        fuels,
+        " assigns that the table lacks (Dynamic Fire gives such a site no fuel, or its region's ",
+        "OpenFuelIndex): ",
+        paste(lacks, collapse = ", "),
+        call. = FALSE
+      )
+    }
+  }
+  open <- sort(unique(setdiff(sizes$OpenFuelIndex[!is.na(sizes$OpenFuelIndex)], have)))
+  if (length(open) > 0L) {
+    warning(
+      cfg,
+      " [FuelTypeTable]: OpenFuelIndex values the table lacks (a fuel that never ignites): ",
+      paste(open, collapse = ", "),
+      call. = FALSE
+    )
+  }
+  invisible(NULL)
 }

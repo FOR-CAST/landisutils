@@ -150,7 +150,7 @@ test_that("insertFuelTypeTable writes the default CFFBPS table when given none",
   testthat::expect_identical(lines, as.character(insertFuelTypeTable(defaultFuelTypeTable())))
   testthat::expect_error(
     insertFuelTypeTable(defaultFuelTypeTable()[, 1:10]),
-    "ncol(df) == 11",
+    "FuelTypeTable must have the 11 columns of defaultFuelTypeTable()",
     fixed = TRUE
   )
 })
@@ -530,4 +530,47 @@ test_that("DynamicFire writes the slope and azimuth maps together or not at all"
   ext$write()
   txt <- readLines(file.path(tmp, ext$files[1]))
   testthat::expect_false(any(grepl("GroundSlopeFile|UphillSlopeAzimuthMap", txt)))
+})
+
+test_that("insertFuelTypeTable refuses fuel types Dynamic Fire cannot store or read", {
+  ## columns are read by position, as the parser reads them
+  ft <- stats::setNames(defaultFuelTypeTable(), toupper(names(defaultFuelTypeTable())))
+  ft$INDEX[17] <- 100
+  ft$INDEX[2] <- 1
+  ft$BASE[3] <- "conifer"
+  ft$SURFACE[4] <- "C8"
+  ft$A[5] <- 30.5
+  ft$MAXBE[6] <- 0.5
+  ft$CBH[7] <- 101
+
+  err <- testthat::expect_error(insertFuelTypeTable(ft), "FuelTypeTable that LANDIS-II")
+  for (want in c(
+    "Index must be a whole number from 1 to 99: 100",
+    "Index listed twice: 1",
+    "Base must be one of Conifer, ConiferPlantation, Deciduous, Open, NoFuel, Slash: Index 3 (conifer)",
+    "Surface must be one of C1-C7, D1, S1-S3, M1-M4, O1a, O1b: Index 4 (C8)",
+    "a must be a whole number from 0 to 1000: Index 5 (30.5)",
+    "maxBE must be a number from 0.9 to 2: Index 6 (0.5)",
+    "CBH must be a whole number from 0 to 100: Index 7 (101)"
+  )) {
+    testthat::expect_match(conditionMessage(err), want, fixed = TRUE)
+  }
+  tmp <- withr::local_tempdir("test_DynamicFire_fuels_")
+  ext <- .writable_dynamic_fire(tmp)
+  testthat::expect_error(ext$FuelTypeTable <- ft, "Index listed twice: 1", fixed = TRUE)
+})
+
+test_that("insertSeasonTable refuses proportions that sum to 0", {
+  season <- data.frame(
+    Name = c("Spring", "Summer", "Fall"),
+    LeafStatus = c("LeafOff", "LeafOn", "LeafOff"),
+    PropFire = 0,
+    PercentCuring = c(50, 51, 100),
+    DayLengthProp = 1
+  )
+  testthat::expect_error(
+    insertSeasonTable(season),
+    "SeasonTable PropFire must sum to more than 0",
+    fixed = TRUE
+  )
 })

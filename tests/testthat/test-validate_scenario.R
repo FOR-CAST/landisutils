@@ -426,6 +426,57 @@ test_that("dynamic files in years Dynamic Fire never reaches warn and are not re
   expect_identical(problems, character(0))
 })
 
+test_that("fuel types Dynamic Fire's table lacks warn", {
+  skip_if_not_installed("terra")
+  dir <- local_landis_scenario()
+  f <- fs::path(dir, "dynamic-fire.txt")
+  ## Dynamic Fuels assigns 2 and 3 (fixture FuelTypes) and converts to 4; the fire region opens to 16
+  .set_fire_sizes(
+    dir,
+    "1    fire1    4    0.1    50    85    100    0.5    92    120    0.5    120    120    0.5    16    0.5"
+  )
+  writeLines(
+    c(
+      readLines(f),
+      "FuelTypeTable",
+      "2    Conifer    C2    1    110    0.0282    1.5    0.7    64    1.321    3",
+      "",
+      "SeverityCalibrationFactor    1"
+    ),
+    f
+  )
+  fuels <- fs::path(dir, "dynamic-fuels.txt")
+  writeLines(
+    c(readLines(fuels), "DisturbanceConversionTable", "4    20    FireSeverity5", ""),
+    fuels
+  )
+
+  w <- character(0)
+  problems <- withCallingHandlers(
+    validate_landis_scenario(dir, error = FALSE),
+    warning = function(cnd) {
+      w <<- c(w, conditionMessage(cnd))
+      invokeRestart("muffleWarning")
+    }
+  )
+  expect_identical(problems, character(0))
+  expect_match(
+    w,
+    paste0(
+      "dynamic-fire.txt [FuelTypeTable]: fuel types dynamic-fuels.txt assigns that the table lacks ",
+      "(Dynamic Fire gives such a site no fuel, or its region's OpenFuelIndex): 3, 4"
+    ),
+    all = FALSE,
+    fixed = TRUE
+  )
+  expect_match(
+    w,
+    "dynamic-fire.txt [FuelTypeTable]: OpenFuelIndex values the table lacks (a fuel that never ignites): 16",
+    all = FALSE,
+    fixed = TRUE
+  )
+})
+
 test_that("a Dynamic Fire species table must list core species once, with whole tolerances", {
   skip_if_not_installed("terra")
   dir <- local_landis_scenario()

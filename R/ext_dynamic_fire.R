@@ -347,6 +347,9 @@ DynamicFire <- R6Class(
       if (missing(value)) {
         return(private$.FuelTypeTable)
       } else {
+        if (!is.null(value)) {
+          .checkFuelTypeTable(value)
+        }
         private$.FuelTypeTable <- value
       }
     },
@@ -704,6 +707,9 @@ insertSeasonTable <- function(df) {
   ## these are exactly representable in float (and double), sum to exactly 1.0 regardless of summation
   ## order, and have <= 7 significant figures so they survive the formatting below. The largest season
   ## absorbs the rounding so the three integer counts sum to 128. (1/128 ~= 0.8% granularity.)
+  if (!(sum(df[["PropFire"]]) > 0)) {
+    stop("SeasonTable PropFire must sum to more than 0", call. = FALSE)
+  }
   pf <- df[["PropFire"]] / sum(df[["PropFire"]])
   denom <- 128L
   counts <- round(pf * denom)
@@ -833,8 +839,7 @@ insertFuelTypeTable <- function(df = NULL) {
   if (is.null(df)) {
     df <- defaultFuelTypeTable()
   }
-
-  stopifnot(ncol(df) == 11)
+  df <- .checkFuelTypeTable(df)
 
   c(
     glue::glue("FuelTypeTable"),
@@ -889,4 +894,57 @@ insertFuelTypeTable <- function(df = NULL) {
   range("OpenFuelIndex", whole = TRUE)
   range("NumFires", 0)
   probs$stop_if_any("FireSizesTable")
+}
+
+## The FuelTypeTable as Dynamic Fire reads it, column by column in this order (InputParameterParser.cs:
+## 368-421; FuelType.cs:53-187). The fuel types are stored in `new FuelType[100]` (InputParameters.cs:
+## 141), so Index 100, which the setter allows, overruns it; a repeated Index replaces the earlier
+## row. The base and surface types are matched case-sensitively (InputParameterParser.cs:567-623).
+## Returns `df` with the default column names, which the writer formats by.
+.checkFuelTypeTable <- function(df) {
+  cols <- names(defaultFuelTypeTable())
+  if (!is.data.frame(df) || ncol(df) != length(cols)) {
+    stop(
+      "FuelTypeTable must have the 11 columns of defaultFuelTypeTable(): ",
+      paste(cols, collapse = ", "),
+      call. = FALSE
+    )
+  }
+  names(df) <- cols
+  idx <- suppressWarnings(as.numeric(df$Index))
+  id <- paste("Index", df$Index)
+  probs <- .landisProblems()
+  range <- function(col, lo, hi, whole = FALSE) {
+    v <- suppressWarnings(as.numeric(df[[col]]))
+    ok <- !is.na(v) & v >= lo & v <= hi & (!whole | v == round(v))
+    what <- paste0(" must be ", if (whole) "a whole number" else "a number", .rangeText(lo, hi))
+    probs$add(!ok, paste0(col, what), id, as.character(df[[col]]))
+  }
+  ok <- !is.na(idx) & idx >= 1 & idx <= 99 & idx == round(idx)
+  probs$add(!ok, "Index must be a whole number from 1 to 99", as.character(df$Index))
+  probs$add(ok & duplicated(idx), "Index listed twice", idx)
+  base <- c("Conifer", "ConiferPlantation", "Deciduous", "Open", "NoFuel", "Slash")
+  probs$add(
+    !df$Base %in% base,
+    paste("Base must be one of", paste(base, collapse = ", ")),
+    id,
+    as.character(df$Base)
+  )
+  surface <- c(paste0("C", 1:7), "D1", paste0("S", 1:3), paste0("M", 1:4), "O1a", "O1b")
+  probs$add(
+    !df$Surface %in% surface,
+    "Surface must be one of C1-C7, D1, S1-S3, M1-M4, O1a, O1b",
+    id,
+    as.character(df$Surface)
+  )
+  range("IgnProb", 0, 1)
+  range("a", 0, 1000, whole = TRUE)
+  range("b", 0, 1)
+  range("c", 0, 10)
+  range("q", 0, 1)
+  range("BUI", 1, 700, whole = TRUE)
+  range("maxBE", 0.9, 2)
+  range("CBH", 0, 100, whole = TRUE)
+  probs$stop_if_any("FuelTypeTable")
+  df
 }
