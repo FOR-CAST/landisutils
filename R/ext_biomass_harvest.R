@@ -253,7 +253,7 @@ BiomassHarvest <- R6Class(
 #'   `MinimumAge`. Required when `StandRanking = "Economic"`.
 #' @param FireHazardTable `data.frame` with columns `FuelType`, `FuelTypeRank`.
 #'   Required when `StandRanking = "FireHazard"`.
-#' @param TimeSinceLastFire,TimeSinceLastWind Integer. Years. Exactly one is
+#' @param TimeSinceLastFire,TimeSinceLastWind Integer. Years. At least one is
 #'   required when `StandRanking = "TimeSinceDisturbance"`.
 #' @param MinimumAge,MaximumAge (Optional) Integer years.
 #' @param StandAdjacency (Optional) Integer. Years.
@@ -298,7 +298,7 @@ BiomassHarvest <- R6Class(
 #' @param MultipleRepeat (Optional) Integer. Interval (years) for a multiple-repeat
 #'   harvest.
 #' @param TimesToRepeat (Optional) Integer. Caps the number of multiple-repeat
-#'   iterations.
+#'   iterations; 2 or more. Leave it out for no limit.
 #'
 #' @returns A list of class `"HarvestPrescription"`.
 #'
@@ -362,18 +362,70 @@ harvestPrescription <- function(
       all(c("FuelType", "FuelTypeRank") %in% colnames(FireHazardTable))
     )
   }
-  if (StandRanking == "TimeSinceDisturbance") {
-    stopifnot(sum(!is.null(TimeSinceLastFire), !is.null(TimeSinceLastWind)) == 1L)
+  at <- paste0("Prescription ", name, ": ")
+  ## Library-Harvest-Mgmt 49c6f81, src/InputParametersParser.cs (HM below): the ranking
+  ## requirements are InputVar<ushort> (:373-470), MinTimeSinceDamage InputVar<int> (:237-242).
+  ushort <- mget(c(
+    "PresalvageYears",
+    "MinimumAge",
+    "MaximumAge",
+    "TimeSinceLastFire",
+    "TimeSinceLastWind",
+    "StandAdjacency",
+    "AdjacencyNeighborSetAside",
+    "MinimumTimeSinceLastHarvest"
+  ))
+  for (f in names(ushort)) {
+    .checkValue(ushort[[f]], paste0(at, f), 0, 65535, whole = TRUE)
+  }
+  int <- .Machine$integer.max
+  .checkValue(MinTimeSinceDamage, paste0(at, "MinTimeSinceDamage"), -int, int, whole = TRUE)
+  ## HM :395-399
+  if (!is.null(MinimumAge) && !is.null(MaximumAge) && MaximumAge < MinimumAge) {
+    stop(at, "MaximumAge (", MaximumAge, ") is below MinimumAge (", MinimumAge, ")", call. = FALSE)
+  }
+  ## HM :373-380, 482-496: an Economic or FireHazard table is read until a name in a list that lacks
+  ## PresalvageYears, which must come first, so its line is read as a table row.
+  if (!is.null(PresalvageYears) && StandRanking %in% c("Economic", "FireHazard")) {
+    stop(at, "PresalvageYears cannot follow a ", StandRanking, " ranking table", call. = FALSE)
+  }
+  ## HM :345-349 needs at least one; both are allowed.
+  if (StandRanking == "TimeSinceDisturbance" && is.null(TimeSinceLastFire %||% TimeSinceLastWind)) {
+    stop(
+      at,
+      "a TimeSinceDisturbance ranking needs TimeSinceLastFire or TimeSinceLastWind",
+      call. = FALSE
+    )
   }
   if (!is.null(AdjacencyType)) {
     stopifnot(AdjacencyType %in% .harvestAdjacencyType)
   }
+  ## HM :425-452: AdjacencyType is required after StandAdjacency and read nowhere else, as is the
+  ## set-aside. HM src/ManagementArea.cs:358-387 applies the set-aside only when the requirement's
+  ## ToString() is "Landis.Harvest.StandAdjacency", which StandAdjacency never returns.
+  if (is.null(StandAdjacency) != is.null(AdjacencyType)) {
+    stop(at, "StandAdjacency and AdjacencyType must be given together", call. = FALSE)
+  }
+  if (!is.null(AdjacencyNeighborSetAside)) {
+    if (is.null(StandAdjacency)) {
+      stop(at, "AdjacencyNeighborSetAside is read only after StandAdjacency", call. = FALSE)
+    }
+    warning(
+      at,
+      "AdjacencyNeighborSetAside has no effect: this Biomass Harvest release never applies it",
+      call. = FALSE
+    )
+  }
 
+  ## HM src/site-selection/StandSpreading.cs:142-158 and PatchCutting.cs:38-77.
   if (SiteSelection %in% c("CompleteStandSpread", "PartialStandSpread")) {
     stopifnot(
       !is.null(MinTargetSize),
       !is.null(MaxTargetSize),
+      is.finite(MinTargetSize),
+      is.finite(MaxTargetSize),
       MinTargetSize >= 0,
+      MaxTargetSize > 0,
       MaxTargetSize >= MinTargetSize
     )
   }
@@ -383,6 +435,7 @@ harvestPrescription <- function(
       !is.null(PatchSize),
       PatchPercentage > 0,
       PatchPercentage <= 100,
+      is.finite(PatchSize),
       PatchSize > 0
     )
   }
@@ -395,10 +448,16 @@ harvestPrescription <- function(
     )
   }
 
+  ## HM :252-296: repeat intervals are InputVar<int> above 0; TimesToRepeat 0 or 1 is refused, and
+  ## leaving it out means no limit.
+  .checkValue(SingleRepeat, paste0(at, "SingleRepeat"), 1, int, whole = TRUE)
+  .checkValue(MultipleRepeat, paste0(at, "MultipleRepeat"), 1, int, whole = TRUE)
+  .checkValue(TimesToRepeat, paste0(at, "TimesToRepeat"), 2, int, whole = TRUE)
+  if (!is.null(TimesToRepeat) && is.null(MultipleRepeat)) {
+    stop(at, "TimesToRepeat is read only after MultipleRepeat", call. = FALSE)
+  }
   if (!is.null(SingleRepeat)) {
     stopifnot(
-      is.numeric(SingleRepeat),
-      SingleRepeat > 0,
       !is.null(SingleRepeatCohortsRemoved),
       SingleRepeatCohortsRemoved %in% .harvestCohortsRemoved
     )
@@ -410,13 +469,37 @@ harvestPrescription <- function(
       )
     }
   }
-  if (!is.null(MultipleRepeat)) {
-    stopifnot(is.numeric(MultipleRepeat), MultipleRepeat > 0)
-    if (!is.null(TimesToRepeat)) {
-      stopifnot(as.integer(TimesToRepeat) > 0L)
+  stopifnot(is.null(SingleRepeat) || is.null(MultipleRepeat))
+
+  ## Library-Site-Harvest 525e886, src/BasicParameterParser.cs:377-415 refuses a species twice on a
+  ## Plant line; src/cohort-selection/MultiSpeciesCohortSelector.cs:54-60: PlantOnly selects no
+  ## cohorts, so it does nothing without species to plant.
+  for (f in c("Plant", "SingleRepeatPlant")) {
+    spp <- unlist(strsplit(trimws(as.character(get(f) %||% character(0))), "[[:space:]]+"))
+    if (anyDuplicated(spp) > 0L) {
+      stop(
+        at,
+        f,
+        " lists a species more than once: ",
+        paste(unique(spp[duplicated(spp)]), collapse = ", "),
+        call. = FALSE
+      )
     }
   }
-  stopifnot(is.null(SingleRepeat) || is.null(MultipleRepeat))
+  if (CohortsRemoved == "PlantOnly" && length(Plant) == 0L) {
+    warning(at, "CohortsRemoved PlantOnly without Plant removes and plants nothing", call. = FALSE)
+  }
+  if (
+    !is.null(SingleRepeat) &&
+      SingleRepeatCohortsRemoved == "PlantOnly" &&
+      !length(SingleRepeatPlant)
+  ) {
+    warning(
+      at,
+      "SingleRepeat CohortsRemoved PlantOnly without SingleRepeatPlant removes and plants nothing",
+      call. = FALSE
+    )
+  }
   ## The parser would reject each of these at start-up.
   if (isTRUE(AllowOverlap) && SiteSelection != "PatchCutting") {
     stop("`AllowOverlap` applies only to `SiteSelection = \"PatchCutting\"`.", call. = FALSE)

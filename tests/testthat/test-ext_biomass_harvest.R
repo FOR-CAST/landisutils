@@ -493,3 +493,150 @@ testthat::test_that("Prescriptions take one prescription, a list, or NULL, and n
   testthat::expect_identical(ext$Prescriptions, list())
   testthat::expect_error(ext$Prescriptions <- list(rx1, "B"), "HarvestPrescription")
 })
+
+## Library-Harvest-Mgmt 49c6f81, src/InputParametersParser.cs: the ranking requirements are
+## InputVar<ushort> (:373-470), MinTimeSinceDamage and the repeat values InputVar<int> (:237-296).
+.rx_args <- list(
+  name = "R",
+  StandRanking = "MaxCohortAge",
+  SiteSelection = "Complete",
+  CohortsRemoved = "ClearCut"
+)
+
+testthat::test_that("prescription ages and years must be whole numbers LANDIS-II can read", {
+  rx <- function(...) do.call(harvestPrescription, utils::modifyList(.rx_args, list(...)))
+  testthat::expect_error(
+    rx(MinimumAge = 5.5),
+    "Prescription R: MinimumAge must be a whole number from 0 to 65535; got 5.5",
+    fixed = TRUE
+  )
+  testthat::expect_error(
+    rx(StandAdjacency = 70000, AdjacencyType = "StandAge"),
+    "Prescription R: StandAdjacency must be a whole number from 0 to 65535; got 70000",
+    fixed = TRUE
+  )
+  testthat::expect_error(
+    rx(MinTimeSinceDamage = 1.5),
+    "Prescription R: MinTimeSinceDamage must be a whole number",
+    fixed = TRUE
+  )
+  testthat::expect_error(
+    rx(MultipleRepeat = 7.5),
+    "Prescription R: MultipleRepeat must be a whole number",
+    fixed = TRUE
+  )
+  testthat::expect_error(
+    rx(MultipleRepeat = 10, TimesToRepeat = 1),
+    "Prescription R: TimesToRepeat must be a whole number from 2 to",
+    fixed = TRUE
+  )
+  testthat::expect_error(
+    rx(TimesToRepeat = 3),
+    "Prescription R: TimesToRepeat is read only after MultipleRepeat",
+    fixed = TRUE
+  )
+  testthat::expect_error(
+    rx(MaximumAge = 20, MinimumAge = 30),
+    "Prescription R: MaximumAge (20) is below MinimumAge (30)",
+    fixed = TRUE
+  )
+})
+
+testthat::test_that("PresalvageYears after an Economic or FireHazard table is refused", {
+  ## the table is read until a name in a list that lacks PresalvageYears (parser :373-380, 482-496)
+  testthat::expect_error(
+    harvestPrescription(
+      name = "R",
+      StandRanking = "FireHazard",
+      FireHazardTable = data.frame(FuelType = 1L, FuelTypeRank = 10L),
+      PresalvageYears = 5L,
+      SiteSelection = "Complete",
+      CohortsRemoved = "ClearCut"
+    ),
+    "Prescription R: PresalvageYears cannot follow a FireHazard ranking table",
+    fixed = TRUE
+  )
+})
+
+testthat::test_that("stand-adjacency settings come together, and the set-aside warns", {
+  rx <- function(...) do.call(harvestPrescription, utils::modifyList(.rx_args, list(...)))
+  msg <- "Prescription R: StandAdjacency and AdjacencyType must be given together"
+  testthat::expect_error(rx(StandAdjacency = 10), msg, fixed = TRUE)
+  testthat::expect_error(rx(AdjacencyType = "StandAge"), msg, fixed = TRUE)
+  testthat::expect_error(
+    rx(AdjacencyNeighborSetAside = 10),
+    "Prescription R: AdjacencyNeighborSetAside is read only after StandAdjacency",
+    fixed = TRUE
+  )
+  ## HM src/ManagementArea.cs:358-387 compares the requirement's type name with a string it never
+  ## equals, so the set-aside is never applied
+  testthat::expect_warning(
+    rx(StandAdjacency = 10, AdjacencyType = "StandAge", AdjacencyNeighborSetAside = 10),
+    "Prescription R: AdjacencyNeighborSetAside has no effect",
+    fixed = TRUE
+  )
+})
+
+testthat::test_that("a TimeSinceDisturbance ranking takes either or both disturbance times", {
+  rx <- function(...) {
+    do.call(
+      harvestPrescription,
+      utils::modifyList(.rx_args, list(StandRanking = "TimeSinceDisturbance", ...))
+    )
+  }
+  both <- rx(TimeSinceLastFire = 10, TimeSinceLastWind = 20)
+  testthat::expect_identical(c(both$TimeSinceLastFire, both$TimeSinceLastWind), c(10, 20))
+  testthat::expect_error(
+    rx(),
+    "Prescription R: a TimeSinceDisturbance ranking needs TimeSinceLastFire or TimeSinceLastWind",
+    fixed = TRUE
+  )
+})
+
+testthat::test_that("stand-spread sizes must be finite, with a maximum above 0", {
+  rx <- function(...) {
+    do.call(
+      harvestPrescription,
+      utils::modifyList(.rx_args, list(SiteSelection = "PartialStandSpread", ...))
+    )
+  }
+  ## StandSpreading.cs:142-158: "Max target harvest size must be positive"
+  testthat::expect_error(rx(MinTargetSize = 0, MaxTargetSize = 0), "MaxTargetSize > 0", fixed = TRUE)
+  testthat::expect_error(
+    rx(MinTargetSize = 1, MaxTargetSize = Inf),
+    "is.finite(MaxTargetSize)",
+    fixed = TRUE
+  )
+})
+
+testthat::test_that("Plant lists each species once, and PlantOnly without Plant warns", {
+  rx <- function(...) do.call(harvestPrescription, utils::modifyList(.rx_args, list(...)))
+  ## SH src/BasicParameterParser.cs:377-415: "The species {0} appears more than once."
+  testthat::expect_error(
+    rx(Plant = c("abiebals pinubank", "abiebals")),
+    "Prescription R: Plant lists a species more than once: abiebals",
+    fixed = TRUE
+  )
+  testthat::expect_error(
+    rx(
+      SingleRepeat = 10,
+      SingleRepeatCohortsRemoved = "ClearCut",
+      SingleRepeatPlant = c("pinubank", "pinubank")
+    ),
+    "Prescription R: SingleRepeatPlant lists a species more than once: pinubank",
+    fixed = TRUE
+  )
+  ## MultiSpeciesCohortSelector.cs:54-60: PlantOnly selects no cohorts, so without species to plant
+  ## the prescription does nothing
+  testthat::expect_warning(
+    rx(CohortsRemoved = "PlantOnly"),
+    "Prescription R: CohortsRemoved PlantOnly without Plant removes and plants nothing",
+    fixed = TRUE
+  )
+  testthat::expect_warning(
+    rx(SingleRepeat = 10, SingleRepeatCohortsRemoved = "PlantOnly"),
+    "Prescription R: SingleRepeat CohortsRemoved PlantOnly without SingleRepeatPlant",
+    fixed = TRUE
+  )
+  testthat::expect_no_warning(rx(CohortsRemoved = "PlantOnly", Plant = "pinubank"))
+})
