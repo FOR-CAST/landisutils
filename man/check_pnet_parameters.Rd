@@ -45,20 +45,27 @@ library reads a single value;
 \item a value the extension cannot parse or rejects: a number where one is read
 (\code{true} or \code{false} for its switches), outside the range it enforces (e.g.
 \code{MaxCanopyLayers} a whole number from 0 to 20, \code{IMAX} from 1 to 65535,
-\code{Timestep} from 1 to 255, \code{StartYear} from 1 to 9999), \code{PARunits} other
-than \code{umol} or \code{W/m2}, an unknown \code{InitialCommunitiesSpinup} or
-\code{O3StomataSens}, or a \code{Lifeform} naming two of \code{dark}, \code{light}, \code{decid},
-\code{ground} and \code{open};
-\item a value the extension divides by: \code{HalfSat}, \code{DNSC}, \code{CFracBiomass} and
-\code{FrActWd} of 0 or less, \code{FracBelowG} of 1 or more, \code{MaxLAI} of 0 or less
-other than -9999;
-\item for each species, \code{PsnTMin} not below \code{PsnTOpt}, or \code{PsnTMax} not above it
-(unless -9999), taking each value from the species file, else the generic
-file, else the shipped default.
+\code{Timestep} from 1 to 255, \code{StartYear} from 1 to 9999), a whole number
+written with a decimal point or an exponent (\code{5.0}, \code{1e3}), \code{PARunits}
+other than \code{umol} or \code{W/m2}, or a \code{Lifeform} naming two of \code{dark},
+\code{light}, \code{decid}, \code{ground} and \code{open};
+\item a \code{SpinUpWaterStress} or \code{PrecipEventsWithReplacement} the extension would
+read as its default against what is written: it compares them, case
+included, with \code{true} or \code{yes}, and \code{false} or \code{no};
+\item a value the extension divides by: \code{HalfSat}, \code{DNSC} and \code{CFracBiomass} of
+0 or less, \code{FracBelowG} of 1 or more, \code{MaxLAI} of 0 or less other than
+-9999;
+\item for each species, \code{PsnTMin} not below \code{PsnTOpt}, \code{PsnTMax} not above it
+(unless -9999), or \code{FrActWd} of 0 or less where \code{MaxLAI} is -9999, taking
+each value from the species file, else the generic file, else the shipped
+default.
 }
 
 It warns when \verb{H1 <= H2 <= H3 <= H4} does not hold for a species, as the
-extension then builds its water-stress curve from values out of order.
+extension then builds its water-stress curve from values out of order; on an
+unknown \code{InitialCommunitiesSpinup}, for which the extension uses
+\code{SpinupLayers} where a community gives biomass; and on an unknown
+\code{O3StomataSens}, which stops the extension only if the climate has ozone.
 
 The \code{Latitude} and \code{ClimateFileName} checks are skipped when \code{main} names a
 generic or ecoregion file that is not given, since that file could set the

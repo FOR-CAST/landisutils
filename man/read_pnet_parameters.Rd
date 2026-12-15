@@ -19,7 +19,9 @@ names as written. For row tables (species, ecoregion, Saxton and Rawls,
 disturbance reductions, output sites) the first column is named
 \code{SpeciesCode}, \code{EcoregionName}, \code{SoilCode}, \code{Pool} or \code{Site}, the others
 keep their header names, and columns whose values are all numbers are
-converted to double.
+converted to double, except those PnET-Succession reads as text (e.g.
+\code{SoilType}, \code{ClimateFileName}) and whole-number columns (e.g.
+\code{PrecipEvents}) with a value written otherwise than as a whole number.
 }
 }
 \description{

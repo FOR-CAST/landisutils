@@ -237,8 +237,6 @@ testthat::test_that("check_pnet_parameters takes values from read_pnet_parameter
   spp <- read_pnet_parameters(pnet_fixture("PnETSpeciesParameters.txt"))$table
   spp$Lifeform <- "tree"
   spp$Lifeform[1] <- "darkdecid"
-  spp$O3StomataSens <- "NA"
-  spp$O3StomataSens[2] <- "sensitive"
   spp$HalfSat[3] <- 0
   spp$FrActWd[4] <- 0
   spp$FolN <- as.character(spp$FolN)
@@ -268,9 +266,9 @@ testthat::test_that("check_pnet_parameters checks generic values as PnET-Success
     "LayerThreshRatio  -1",
     "CanopySumScale  1.5",
     "PARunits  umol/m2",
-    "InitialCommunitiesSpinup  bogus",
     "Wythers  yes",
     "SpinUpWaterStress  True",
+    "PrecipEventsWithReplacement  No",
     "PrecipEvents  2.5",
     "MaintResp  abc",
     "Parallel  0",
@@ -284,9 +282,9 @@ testthat::test_that("check_pnet_parameters checks generic values as PnET-Success
     "LayerThreshRatio must be a number of 0 or more: -1",
     "CanopySumScale must be a number from 0 to 1: 1.5",
     "PARunits must be umol or W/m2: umol/m2",
-    "InitialCommunitiesSpinup must be Spinup, NoSpinup, SpinupLayers or SpinupLayersRescale: bogus",
     "Wythers must be true or false: yes",
-    "SpinUpWaterStress must be true, false, yes or no, in lower case: True",
+    "SpinUpWaterStress is read as false unless written true or yes, in lower case: True",
+    "PrecipEventsWithReplacement is read as true unless written false or no, in lower case: No",
     "PrecipEvents must be a whole number from 1 to 100: 2.5",
     "MaintResp must be a number: abc",
     "Parallel must be true, false or a whole number of 1 or more: 0",
@@ -303,9 +301,8 @@ testthat::test_that("check_pnet_parameters checks species values as PnET-Success
   msg <- conditionMessage(testthat::expect_error(check_pnet_parameters(species = fs)))
   for (e in c(
     "Lifeform names more than one of dark, light, decid, ground, open: abiebals (darkdecid)",
-    "O3StomataSens must be Sensitive, Sens, Tolerant, Tol, Intermediate, Int or NA: acerrubr (sensitive)",
     "HalfSat must be above 0: acersacc (0)",
-    "FrActWd must be above 0: betualle (0)",
+    "FrActWd must be above 0 where MaxLAI is -9999: betualle (0)",
     "FolN must be a number: betupapy (abc)",
     "MaxLAI must be above 0, or -9999 to derive it from FrActWd: fraxamer (0)",
     "FracBelowG must be below 1: piceglau (1)",
@@ -475,6 +472,128 @@ testthat::test_that("prepPnETEcoregionParameters refuses a fractional PrecipEven
   testthat::expect_error(
     prepPnETEcoregionParameters(eco, path = tmp),
     "PrecipEvents must be a whole number from 1 to 100: eco2 (2.5)",
+    fixed = TRUE
+  )
+})
+
+testthat::test_that("check_pnet_parameters warns on values PnET-Succession replaces or ignores", {
+  tmp <- withr::local_tempdir("test_check_pnet_warn_values_")
+  fg <- .pnet_lines(
+    tmp,
+    "gen.txt",
+    "LandisData  PnETGenericParameters",
+    "PnETGenericParameters  Value",
+    "InitialCommunitiesSpinup  bogus",
+    "SpinUpWaterStress  False",
+    "PrecipEventsWithReplacement  YES"
+  )
+  testthat::expect_warning(
+    res <- check_pnet_parameters(generic = fg),
+    paste(
+      "gen.txt: InitialCommunitiesSpinup is none of Spinup, NoSpinup, SpinupLayers or",
+      "SpinupLayersRescale, so PnET-Succession uses SpinupLayers where a community gives biomass",
+      "and Spinup elsewhere: bogus"
+    ),
+    fixed = TRUE
+  )
+  testthat::expect_identical(res, TRUE)
+
+  spp <- read_pnet_parameters(pnet_fixture("PnETSpeciesParameters.txt"))$table
+  spp$O3StomataSens <- "NA"
+  spp$O3StomataSens[2] <- "sensitive"
+  o3 <- paste(
+    "O3StomataSens is none of Sensitive, Sens, Tolerant, Tol, Intermediate, Int or NA, so",
+    "PnET-Succession stops if the climate has ozone: acerrubr (sensitive)"
+  )
+  testthat::expect_warning(
+    fs <- prepPnETSpeciesParameters(spp, path = tmp, filename = "spp.txt"),
+    o3,
+    fixed = TRUE
+  )
+  testthat::expect_warning(
+    check_pnet_parameters(species = fs),
+    paste0("spp.txt: ", o3),
+    fixed = TRUE
+  )
+})
+
+testthat::test_that("check_pnet_parameters needs FrActWd above 0 only where MaxLAI is -9999", {
+  tmp <- withr::local_tempdir("test_check_pnet_fractwd_")
+  spp <- read_pnet_parameters(pnet_fixture("PnETSpeciesParameters.txt"))$table
+  spp$FrActWd[1:2] <- 0
+  spp$MaxLAI <- c(5, rep(-9999, nrow(spp) - 1L))
+  fs <- prepPnETSpeciesParameters(spp, path = tmp, filename = "spp.txt")
+
+  msg <- conditionMessage(testthat::expect_error(check_pnet_parameters(species = fs)))
+  testthat::expect_match(
+    msg,
+    "spp.txt: FrActWd must be above 0 where MaxLAI is -9999: acerrubr (0)",
+    fixed = TRUE
+  )
+  testthat::expect_no_match(msg, "abiebals")
+
+  ## MaxLAI from the generic file
+  fs2 <- prepPnETSpeciesParameters(spp[names(spp) != "MaxLAI"], path = tmp, filename = "s2.txt")
+  fg <- prepPnETGenericParameters(list(MaxLAI = 5), path = tmp, filename = "gen.txt")
+  testthat::expect_identical(check_pnet_parameters(species = fs2, generic = fg), TRUE)
+})
+
+testthat::test_that("read_pnet_parameters keeps text columns as written", {
+  tmp <- withr::local_tempdir("test_read_pnet_text_columns_")
+  fe <- .pnet_lines(
+    tmp,
+    "eco.txt",
+    "LandisData  EcoregionParameters",
+    "EcoregionParameters  RootingDepth  SoilType  PrecLossFrac  ClimateFileName",
+    "eco1  1000  01  0.0  1990",
+    "eco2  800  02  0.0  1991"
+  )
+  x <- read_pnet_parameters(fe)$table
+  testthat::expect_identical(x$SoilType, c("01", "02"))
+  testthat::expect_identical(x$ClimateFileName, c("1990", "1991"))
+  testthat::expect_identical(x$RootingDepth, c(1000, 800))
+})
+
+testthat::test_that("check_pnet_parameters needs whole numbers written without a decimal point", {
+  tmp <- withr::local_tempdir("test_check_pnet_whole_text_")
+  fg <- .pnet_lines(
+    tmp,
+    "gen.txt",
+    "LandisData  PnETGenericParameters",
+    "PnETGenericParameters  Value",
+    "IMAX  1e3",
+    "MaxCanopyLayers  5.0",
+    "Parallel  2.0"
+  )
+  main <- readLines(pnet_fixture("PnET-succession.txt"), warn = FALSE)
+  fm <- .pnet_lines(tmp, "main.txt", sub("^Timestep.*", "Timestep  10.0", main))
+  fe <- .pnet_lines(
+    tmp,
+    "eco.txt",
+    "LandisData  EcoregionParameters",
+    "EcoregionParameters  RootingDepth  SoilType  PrecLossFrac  PrecipEvents  ClimateFileName",
+    "eco1  1000  CLAY  0.0  5.0  climate.txt",
+    "eco2  800  SAND  0.0  11  climate.txt"
+  )
+
+  msg <- conditionMessage(testthat::expect_error(check_pnet_parameters(
+    main = fm,
+    generic = fg,
+    ecoregion = fe
+  )))
+  why <- "must be written as a whole number, with no decimal point or exponent"
+  for (e in c(
+    paste0("gen.txt: IMAX ", why, ": 1e3"),
+    paste0("gen.txt: MaxCanopyLayers ", why, ": 5.0"),
+    "gen.txt: Parallel must be true, false or a whole number of 1 or more: 2.0",
+    paste0("main.txt: Timestep ", why, ": 10.0"),
+    paste0("eco.txt: PrecipEvents ", why, ": eco1 (5.0)")
+  )) {
+    testthat::expect_match(msg, e, fixed = TRUE)
+  }
+  testthat::expect_error(
+    prepPnETGenericParameters(list(IMAX = "1e3"), path = tmp),
+    paste("IMAX", why),
     fixed = TRUE
   )
 })
