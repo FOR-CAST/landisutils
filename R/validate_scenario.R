@@ -192,6 +192,14 @@ landis_directive <- function(file, directive, default = NA_character_) {
 #'     problems, as LANDIS-II runs on: a Biomass Succession or DGS harvest
 #'     prescription with no reduction row, and a NECN or DGS file column that
 #'     the extension does not read.
+#'   \item **Harvest**: for Biomass Harvest, the species in its tables against
+#'     the core species file; a `FireHazard` ranking without Dynamic Fuels;
+#'     implementation years against `Duration`, and repeated implementations;
+#'     stands that span two management areas; and percentage thinning that a
+#'     Land Use Plus `InsectDefoliation` change would turn into whole-cohort
+#'     removal. For Magic Harvest, that the scenario has a Biomass Harvest and
+#'     that the file it re-reads is one. Prescriptions that would never harvest
+#'     are warnings.
 #' }
 #'
 #' @section Detecting a mirrored map:
@@ -962,6 +970,21 @@ validate_landis_scenario <- function(
       )
     } else if (ext == "Dynamic Fuel System") {
       problems <- c(problems, .landis_check_dynamic_fuels(path, cfg, exts))
+    } else if (ext == "Biomass Harvest") {
+      problems <- c(
+        problems,
+        .landis_check_biomass_harvest(
+          path,
+          cfg,
+          refs,
+          masks,
+          core("Species"),
+          fs::path(path, scenario_file),
+          exts
+        )
+      )
+    } else if (ext == "Magic Harvest") {
+      problems <- c(problems, .landis_check_magic_harvest(path, cfg, exts))
     } else if (ext == "Biomass Succession") {
       problems <- c(
         problems,
@@ -3797,4 +3820,369 @@ InitialDeadCoarseRootsMapName  0       50000   FALSE  FALSE
     )
   }
   list(problems = c(chk$problems, p$messages()), warnings = w$messages())
+}
+
+## --- Biomass Harvest and Magic Harvest ----------------------------------------------------------
+##
+## Library-Harvest-Mgmt 49c6f81 (HM) parses a Biomass Harvest config (src/InputParametersParser.cs),
+## Library-Site-Harvest 525e886 (SH) its species lists; their parse code is the same in the release
+## and UCL2 images.
+
+## Keywords of a Biomass Harvest config. Each ends the table above it.
+.LANDIS_HARVEST_KEYWORDS <- c(
+  "LandisData",
+  "Timestep",
+  "ManagementAreas",
+  "Stands",
+  "Prescription",
+  "StandRanking",
+  "PresalvageYears",
+  "MinimumAge",
+  "MaximumAge",
+  "TimeSinceLastFire",
+  "TimeSinceLastWind",
+  "StandAdjacency",
+  "AdjacencyType",
+  "AdjacencyNeighborSetAside",
+  "MinimumTimeSinceLastHarvest",
+  "ForestTypeTable",
+  "SiteSelection",
+  "MinTimeSinceDamage",
+  "PreventEstablishment",
+  "CohortsRemoved",
+  "Plant",
+  "SingleRepeat",
+  "MultipleRepeat",
+  "TimesToRepeat",
+  "RepeatExactCells",
+  "HarvestImplementations",
+  "PrescriptionMaps",
+  "BiomassMaps",
+  "EventLog",
+  "SummaryLog"
+)
+
+## A Biomass Harvest config as the checks below need it: its `timestep`; per prescription its
+## `name`, `ranking`, the values after each keyword's first line (`kw`), the species named in its
+## tables and Plant lines (`species`, by table) and whether a species-list row thins by percentage
+## (`thins`); and the HarvestImplementations rows (`impl`, token vectors). Lines with a `<<` comment
+## are skipped.
+.landis_harvest_config <- function(file) {
+  lines <- .landis_config_lines(file)
+  tok <- lapply(
+    strsplit(trimws(lines[!grepl("<<", lines, fixed = TRUE)]), "[[:space:]]+"),
+    .unquote
+  )
+  out <- list(timestep = NA_real_, rx = list(), impl = list())
+  cur <- NULL
+  table <- NULL
+  push <- function() {
+    if (!is.null(cur)) {
+      out$rx[[length(out$rx) + 1L]] <<- cur
+    }
+  }
+  for (t in tok) {
+    k <- t[[1L]]
+    if (k %in% .LANDIS_HARVEST_KEYWORDS) {
+      table <- NULL
+      if (k == "Timestep") {
+        out$timestep <- suppressWarnings(as.numeric(t[2L]))
+      } else if (k == "Prescription") {
+        push()
+        cur <- list(
+          name = t[2L],
+          ranking = NA_character_,
+          kw = list(),
+          species = list(),
+          thins = FALSE
+        )
+      } else if (k == "HarvestImplementations") {
+        push()
+        cur <- NULL
+        table <- "impl"
+      } else if (!is.null(cur)) {
+        cur$kw[[k]] <- cur$kw[[k]] %||% t[-1L]
+        if (k == "StandRanking") {
+          cur$ranking <- t[2L]
+          table <- if (identical(t[2L], "Economic")) "EconomicRankTable"
+        } else if (k == "ForestTypeTable") {
+          table <- "ForestTypeTable"
+        } else if (k == "CohortsRemoved" && identical(t[2L], "SpeciesList")) {
+          table <- "SpeciesList"
+        } else if (k == "Plant") {
+          cur$species$Plant <- c(cur$species$Plant, t[-1L])
+        }
+      }
+    } else if (identical(table, "impl")) {
+      out$impl[[length(out$impl) + 1L]] <- t
+    } else if (!is.null(cur) && !is.null(table)) {
+      sp <- if (table == "ForestTypeTable") t[-(1:3)] else t[1L]
+      cur$species[[table]] <- c(cur$species[[table]], sp)
+      cur$thins <- cur$thins || (table == "SpeciesList" && any(grepl("(", t, fixed = TRUE)))
+    }
+  }
+  push()
+  out
+}
+
+## Biomass Harvest against the rest of the scenario. Stops: a species not in the species file (SH
+## src/BasicParameterParser.cs:89-98; HM :500-536, :599-688); a FireHazard ranking without Dynamic
+## Fuels, whose fuel-type site variable it reads with no null check (HM src/stand-ranking/
+## FireRiskRank.cs:27-42); an EndTime after Duration, or an implementation repeated once the years
+## default to 0 and Duration (HM :967-1039); a stand in two management areas that both have
+## implementations (HM src/Stands.cs:46-61); percentage thinning that Land Use Plus turns into
+## whole-cohort cuts (below). Warns where a prescription runs but never harvests: a time since the
+## last fire or wind no extension sets, or presalvage without Climate BDA's next-outbreak year (HM
+## src/stand-ranking/TimeSinceLastFire.cs:24-46, TimeSinceLastWind.cs:27-45, Presalvage.cs:22-44);
+## a MinimumAge above every longevity (MinimumAge.cs:23-26); an implementation whose years hold no
+## harvest step, a multiple of Timestep from Timestep to Duration (Library-Core Model.cs:637-640;
+## HM src/ManagementArea.cs:232-233); and a management area on no active cell
+## (ManagementAreas.cs:52-63).
+#' @keywords internal
+.landis_check_biomass_harvest <- function(path, cfg, refs, masks, species_file, scenario, exts) {
+  file <- fs::path(path, cfg)
+  h <- .landis_harvest_config(file)
+  p <- .landisProblems()
+  warn <- function(...) warning(cfg, ": ", ..., call. = FALSE)
+  rx <- vapply(h$rx, `[[`, "", "name")
+  has <- function(kw) rx[vapply(h$rx, function(r) !is.null(r$kw[[kw]]), NA)]
+
+  if (!is.na(species_file)) {
+    known <- .landis_species_codes(species_file)
+    for (r in h$rx) {
+      for (tbl in names(r$species)) {
+        sp <- unique(r$species[[tbl]])
+        p$add(
+          !sp %in% known,
+          sprintf("Prescription %s [%s]: species not in the species file", r$name, tbl),
+          sp
+        )
+      }
+    }
+  }
+
+  fh <- rx[vapply(h$rx, function(r) identical(r$ranking, "FireHazard"), NA)]
+  p$add(
+    rep(!"Dynamic Fuel System" %in% exts, length(fh)),
+    "FireHazard ranking without Dynamic Fuel System, which LANDIS-II stops on at its first ranking",
+    fh
+  )
+
+  never <- "so they never harvest"
+  if (length(x <- has("TimeSinceLastFire")) > 0L && !any(.LANDIS_FIRE_EXTENSIONS %in% exts)) {
+    warn("prescriptions with TimeSinceLastFire but no fire extension, ", never, ": ", toString(x))
+  }
+  if (length(x <- has("TimeSinceLastWind")) > 0L && !any(.LANDIS_WIND_EXTENSIONS %in% exts)) {
+    warn("prescriptions with TimeSinceLastWind but no wind extension, ", never, ": ", toString(x))
+  }
+  if (length(x <- has("PresalvageYears")) > 0L && !"Climate BDA" %in% exts) {
+    warn("prescriptions with PresalvageYears but no Climate BDA, ", never, ": ", toString(x))
+  }
+  lon <- if (!is.na(species_file)) .landis_species_longevity(species_file)
+  if (length(lon) > 0L) {
+    age <- vapply(h$rx, function(r) suppressWarnings(as.numeric((r$kw$MinimumAge %||% NA)[1L])), 0)
+    old <- !is.na(age) & age > max(lon)
+    if (any(old)) {
+      warn(
+        "prescriptions with a MinimumAge above every species' longevity (",
+        max(lon),
+        "), ",
+        never,
+        ": ",
+        toString(paste0(rx[old], " (", age[old], ")"))
+      )
+    }
+  }
+
+  duration <- suppressWarnings(as.numeric(landis_directive(scenario, "Duration")))
+  ts <- h$timestep
+  imp <- Filter(function(x) length(x) >= 2L, h$impl)
+  if (length(imp) > 0L && !is.na(duration)) {
+    col <- function(i) {
+      suppressWarnings(as.numeric(vapply(imp, function(x) x[i], "")))
+    }
+    area <- vapply(imp, `[[`, "", 1L)
+    name <- vapply(imp, `[[`, "", 2L)
+    begin <- col(4L)
+    begin[is.na(begin)] <- 0
+    end <- col(5L)
+    end[is.na(end)] <- duration
+    id <- paste0("row ", seq_along(imp), " (", name, ")")
+    p$add(
+      end > duration,
+      sprintf("HarvestImplementations: EndTime after the scenario's Duration (%s)", duration),
+      id,
+      end
+    )
+    p$add(
+      duplicated(paste(area, name, begin, end)),
+      paste(
+        "HarvestImplementations: a prescription applied twice to a management area for the",
+        "same years"
+      ),
+      id
+    )
+    if (!is.na(ts) && ts > 0) {
+      lo <- pmax(begin, ts)
+      none <- ceiling(lo / ts) * ts > pmin(end, duration)
+      if (any(none)) {
+        warn(
+          "implementations with no harvest step (a multiple of Timestep ",
+          ts,
+          " up to Duration ",
+          duration,
+          ") in their years, ",
+          never,
+          ": ",
+          toString(paste0(
+            "row ",
+            which(none),
+            " (",
+            name[none],
+            ", ",
+            begin[none],
+            "-",
+            end[none],
+            ")"
+          ))
+        )
+      }
+    }
+
+    em <- .landis_eco_mask(refs, masks)
+    values <- function(d) {
+      m <- landis_directive(file, d)
+      f <- if (!is.na(m)) fs::path(path, m)
+      v <- if (!is.null(f) && !is.null(em) && fs::file_exists(f)) .landis_raw_values(f)
+      if (length(v) > 0L && length(v) == length(em$mask)) v[em$mask]
+    }
+    ma <- values("ManagementAreas")
+    if (!is.null(ma)) {
+      codes <- unique(suppressWarnings(as.numeric(area)))
+      gone <- codes[!is.na(codes) & !codes %in% ma]
+      if (length(gone) > 0L) {
+        warn(
+          "management areas in HarvestImplementations on no active cell of the ManagementAreas ",
+          "map, ",
+          never,
+          ": ",
+          toString(gone)
+        )
+      }
+      st <- values("Stands")
+      if (!is.null(st)) {
+        keep <- ma %in% codes & !is.na(st)
+        pairs <- unique(data.frame(s = st[keep], m = ma[keep]))
+        split <- sort(unique(pairs$s[duplicated(pairs$s)]))
+        areas <- vapply(
+          split,
+          function(s) paste(sort(pairs$m[pairs$s == s]), collapse = " and "),
+          ""
+        )
+        p$add(
+          rep(TRUE, length(split)),
+          "stands in more than one management area with implementations, which LANDIS-II stops on",
+          split,
+          areas
+        )
+      }
+    }
+  }
+
+  ## The age reader is process-wide, and Library-Biomass-Harvest db57937 src/PartialThinning.cs:
+  ## 22-31, 212-224 needs its own, which keeps the `(p%)` values. Land Use Plus registers its
+  ## InsectDefoliation reader, which keeps them elsewhere, before each such change and never
+  ## restores it (src/ParameterParser.cs:187, 202). If its last tree change is InsectDefoliation
+  ## and it loads before Biomass Harvest (extensions load in table order, Library-Core
+  ## Model.cs:652-666), or Magic Harvest re-reads this file after every load (its
+  ## src/PlugIn.cs:186-195), the thinning prescriptions get whole-cohort cutters.
+  thins <- rx[vapply(h$rx, `[[`, NA, "thins")]
+  if (length(thins) > 0L) {
+    for (lu in names(exts)[exts == "Land Use"]) {
+      chg <- .landis_config_section(fs::path(path, lu), "LandisData")
+      chg <- vapply(Filter(function(x) x[1L] == "LandCoverChange", chg), `[`, "", 2L)
+      chg <- chg[chg %in% c("RemoveTrees", "InsectDefoliation")]
+      if (length(chg) == 0L || chg[[length(chg)]] != "InsectDefoliation") {
+        next
+      }
+      reread <- vapply(
+        names(exts)[exts == "Magic Harvest"],
+        function(m) {
+          f <- fs::path(path, m)
+          again <- !identical(
+            tolower(landis_directive(f, "NoHarvestReInitialization", "false")),
+            "true"
+          )
+          hf <- landis_directive(f, "HarvestExtensionParameterFile")
+          again && !is.na(hf) && fs::path_norm(hf) == fs::path_norm(cfg)
+        },
+        NA
+      )
+      why <- if (match(lu, names(exts)) < match(cfg, names(exts))) {
+        sprintf(
+          "%s, whose last tree change is InsectDefoliation, loads first: %s",
+          lu,
+          "list it after Biomass Harvest"
+        )
+      } else if (any(reread)) {
+        sprintf(
+          "Magic Harvest re-reads this file after %s, whose last tree change is InsectDefoliation",
+          lu
+        )
+      }
+      p$add(
+        rep(!is.null(why), length(thins)),
+        paste0(
+          "prescriptions that thin by percentage, which would remove whole cohorts because ",
+          why
+        ),
+        thins
+      )
+    }
+  }
+
+  paste0(cfg, ": ", p$messages(), recycle0 = TRUE)
+}
+
+## Extensions that set the site variables Biomass Harvest's time-since-disturbance requirements read
+## (`Fire.TimeOfLastEvent`, `Wind.TimeOfLastEvent`): the SiteVars.cs of Extension-Base-Fire,
+## Extension-Social-Climate-Fire, Extension-Dynamic-Fire-System, Extension-Base-Wind and
+## Extension-LinearWind. Climate BDA (the Extension-Base-BDA repository) sets `BDA.TimeOfNext`.
+.LANDIS_FIRE_EXTENSIONS <- c("Original Fire", "Social Climate Fire", "Dynamic Fire System")
+.LANDIS_WIND_EXTENSIONS <- c("Original Wind", "Linear Wind")
+
+## Magic Harvest (LANDIS-II-Magic-Harvest 4def8fc) runs the scenario's harvest extension, failing at
+## its first step without one (src/PlugIn.cs:94-100), and unless NoHarvestReInitialization is true
+## re-reads its HarvestExtensionParameterFile with Biomass Harvest's parser (:186-240), which needs
+## Biomass Harvest itself and stops on any other LandisData.
+#' @keywords internal
+.landis_check_magic_harvest <- function(path, cfg, exts) {
+  file <- fs::path(path, cfg)
+  reinit <- !identical(
+    tolower(landis_directive(file, "NoHarvestReInitialization", "false")),
+    "true"
+  )
+  out <- character(0)
+  if (!any((if (reinit) "Biomass Harvest" else c("Biomass Harvest", "Base Harvest")) %in% exts)) {
+    out <- sprintf("%s: no Biomass Harvest in the scenario, which Magic Harvest stops on", cfg)
+  }
+  hf <- landis_directive(file, "HarvestExtensionParameterFile")
+  if (reinit && !is.na(hf) && fs::file_exists(fs::path(path, hf))) {
+    ld <- landis_directive(fs::path(path, hf), "LandisData")
+    if (!identical(ld, "Biomass Harvest")) {
+      out <- c(
+        out,
+        sprintf(
+          paste(
+            "%s [HarvestExtensionParameterFile]: %s is not a Biomass Harvest file (LandisData %s),",
+            "which Magic Harvest stops on when it re-reads it"
+          ),
+          cfg,
+          hf,
+          ld
+        )
+      )
+    }
+  }
+  out
 }

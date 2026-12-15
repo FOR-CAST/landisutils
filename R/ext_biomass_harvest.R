@@ -18,7 +18,9 @@ BiomassHarvest <- R6Class(
     #' @param Stands Character. Relative file path to the stands raster.
     #' @param Prescriptions List of `HarvestPrescription` objects (see [harvestPrescription()]).
     #' @param HarvestImplementations `data.frame` with columns `MgmtArea`, `Prescription`,
-    #'   `HarvestArea`, and optionally `BeginTime` and `EndTime`.
+    #'   `HarvestArea`, and optionally `BeginTime` and `EndTime` (`EndTime` only with
+    #'   `BeginTime`). `HarvestArea` is a percentage of the management area, as a number
+    #'   (`10` is 10%) or text such as `"10%"`; `"10%Stands"` is a share of its stands.
     #' @param PrescriptionMaps (Optional) Character. Filename pattern for prescription output
     #'   maps; must contain the literal `{timestep}`.
     #' @param BiomassMaps (Optional) Character. Filename pattern for biomass-removed output
@@ -70,18 +72,24 @@ BiomassHarvest <- R6Class(
     #' @param value `HarvestPrescription` object to append to `$Prescriptions`.
     add_prescription = function(value) {
       stopifnot(inherits(value, "HarvestPrescription"))
-      private$.Prescriptions <- c(private$.Prescriptions, list(value))
+      self$Prescriptions <- c(private$.Prescriptions, list(value))
     },
 
     #' @description Write extension inputs to disk
     write = function() {
       stopifnot(
+        !is.null(self$Timestep),
         !is.null(self$ManagementAreas),
         !is.null(self$Stands),
         length(self$Prescriptions) >= 1L,
         !is.null(self$HarvestImplementations),
         !is.null(self$EventLog),
         !is.null(self$SummaryLog)
+      )
+      rx <- .harvestRepeats(self$Prescriptions, self$Timestep)
+      impl <- .checkHarvestImplementations(
+        self$HarvestImplementations,
+        vapply(rx, `[[`, "", "name")
       )
 
       writeLines(
@@ -90,11 +98,9 @@ BiomassHarvest <- R6Class(
           insertValue("Timestep", self$Timestep),
           insertFile("ManagementAreas", self$ManagementAreas),
           insertFile("Stands", self$Stands),
-          unlist(lapply(self$Prescriptions, insertPrescription)),
-          insertHarvestImplementations(self$HarvestImplementations),
-          if (!is.null(self$PrescriptionMaps)) {
-            insertValue("PrescriptionMaps", self$PrescriptionMaps)
-          },
+          unlist(lapply(rx, insertPrescription)),
+          insertHarvestImplementations(impl),
+          insertValue("PrescriptionMaps", self$PrescriptionMaps),
           if (!is.null(self$BiomassMaps)) {
             insertValue("BiomassMaps", self$BiomassMaps)
           },
@@ -152,6 +158,15 @@ BiomassHarvest <- R6Class(
           value <- list(value)
         }
         stopifnot(is.list(value), all(vapply(value, inherits, logical(1), "HarvestPrescription")))
+        ## HM src/InputParametersParser.cs:217-220: "The name {0} was previously used on line {1}"
+        nm <- vapply(value, `[[`, "", "name")
+        if (anyDuplicated(nm) > 0L) {
+          stop(
+            "Prescription names must be unique; repeated: ",
+            paste(unique(nm[duplicated(nm)]), collapse = ", "),
+            call. = FALSE
+          )
+        }
         private$.Prescriptions <- value
       }
     },
@@ -172,21 +187,27 @@ BiomassHarvest <- R6Class(
       }
     },
 
-    #' @field PrescriptionMaps (Optional) Character. File pattern with literal `{timestep}`.
+    #' @field PrescriptionMaps Character. File pattern with literal `{timestep}`
+    #'   and no other variable. Required.
     PrescriptionMaps = function(value) {
       if (missing(value)) {
         return(private$.PrescriptionMaps)
       } else {
-        private$.PrescriptionMaps <- value
+        ## HM src/InputParametersParser.cs:149-151 requires it; MapNames.cs:14-34 its template
+        if (is.null(value)) {
+          stop("PrescriptionMaps is required: Biomass Harvest has no default", call. = FALSE)
+        }
+        private$.PrescriptionMaps <- .checkTemplate(value, "PrescriptionMaps")
       }
     },
 
-    #' @field BiomassMaps (Optional) Character. File pattern with literal `{timestep}`.
+    #' @field BiomassMaps (Optional) Character. File pattern with literal
+    #'   `{timestep}` and no other variable.
     BiomassMaps = function(value) {
       if (missing(value)) {
         return(private$.BiomassMaps)
       } else {
-        private$.BiomassMaps <- value
+        private$.BiomassMaps <- .checkTemplate(value, "BiomassMaps")
       }
     },
 
@@ -195,7 +216,7 @@ BiomassHarvest <- R6Class(
       if (missing(value)) {
         return(private$.EventLog)
       } else {
-        private$.EventLog <- .relPath(value, self$path)
+        private$.EventLog <- .relPath(.checkLogPath(value, "EventLog"), self$path)
       }
     },
 
@@ -204,7 +225,7 @@ BiomassHarvest <- R6Class(
       if (missing(value)) {
         return(private$.SummaryLog)
       } else {
-        private$.SummaryLog <- .relPath(value, self$path)
+        private$.SummaryLog <- .relPath(.checkLogPath(value, "SummaryLog"), self$path)
       }
     },
 
@@ -253,7 +274,7 @@ BiomassHarvest <- R6Class(
 #'   `MinimumAge`. Required when `StandRanking = "Economic"`.
 #' @param FireHazardTable `data.frame` with columns `FuelType`, `FuelTypeRank`.
 #'   Required when `StandRanking = "FireHazard"`.
-#' @param TimeSinceLastFire,TimeSinceLastWind Integer. Years. Exactly one is
+#' @param TimeSinceLastFire,TimeSinceLastWind Integer. Years. At least one is
 #'   required when `StandRanking = "TimeSinceDisturbance"`.
 #' @param MinimumAge,MaximumAge (Optional) Integer years.
 #' @param StandAdjacency (Optional) Integer. Years.
@@ -298,7 +319,7 @@ BiomassHarvest <- R6Class(
 #' @param MultipleRepeat (Optional) Integer. Interval (years) for a multiple-repeat
 #'   harvest.
 #' @param TimesToRepeat (Optional) Integer. Caps the number of multiple-repeat
-#'   iterations.
+#'   iterations; 2 or more. Leave it out for no limit.
 #'
 #' @returns A list of class `"HarvestPrescription"`.
 #'
@@ -362,18 +383,70 @@ harvestPrescription <- function(
       all(c("FuelType", "FuelTypeRank") %in% colnames(FireHazardTable))
     )
   }
-  if (StandRanking == "TimeSinceDisturbance") {
-    stopifnot(sum(!is.null(TimeSinceLastFire), !is.null(TimeSinceLastWind)) == 1L)
+  at <- paste0("Prescription ", name, ": ")
+  ## Library-Harvest-Mgmt 49c6f81, src/InputParametersParser.cs (HM below): the ranking
+  ## requirements are InputVar<ushort> (:373-470), MinTimeSinceDamage InputVar<int> (:237-242).
+  ushort <- mget(c(
+    "PresalvageYears",
+    "MinimumAge",
+    "MaximumAge",
+    "TimeSinceLastFire",
+    "TimeSinceLastWind",
+    "StandAdjacency",
+    "AdjacencyNeighborSetAside",
+    "MinimumTimeSinceLastHarvest"
+  ))
+  for (f in names(ushort)) {
+    .checkValue(ushort[[f]], paste0(at, f), 0, 65535, whole = TRUE)
+  }
+  int <- .Machine$integer.max
+  .checkValue(MinTimeSinceDamage, paste0(at, "MinTimeSinceDamage"), -int, int, whole = TRUE)
+  ## HM :395-399
+  if (!is.null(MinimumAge) && !is.null(MaximumAge) && MaximumAge < MinimumAge) {
+    stop(at, "MaximumAge (", MaximumAge, ") is below MinimumAge (", MinimumAge, ")", call. = FALSE)
+  }
+  ## HM :373-380, 482-496: an Economic or FireHazard table is read until a name in a list that lacks
+  ## PresalvageYears, which must come first, so its line is read as a table row.
+  if (!is.null(PresalvageYears) && StandRanking %in% c("Economic", "FireHazard")) {
+    stop(at, "PresalvageYears cannot follow a ", StandRanking, " ranking table", call. = FALSE)
+  }
+  ## HM :345-349 needs at least one; both are allowed.
+  if (StandRanking == "TimeSinceDisturbance" && is.null(TimeSinceLastFire %||% TimeSinceLastWind)) {
+    stop(
+      at,
+      "a TimeSinceDisturbance ranking needs TimeSinceLastFire or TimeSinceLastWind",
+      call. = FALSE
+    )
   }
   if (!is.null(AdjacencyType)) {
     stopifnot(AdjacencyType %in% .harvestAdjacencyType)
   }
+  ## HM :425-452: AdjacencyType is required after StandAdjacency and read nowhere else, as is the
+  ## set-aside. HM src/ManagementArea.cs:358-387 applies the set-aside only when the requirement's
+  ## ToString() is "Landis.Harvest.StandAdjacency", which StandAdjacency never returns.
+  if (is.null(StandAdjacency) != is.null(AdjacencyType)) {
+    stop(at, "StandAdjacency and AdjacencyType must be given together", call. = FALSE)
+  }
+  if (!is.null(AdjacencyNeighborSetAside)) {
+    if (is.null(StandAdjacency)) {
+      stop(at, "AdjacencyNeighborSetAside is read only after StandAdjacency", call. = FALSE)
+    }
+    warning(
+      at,
+      "AdjacencyNeighborSetAside has no effect: this Biomass Harvest release never applies it",
+      call. = FALSE
+    )
+  }
 
+  ## HM src/site-selection/StandSpreading.cs:142-158 and PatchCutting.cs:38-77.
   if (SiteSelection %in% c("CompleteStandSpread", "PartialStandSpread")) {
     stopifnot(
       !is.null(MinTargetSize),
       !is.null(MaxTargetSize),
+      is.finite(MinTargetSize),
+      is.finite(MaxTargetSize),
       MinTargetSize >= 0,
+      MaxTargetSize > 0,
       MaxTargetSize >= MinTargetSize
     )
   }
@@ -383,6 +456,7 @@ harvestPrescription <- function(
       !is.null(PatchSize),
       PatchPercentage > 0,
       PatchPercentage <= 100,
+      is.finite(PatchSize),
       PatchSize > 0
     )
   }
@@ -394,11 +468,23 @@ harvestPrescription <- function(
       all(c("Species", "Cohorts") %in% colnames(SpeciesList))
     )
   }
+  if (!is.null(ForestTypeTable)) {
+    stopifnot(
+      is.data.frame(ForestTypeTable),
+      all(c("InclusionRule", "AgeRange", "PercentCells", "Species") %in% colnames(ForestTypeTable))
+    )
+  }
 
+  ## HM :252-296: repeat intervals are InputVar<int> above 0; TimesToRepeat 0 or 1 is refused, and
+  ## leaving it out means no limit.
+  .checkValue(SingleRepeat, paste0(at, "SingleRepeat"), 1, int, whole = TRUE)
+  .checkValue(MultipleRepeat, paste0(at, "MultipleRepeat"), 1, int, whole = TRUE)
+  .checkValue(TimesToRepeat, paste0(at, "TimesToRepeat"), 2, int, whole = TRUE)
+  if (!is.null(TimesToRepeat) && is.null(MultipleRepeat)) {
+    stop(at, "TimesToRepeat is read only after MultipleRepeat", call. = FALSE)
+  }
   if (!is.null(SingleRepeat)) {
     stopifnot(
-      is.numeric(SingleRepeat),
-      SingleRepeat > 0,
       !is.null(SingleRepeatCohortsRemoved),
       SingleRepeatCohortsRemoved %in% .harvestCohortsRemoved
     )
@@ -410,13 +496,37 @@ harvestPrescription <- function(
       )
     }
   }
-  if (!is.null(MultipleRepeat)) {
-    stopifnot(is.numeric(MultipleRepeat), MultipleRepeat > 0)
-    if (!is.null(TimesToRepeat)) {
-      stopifnot(as.integer(TimesToRepeat) > 0L)
+  stopifnot(is.null(SingleRepeat) || is.null(MultipleRepeat))
+
+  ## Library-Site-Harvest 525e886, src/BasicParameterParser.cs:377-415 refuses a species twice on a
+  ## Plant line; src/cohort-selection/MultiSpeciesCohortSelector.cs:54-60: PlantOnly selects no
+  ## cohorts, so it does nothing without species to plant.
+  for (f in c("Plant", "SingleRepeatPlant")) {
+    spp <- unlist(strsplit(trimws(as.character(get(f) %||% character(0))), "[[:space:]]+"))
+    if (anyDuplicated(spp) > 0L) {
+      stop(
+        at,
+        f,
+        " lists a species more than once: ",
+        paste(unique(spp[duplicated(spp)]), collapse = ", "),
+        call. = FALSE
+      )
     }
   }
-  stopifnot(is.null(SingleRepeat) || is.null(MultipleRepeat))
+  if (CohortsRemoved == "PlantOnly" && length(Plant) == 0L) {
+    warning(at, "CohortsRemoved PlantOnly without Plant removes and plants nothing", call. = FALSE)
+  }
+  if (
+    !is.null(SingleRepeat) &&
+      SingleRepeatCohortsRemoved == "PlantOnly" &&
+      !length(SingleRepeatPlant)
+  ) {
+    warning(
+      at,
+      "SingleRepeat CohortsRemoved PlantOnly without SingleRepeatPlant removes and plants nothing",
+      call. = FALSE
+    )
+  }
   ## The parser would reject each of these at start-up.
   if (isTRUE(AllowOverlap) && SiteSelection != "PatchCutting") {
     stop("`AllowOverlap` applies only to `SiteSelection = \"PatchCutting\"`.", call. = FALSE)
@@ -433,6 +543,21 @@ harvestPrescription <- function(
       )
     }
   }
+
+  .checkPrescriptionTables(
+    name,
+    economic = if (StandRanking == "Economic") EconomicRankTable,
+    fire = if (StandRanking == "FireHazard") FireHazardTable,
+    forest = ForestTypeTable,
+    lists = list(
+      SpeciesList = if (CohortsRemoved == "SpeciesList") SpeciesList,
+      SingleRepeatSpeciesList = if (
+        !is.null(SingleRepeat) && SingleRepeatCohortsRemoved == "SpeciesList"
+      ) {
+        SingleRepeatSpeciesList
+      }
+    )
+  )
 
   structure(
     list(
@@ -740,6 +865,10 @@ insertMultipleRepeat <- function(rx) {
 
   lines <- glue::glue("MultipleRepeat    {as.integer(rx$MultipleRepeat)}")
   if (!is.null(rx$TimesToRepeat)) {
+    if (rx$TimesToRepeat < 0) {
+      ## written by BiomassHarvest$write(), see .harvestRepeats()
+      lines <- c(lines, ">> -1: no limit, not the TimesToRepeat of an earlier prescription")
+    }
     lines <- c(lines, glue::glue("TimesToRepeat    {as.integer(rx$TimesToRepeat)}"))
   }
   ## Read only here, after MultipleRepeat and TimesToRepeat.
@@ -796,4 +925,255 @@ insertHarvestImplementations <- function(df) {
     }),
     glue::glue("")
   )
+}
+
+## One `Cohorts` value of a Biomass Harvest species list, as Library-Site-Harvest 525e886 reads it
+## (src/BasicParameterParser.cs:140-262, 317-369; src/cohort-selection/AgeRangeParsing.cs:44-91)
+## with Library-Biomass-Harvest db57937's partial-thinning percentages (src/PartialThinning.cs:
+## 55-125): one keyword alone, or ages and ranges from 1 to 65535 that neither repeat nor overlap,
+## each with an optional `(p%)` from 0 to 100. Spaces may come before `(` and inside it.
+.harvestCohortsOk <- function(x) {
+  x <- trimws(as.character(x))
+  if (x %in% c("All", "Youngest", "AllExceptYoungest", "Oldest", "AllExceptOldest")) {
+    return(TRUE)
+  }
+  if (startsWith(x, "1/")) {
+    return(grepl("^1/[0-9]+$", x) && .wholeIn(substring(x, 3L), 1, 65535))
+  }
+  x <- gsub("[[:space:]]*\\([[:space:]]*", "(", x)
+  x <- gsub("[[:space:]]*%[[:space:]]*\\)", "%)", x)
+  tok <- strsplit(x, "[[:space:]]+")[[1L]]
+  re <- "^([0-9]+)(-([0-9]+))?(\\(([0-9.]+)%\\))?$"
+  if (length(tok) == 0L || !all(grepl(re, tok))) {
+    return(FALSE)
+  }
+  lo <- as.numeric(sub(re, "\\1", tok))
+  hi <- ifelse(grepl("^[0-9]+-", tok), as.numeric(sub(re, "\\3", tok)), lo)
+  pct <- suppressWarnings(as.numeric(sub(re, "\\5", tok)))
+  okPct <- !grepl("(", tok, fixed = TRUE) | (!is.na(pct) & pct <= 100)
+  o <- order(lo)
+  all(lo >= 1 & lo <= hi & hi <= 65535 & okPct) &&
+    all(utils::tail(lo[o], -1L) > utils::head(hi[o], -1L))
+}
+
+## The tables of a Biomass Harvest prescription, as Library-Harvest-Mgmt 49c6f81 reads them
+## (src/InputParametersParser.cs:500-536 economic ranks, :540-585 fuel types, :599-688 forest
+## types; src/stand-ranking/InclusionRule.cs:33-41 reads any PercentCells but a whole number as
+## `highest`) and the species lists as Library-Site-Harvest 525e886 does
+## (src/BasicParameterParser.cs:67-139). `lists` names the species lists to check. NULL tables are
+## not written, so not checked. Stops with every problem found.
+.checkPrescriptionTables <- function(name, economic, fire, forest, lists) {
+  p <- .landisProblems()
+  none <- function(df, what) p$add(!is.null(df) && nrow(df) == 0L, what, "no rows")
+
+  if (!is.null(economic)) {
+    none(economic, "EconomicRankTable")
+    sp <- as.character(economic$Species)
+    p$add(duplicated(sp), "EconomicRankTable: species listed twice", sp)
+    p$add(
+      !.wholeIn(economic$EconomicRank, 0, 100),
+      "EconomicRankTable: EconomicRank must be a whole number from 0 to 100",
+      sp,
+      economic$EconomicRank
+    )
+    p$add(
+      !.wholeIn(economic$MinimumAge, 0, 65535),
+      "EconomicRankTable: MinimumAge must be a whole number from 0 to 65535",
+      sp,
+      economic$MinimumAge
+    )
+  }
+
+  if (!is.null(fire)) {
+    none(fire, "FireHazardTable")
+    ft <- fire$FuelType
+    p$add(duplicated(ft), "FireHazardTable: fuel type listed twice", ft)
+    ## the table is `new FireRiskParameters[150]` (src/stand-ranking/FireRiskTable.cs:14-29)
+    p$add(
+      !.wholeIn(ft, 0, 149),
+      "FireHazardTable: FuelType must be a whole number from 0 to 149",
+      ft
+    )
+    p$add(
+      !.wholeIn(fire$FuelTypeRank, 0, 100),
+      "FireHazardTable: FuelTypeRank must be a whole number from 0 to 100",
+      ft,
+      fire$FuelTypeRank
+    )
+  }
+
+  if (!is.null(forest)) {
+    row <- paste("row", seq_len(nrow(forest)))
+    rule <- as.character(forest$InclusionRule)
+    p$add(
+      !rule %in% c("Optional", "Required", "Forbidden"),
+      "ForestTypeTable: InclusionRule must be Optional, Required or Forbidden",
+      row,
+      rule
+    )
+    age <- trimws(as.character(forest$AgeRange))
+    re <- "^([0-9]+)(-([0-9]+))?$"
+    lo <- suppressWarnings(as.numeric(sub(re, "\\1", age)))
+    hi <- ifelse(grepl("-", age), suppressWarnings(as.numeric(sub(re, "\\3", age))), lo)
+    p$add(
+      !(grepl(re, age) & lo >= 1 & lo <= hi & hi <= 65535),
+      "ForestTypeTable: AgeRange must be an age or a range a-b, 1 <= a <= b <= 65535",
+      row,
+      age
+    )
+    pc <- trimws(as.character(forest$PercentCells))
+    p$add(
+      !(tolower(pc) == "highest" | (grepl("^[0-9]+%?$", pc) & .wholeIn(sub("%$", "", pc), 0, 100))),
+      "ForestTypeTable: PercentCells must be highest or a whole number from 0 to 100",
+      row,
+      pc
+    )
+    twice <- vapply(
+      strsplit(trimws(as.character(forest$Species)), "[[:space:]]+"),
+      function(s) paste(unique(s[duplicated(s)]), collapse = " "),
+      ""
+    )
+    p$add(nzchar(twice), "ForestTypeTable: species listed twice in a row", row, twice)
+    p$add(
+      sum(rule == "Optional") == 1L,
+      "ForestTypeTable",
+      "one Optional row, where LANDIS-II needs none or more than one"
+    )
+  }
+
+  for (what in names(lists)) {
+    df <- lists[[what]]
+    if (is.null(df)) {
+      next
+    }
+    none(df, what)
+    sp <- as.character(df$Species)
+    p$add(duplicated(sp), paste0(what, ": species listed twice"), sp)
+    p$add(
+      !vapply(df$Cohorts, .harvestCohortsOk, logical(1)),
+      paste0(
+        what,
+        ": Cohorts LANDIS-II cannot read (one keyword alone, or ages and ranges from 1 to 65535",
+        " that do not overlap, each with an optional (p%) from 0 to 100)"
+      ),
+      sp,
+      df$Cohorts
+    )
+  }
+
+  p$stop_if_any(paste0("Prescription ", name, " tables"))
+}
+
+## A Biomass Harvest log path: HM src/InputParameters.cs:129-175 refuses an empty or blank one
+## ("Path is empty string", "Path is just whitespace"). NULL passes.
+.checkLogPath <- function(value, name) {
+  ok <- is.character(value) && length(value) == 1L && !is.na(value) && nzchar(trimws(value))
+  if (!is.null(value) && !ok) {
+    stop(name, " must be a non-blank file path", call. = FALSE)
+  }
+  value
+}
+
+## The prescriptions `rx` as Biomass Harvest should read them with harvest timestep `ts`. HM
+## src/InputParametersParser.cs:874-891 rounds a repeat interval up to the next multiple of the
+## timestep and logs a note; this warns the same. :209-213 and :277-306 keep TimesToRepeat and
+## RepeatExactCells from one MultipleRepeat prescription for the next ones that leave them out, so
+## those get them written: TimesToRepeat -1 means no limit, as leaving it out does
+## (src/repeat-harvest/RepeatHarvest.cs:93-99), and RepeatExactCells yes is the default.
+.harvestRepeats <- function(rx, ts) {
+  times <- FALSE
+  exact <- TRUE
+  for (i in seq_along(rx)) {
+    r <- rx[[i]]
+    for (f in c("SingleRepeat", "MultipleRepeat")) {
+      iv <- r[[f]]
+      if (!is.null(iv) && iv %% ts != 0) {
+        warning(
+          sprintf(
+            "Prescription %s: %s %s is not a multiple of Timestep %s; LANDIS-II rounds it up to %s",
+            r$name,
+            f,
+            iv,
+            ts,
+            (iv %/% ts + 1) * ts
+          ),
+          call. = FALSE
+        )
+      }
+    }
+    if (is.null(r$MultipleRepeat)) {
+      next
+    }
+    if (is.null(r$TimesToRepeat) && times) {
+      r$TimesToRepeat <- -1L
+    }
+    if (is.null(r$RepeatExactCells) && !exact) {
+      r$RepeatExactCells <- TRUE
+    }
+    times <- times || !is.null(r$TimesToRepeat)
+    exact <- r$RepeatExactCells %||% exact
+    rx[[i]] <- r
+  }
+  rx
+}
+
+## The HarvestImplementations rows as HM src/InputParametersParser.cs:904-1030 reads them: MgmtArea a
+## ushort (:916-923), a defined prescription (:926-931), HarvestArea a percentage above 0 and at most
+## 100, `%Stands` for a share of stands (:934-965; Library-Utilities src/Percentage.cs:105-118), and
+## BeginTime and EndTime whole years read by position (:967-1030). A HarvestArea given as a number
+## is a percentage. Returns the rows to write; stops with every problem found.
+.checkHarvestImplementations <- function(df, prescriptions) {
+  if ("EndTime" %in% colnames(df) && !"BeginTime" %in% colnames(df)) {
+    stop(
+      "HarvestImplementations: an EndTime column needs a BeginTime column ",
+      "(the parser reads them by position)",
+      call. = FALSE
+    )
+  }
+  p <- .landisProblems()
+  row <- paste("row", seq_len(nrow(df)))
+  int <- .Machine$integer.max
+  p$add(
+    !.wholeIn(df$MgmtArea, 0, 65535),
+    "MgmtArea must be a whole number from 0 to 65535",
+    row,
+    df$MgmtArea
+  )
+  p$add(
+    !as.character(df$Prescription) %in% prescriptions,
+    "Prescription not defined",
+    row,
+    df$Prescription
+  )
+  ha <- trimws(as.character(df$HarvestArea))
+  ha <- ifelse(grepl("^[0-9]*\\.?[0-9]+$", ha), paste0(ha, "%"), ha)
+  re <- "^([0-9]*\\.?[0-9]+)%(Stands)?$"
+  pct <- suppressWarnings(as.numeric(sub(re, "\\1", ha)))
+  p$add(
+    !(grepl(re, ha) & pct > 0 & pct <= 100),
+    "HarvestArea must be a percentage above 0 and at most 100, as a number or text such as 10% or 10%Stands",
+    row,
+    ha
+  )
+  if ("BeginTime" %in% colnames(df)) {
+    p$add(
+      !.wholeIn(df$BeginTime, 0, int),
+      "BeginTime must be a whole number of years, 0 or more",
+      row,
+      df$BeginTime
+    )
+  }
+  if ("EndTime" %in% colnames(df)) {
+    b <- suppressWarnings(as.numeric(as.character(df$BeginTime)))
+    e <- suppressWarnings(as.numeric(as.character(df$EndTime)))
+    p$add(
+      !.wholeIn(df$EndTime, 0, int) | (!is.na(b) & e < b),
+      "EndTime must be a whole number, BeginTime or more",
+      row,
+      df$EndTime
+    )
+  }
+  p$stop_if_any("HarvestImplementations")
+  df$HarvestArea <- ha
+  df
 }

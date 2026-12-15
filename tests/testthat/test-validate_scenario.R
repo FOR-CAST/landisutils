@@ -3814,3 +3814,358 @@ test_that("PnET disturbance steps read the years PnET-Succession grows a site ov
   expect_equal(.landis_pnet_disturbance_years(2000, 10, 3, 3), 1993:1995)
   expect_equal(range(.landis_pnet_disturbance_years(2000, 10, 18, 1)), c(1991, 2015))
 })
+
+## --- Biomass Harvest and Magic Harvest ----------------------------------------------------------
+
+## A Biomass Harvest config in `dir`, listed after Dynamic Fuels. Management area 1 is the first map
+## row, area 2 the next two (only the first three rows are active); each row is a stand unless
+## `stands` gives the stand codes by cell.
+.add_biomass_harvest <- function(
+  dir,
+  prescriptions = c(
+    "Prescription    R",
+    "StandRanking    MaxCohortAge",
+    "SiteSelection    Complete",
+    "CohortsRemoved    ClearCut"
+  ),
+  impl = "1    R    10%",
+  stands = NULL
+) {
+  nr <- 6L
+  nc <- 5L
+  row <- rep(seq_len(nr), each = nc)
+  .landis_write_map(
+    fs::path(dir, "mgmt.tif"),
+    ifelse(row == 1L, 1L, ifelse(row <= 3L, 2L, 0L)),
+    nr,
+    nc
+  )
+  .landis_write_map(fs::path(dir, "stands.tif"), stands %||% ifelse(row <= 3L, row, 0L), nr, nc)
+  writeLines(
+    c(
+      'LandisData  "Biomass Harvest"',
+      "Timestep    5",
+      "ManagementAreas    mgmt.tif",
+      "Stands    stands.tif",
+      prescriptions,
+      "HarvestImplementations",
+      impl,
+      "PrescriptionMaps    harvest/prescripts-{timestep}.tif",
+      "EventLog    harvest/log.csv",
+      "SummaryLog    harvest/summary.csv"
+    ),
+    fs::path(dir, "biomass-harvest.txt")
+  )
+  scen <- fs::path(dir, "scenario.txt")
+  s <- readLines(scen)
+  if (!any(grepl("biomass-harvest.txt", s, fixed = TRUE))) {
+    s <- append(
+      s,
+      '   "Biomass Harvest"    biomass-harvest.txt',
+      after = grep("Dynamic Fuel System", s)
+    )
+    writeLines(s, scen)
+  }
+  invisible(dir)
+}
+
+## The problems and warnings of validating `dir`.
+.validate_with_warnings <- function(dir) {
+  w <- character(0)
+  p <- withCallingHandlers(validate_landis_scenario(dir, error = FALSE), warning = function(cnd) {
+    w <<- c(w, conditionMessage(cnd))
+    invokeRestart("muffleWarning")
+  })
+  list(problems = p, warnings = w)
+}
+
+test_that("a minimal Biomass Harvest scenario validates", {
+  skip_if_not_installed("terra")
+  dir <- .add_biomass_harvest(local_landis_scenario())
+  expect_equal(.validate_with_warnings(dir), list(problems = character(0), warnings = character(0)))
+})
+
+test_that("species in Biomass Harvest tables must be in the species file", {
+  skip_if_not_installed("terra")
+  ## SH src/BasicParameterParser.cs:89-98, HM src/InputParametersParser.cs:500-688: "{0} is not a
+  ## species name"
+  dir <- .add_biomass_harvest(
+    local_landis_scenario(),
+    prescriptions = c(
+      "Prescription    Econ",
+      "StandRanking    Economic",
+      ">> Species    Economic Rank    Minimum Age",
+      "acersacc    100    60",
+      "abiebals    50    60",
+      "ForestTypeTable",
+      "Required    10-50    highest    picemari querrubr",
+      "SiteSelection    Complete",
+      "CohortsRemoved    SpeciesList",
+      "pinubank    All",
+      "tsugcana    10",
+      "Plant    betupapy abiebals"
+    ),
+    impl = "1    Econ    10%"
+  )
+  p <- validate_landis_scenario(dir, error = FALSE)
+  expect_match(
+    p,
+    "biomass-harvest.txt: Prescription Econ [EconomicRankTable]: species not in the species file: acersacc",
+    fixed = TRUE,
+    all = FALSE
+  )
+  expect_match(
+    p,
+    "[ForestTypeTable]: species not in the species file: querrubr",
+    fixed = TRUE,
+    all = FALSE
+  )
+  expect_match(
+    p,
+    "[SpeciesList]: species not in the species file: tsugcana",
+    fixed = TRUE,
+    all = FALSE
+  )
+  expect_match(p, "[Plant]: species not in the species file: betupapy", fixed = TRUE, all = FALSE)
+  expect_length(p, 4L)
+})
+
+test_that("a FireHazard ranking needs Dynamic Fuels", {
+  skip_if_not_installed("terra")
+  ## HM src/stand-ranking/FireRiskRank.cs:27-42 reads Dynamic Fuels' fuel type with no null check
+  dir <- .add_biomass_harvest(
+    local_landis_scenario(),
+    prescriptions = c(
+      "Prescription    Fuel",
+      "StandRanking    FireHazard",
+      "2    50",
+      "SiteSelection    Complete",
+      "CohortsRemoved    ClearCut"
+    ),
+    impl = "1    Fuel    10%"
+  )
+  expect_equal(validate_landis_scenario(dir, error = FALSE), character(0))
+  scen <- fs::path(dir, "scenario.txt")
+  writeLines(grep("Dynamic Fuel System", readLines(scen), value = TRUE, invert = TRUE), scen)
+  expect_match(
+    validate_landis_scenario(dir, error = FALSE),
+    "biomass-harvest.txt: FireHazard ranking without Dynamic Fuel System",
+    fixed = TRUE,
+    all = FALSE
+  )
+})
+
+test_that("prescriptions and implementations that never harvest warn", {
+  skip_if_not_installed("terra")
+  dir <- .add_biomass_harvest(
+    local_landis_scenario(),
+    prescriptions = c(
+      "Prescription    Wind",
+      "StandRanking    TimeSinceDisturbance",
+      "TimeSinceLastWind    10",
+      "SiteSelection    Complete",
+      "CohortsRemoved    ClearCut",
+      "Prescription    Salvage",
+      "StandRanking    MaxCohortAge",
+      "PresalvageYears    5",
+      "MinimumAge    300",
+      "SiteSelection    Complete",
+      "CohortsRemoved    ClearCut"
+    ),
+    ## Timestep 5 and Duration 10: years 6-9 hold no harvest step, nor does 12 onward
+    impl = c(
+      "1    Wind    10%",
+      "1    Salvage    10%    6    9",
+      "2    Salvage    10%    12",
+      "3    Wind    5%"
+    )
+  )
+  v <- .validate_with_warnings(dir)
+  expect_equal(v$problems, character(0))
+  ## the fixture's Dynamic Fire System sets the time since the last fire, but no extension sets it for
+  ## wind (HM src/stand-ranking/TimeSinceLastWind.cs:27-45) or BDA's next outbreak (Presalvage.cs)
+  expect_match(v$warnings, "TimeSinceLastWind.*no wind extension.*: Wind$", all = FALSE)
+  expect_match(v$warnings, "PresalvageYears.*no Climate BDA.*: Salvage$", all = FALSE)
+  expect_match(
+    v$warnings,
+    "MinimumAge above every species' longevity \\(250\\).*: Salvage \\(300\\)$",
+    all = FALSE
+  )
+  expect_match(
+    v$warnings,
+    "no harvest step.*: row 2 \\(Salvage, 6-9\\), row 3 \\(Salvage, 12-10\\)$",
+    all = FALSE
+  )
+  ## HM src/ManagementAreas.cs:52-63: an area with no cells has no stands
+  expect_match(
+    v$warnings,
+    "management areas in HarvestImplementations on no active cell.*: 3$",
+    all = FALSE
+  )
+  expect_length(v$warnings, 5L)
+})
+
+test_that("implementations past Duration, or repeated, stop", {
+  skip_if_not_installed("terra")
+  ## HM src/InputParametersParser.cs:975-1039
+  dir <- .add_biomass_harvest(
+    local_landis_scenario(),
+    impl = c("1    R    10%    0    20", "2    R    10%", "2    R    20%    0    10")
+  )
+  p <- validate_landis_scenario(dir, error = FALSE)
+  expect_match(
+    p,
+    "EndTime after the scenario's Duration \\(10\\).*: row 1 \\(R\\) \\(20\\)$",
+    all = FALSE
+  )
+  expect_match(
+    p,
+    "applied twice to a management area for the same years.*: row 3 \\(R\\)$",
+    all = FALSE
+  )
+  expect_length(p, 2L)
+})
+
+test_that("a stand in two management areas with implementations stops", {
+  skip_if_not_installed("terra")
+  ## HM src/Stands.cs:46-61: "Stand {0} is in management areas {1} and {2}"
+  one <- ifelse(rep(1:6, each = 5L) <= 3L, 7L, 0L)
+  dir <- .add_biomass_harvest(
+    local_landis_scenario(),
+    impl = c("1    R    10%", "2    R    10%"),
+    stands = one
+  )
+  expect_match(
+    validate_landis_scenario(dir, error = FALSE),
+    "stands in more than one management area.*: 7 \\(1 and 2\\)$",
+    all = FALSE
+  )
+  ## sites of an area with no implementation are skipped
+  .add_biomass_harvest(dir, impl = "1    R    10%", stands = one)
+  expect_equal(validate_landis_scenario(dir, error = FALSE), character(0))
+})
+
+## A Land Use Plus config whose land-cover changes are `changes`, listed before or after Biomass
+## Harvest.
+.add_land_use <- function(dir, changes, first = TRUE) {
+  writeLines(
+    c('LandisData  "Land Use"', paste("LandCoverChange   ", changes)),
+    fs::path(dir, "land-use.txt")
+  )
+  scen <- fs::path(dir, "scenario.txt")
+  s <- grep("land-use.txt", readLines(scen), value = TRUE, invert = TRUE, fixed = TRUE)
+  at <- grep("biomass-harvest.txt", s, fixed = TRUE)
+  writeLines(append(s, '   "Land Use"    land-use.txt', after = if (first) at - 1L else at), scen)
+  invisible(dir)
+}
+
+test_that("partial thinning stops when Land Use leaves its own age reader in place", {
+  skip_if_not_installed("terra")
+  ## Library-Biomass-Harvest db57937 src/PartialThinning.cs:22-31, 212-224 and Land Use Plus
+  ## src/ParameterParser.cs:187, 202: the last InsectDefoliation change registers an age reader that
+  ## drops Biomass Harvest's percentages, so its thinning removes whole cohorts
+  dir <- .add_biomass_harvest(
+    local_landis_scenario(),
+    prescriptions = c(
+      "Prescription    Thin",
+      "StandRanking    MaxCohortAge",
+      "SiteSelection    Complete",
+      "CohortsRemoved    SpeciesList",
+      "pinubank    10-50 (30%)"
+    ),
+    impl = "1    Thin    10%"
+  )
+  .add_land_use(dir, c("RemoveTrees", "InsectDefoliation"))
+  expect_match(
+    validate_landis_scenario(dir, error = FALSE),
+    "biomass-harvest.txt: prescriptions that thin by percentage.*land-use.txt.*: Thin$",
+    all = FALSE
+  )
+  .add_land_use(dir, c("InsectDefoliation", "RemoveTrees"))
+  expect_equal(validate_landis_scenario(dir, error = FALSE), character(0))
+  .add_land_use(dir, c("RemoveTrees", "InsectDefoliation"), first = FALSE)
+  expect_equal(validate_landis_scenario(dir, error = FALSE), character(0))
+
+  ## Magic Harvest re-reads the file after every extension has loaded
+  writeLines(
+    c(
+      'LandisData  "Magic Harvest"',
+      "Timestep    10",
+      "HarvestExtensionParameterFile    biomass-harvest.txt",
+      "ProcessToLaunch    echo",
+      "ProcessArguments    {none}"
+    ),
+    fs::path(dir, "magic-harvest.txt")
+  )
+  scen <- fs::path(dir, "scenario.txt")
+  writeLines(c(readLines(scen), '   "Magic Harvest"    magic-harvest.txt'), scen)
+  expect_match(
+    validate_landis_scenario(dir, error = FALSE),
+    "prescriptions that thin by percentage.*Magic Harvest.*: Thin$",
+    all = FALSE
+  )
+})
+
+test_that("Magic Harvest needs a Biomass Harvest to run and to re-read", {
+  skip_if_not_installed("terra")
+  ## LANDIS-II-Magic-Harvest 4def8fc src/PlugIn.cs:94-100, 186-240
+  dir <- local_landis_scenario()
+  mh <- function(file, reinit = "false") {
+    writeLines(
+      c(
+        'LandisData  "Magic Harvest"',
+        "Timestep    10",
+        paste("HarvestExtensionParameterFile   ", file),
+        "ProcessToLaunch    echo",
+        "ProcessArguments    {none}",
+        paste("NoHarvestReInitialization   ", reinit)
+      ),
+      fs::path(dir, "magic-harvest.txt")
+    )
+  }
+  mh("dynamic-fuels.txt")
+  scen <- fs::path(dir, "scenario.txt")
+  s <- readLines(scen)
+  writeLines(
+    append(s, '   "Magic Harvest"    magic-harvest.txt', after = grep("Dynamic Fuel System", s)),
+    scen
+  )
+  p <- validate_landis_scenario(dir, error = FALSE)
+  expect_match(
+    p,
+    "magic-harvest.txt: no Biomass Harvest in the scenario",
+    fixed = TRUE,
+    all = FALSE
+  )
+  expect_match(
+    p,
+    "magic-harvest.txt [HarvestExtensionParameterFile]: dynamic-fuels.txt is not a Biomass Harvest file",
+    fixed = TRUE,
+    all = FALSE
+  )
+  .add_biomass_harvest(dir)
+  mh("biomass-harvest.txt")
+  expect_equal(validate_landis_scenario(dir, error = FALSE), character(0))
+  mh("dynamic-fuels.txt", reinit = "true")
+  expect_equal(validate_landis_scenario(dir, error = FALSE), character(0))
+})
+
+test_that("a time since the last fire with no fire extension warns", {
+  skip_if_not_installed("terra")
+  ## HM src/stand-ranking/TimeSinceLastFire.cs:24-46 returns false without `Fire.TimeOfLastEvent`
+  dir <- .add_biomass_harvest(
+    local_landis_scenario(),
+    prescriptions = c(
+      "Prescription    Fire",
+      "StandRanking    TimeSinceDisturbance",
+      "TimeSinceLastFire    10",
+      "SiteSelection    Complete",
+      "CohortsRemoved    ClearCut"
+    ),
+    impl = "1    Fire    10%"
+  )
+  scen <- fs::path(dir, "scenario.txt")
+  writeLines(grep("Dynamic Fire System", readLines(scen), value = TRUE, invert = TRUE), scen)
+  v <- .validate_with_warnings(dir)
+  expect_match(v$warnings, "TimeSinceLastFire but no fire extension.*: Fire$", all = FALSE)
+})

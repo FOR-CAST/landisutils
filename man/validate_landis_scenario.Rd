@@ -72,6 +72,14 @@ five input files and they exist. Some findings are warnings rather than
 problems, as LANDIS-II runs on: a Biomass Succession or DGS harvest
 prescription with no reduction row, and a NECN or DGS file column that
 the extension does not read.
+\item \strong{Harvest}: for Biomass Harvest, the species in its tables against
+the core species file; a \code{FireHazard} ranking without Dynamic Fuels;
+implementation years against \code{Duration}, and repeated implementations;
+stands that span two management areas; and percentage thinning that a
+Land Use Plus \code{InsectDefoliation} change would turn into whole-cohort
+removal. For Magic Harvest, that the scenario has a Biomass Harvest and
+that the file it re-reads is one. Prescriptions that would never harvest
+are warnings.
 }
 }
 \section{Detecting a mirrored map}{

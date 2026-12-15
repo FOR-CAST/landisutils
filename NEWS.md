@@ -1,3 +1,22 @@
+# landisutils 0.0.201
+
+## Extension inputs
+
+* `insertValue()` writes values as LANDIS-II reads them back: a quoted value has its `"` escaped, and an empty value or one that starts with a quote is quoted. A value containing `<<`, which LANDIS-II reads as a comment, stops, as does a backslash before `'` or at the end of a quoted value.
+* Every extension's `Timestep` must be a whole number of 1 or more; a fraction used to be truncated.
+* `harvestPrescription()` checks its values against Biomass Harvest's parser. Ages and years must be whole numbers from 0 to 65535, with `MaximumAge` no less than `MinimumAge`; repeat intervals whole numbers of 1 or more; `TimesToRepeat` 2 or more, and only with `MultipleRepeat`. `PresalvageYears` stops with an `Economic` or `FireHazard` ranking, as the parser reads it as a row of that table. `StandAdjacency` and `AdjacencyType` must come together; `AdjacencyNeighborSetAside` warns, as this Biomass Harvest release never applies it. A `TimeSinceDisturbance` ranking takes `TimeSinceLastFire`, `TimeSinceLastWind` or both. `MaxTargetSize` must be above 0. A species listed twice in `Plant` stops, and `PlantOnly` without species to plant warns.
+* `harvestPrescription()` checks its tables: economic and fuel-type ranks from 0 to 100, fuel types from 0 to 149, species listed once; forest-type rules, age ranges and `PercentCells` (`highest` or a whole percentage); and species-list `Cohorts` (one keyword, or ages and ranges from 1 to 65535 that do not overlap, each with an optional `(p%)`). A table with no rows stops.
+* `BiomassHarvest` requires `PrescriptionMaps`, map templates with `{timestep}` and no other variable, log paths that are not blank and unique prescription names. `$write()` checks `HarvestImplementations`: `MgmtArea` from 0 to 65535, a defined `Prescription`, a `HarvestArea` above 0% and at most 100% (a number is a percentage, `"10%Stands"` a share of stands), and whole `BeginTime` and `EndTime`, with `EndTime` only after a `BeginTime` column and no earlier. A repeat interval that is not a multiple of `Timestep` warns with the interval LANDIS-II rounds it up to. Biomass Harvest carries `TimesToRepeat` and `RepeatExactCells` over to the next repeating prescription that leaves them out, so `$write()` now writes them for it.
+* `MagicHarvest` writes an absolute `HarvestExtensionParameterFile` relative to the scenario, and stops on `{none}` with other `ProcessArguments`, which Magic Harvest would drop. An empty `ProcessArguments` is written as `""`.
+* `validate_landis_scenario()` checks Biomass Harvest and Magic Harvest against the rest of the scenario:
+  - Species in prescription tables and `Plant` lines must be core species.
+  - A `FireHazard` ranking needs Dynamic Fuels.
+  - `EndTime` must not be after `Duration`, and a prescription applied twice to a management area for the same years stops.
+  - A stand in two management areas that both have implementations stops.
+  - A prescription that thins by percentage stops when Land Use Plus, with `InsectDefoliation` as its last tree change, loads before Biomass Harvest, or Magic Harvest re-reads the file: the thinning would remove whole cohorts.
+  - Prescriptions that would never harvest warn: `TimeSinceLastFire` or `TimeSinceLastWind` with no extension that records it, `PresalvageYears` without Climate BDA, a `MinimumAge` above every species' longevity, an implementation with no harvest step in its years, and a management area on no active cell.
+  - Magic Harvest needs a Biomass Harvest, and when it re-initialises, the file it re-reads must be a Biomass Harvest file.
+
 # landisutils 0.0.200
 
 ## Extension inputs

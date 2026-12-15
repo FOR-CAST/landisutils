@@ -493,3 +493,441 @@ testthat::test_that("Prescriptions take one prescription, a list, or NULL, and n
   testthat::expect_identical(ext$Prescriptions, list())
   testthat::expect_error(ext$Prescriptions <- list(rx1, "B"), "HarvestPrescription")
 })
+
+## Library-Harvest-Mgmt 49c6f81, src/InputParametersParser.cs: the ranking requirements are
+## InputVar<ushort> (:373-470), MinTimeSinceDamage and the repeat values InputVar<int> (:237-296).
+.rx_args <- list(
+  name = "R",
+  StandRanking = "MaxCohortAge",
+  SiteSelection = "Complete",
+  CohortsRemoved = "ClearCut"
+)
+
+testthat::test_that("prescription ages and years must be whole numbers LANDIS-II can read", {
+  rx <- function(...) do.call(harvestPrescription, utils::modifyList(.rx_args, list(...)))
+  testthat::expect_error(
+    rx(MinimumAge = 5.5),
+    "Prescription R: MinimumAge must be a whole number from 0 to 65535; got 5.5",
+    fixed = TRUE
+  )
+  testthat::expect_error(
+    rx(StandAdjacency = 70000, AdjacencyType = "StandAge"),
+    "Prescription R: StandAdjacency must be a whole number from 0 to 65535; got 70000",
+    fixed = TRUE
+  )
+  testthat::expect_error(
+    rx(MinTimeSinceDamage = 1.5),
+    "Prescription R: MinTimeSinceDamage must be a whole number",
+    fixed = TRUE
+  )
+  testthat::expect_error(
+    rx(MultipleRepeat = 7.5),
+    "Prescription R: MultipleRepeat must be a whole number",
+    fixed = TRUE
+  )
+  testthat::expect_error(
+    rx(MultipleRepeat = 10, TimesToRepeat = 1),
+    "Prescription R: TimesToRepeat must be a whole number from 2 to",
+    fixed = TRUE
+  )
+  testthat::expect_error(
+    rx(TimesToRepeat = 3),
+    "Prescription R: TimesToRepeat is read only after MultipleRepeat",
+    fixed = TRUE
+  )
+  testthat::expect_error(
+    rx(MaximumAge = 20, MinimumAge = 30),
+    "Prescription R: MaximumAge (20) is below MinimumAge (30)",
+    fixed = TRUE
+  )
+})
+
+testthat::test_that("PresalvageYears after an Economic or FireHazard table is refused", {
+  ## the table is read until a name in a list that lacks PresalvageYears (parser :373-380, 482-496)
+  testthat::expect_error(
+    harvestPrescription(
+      name = "R",
+      StandRanking = "FireHazard",
+      FireHazardTable = data.frame(FuelType = 1L, FuelTypeRank = 10L),
+      PresalvageYears = 5L,
+      SiteSelection = "Complete",
+      CohortsRemoved = "ClearCut"
+    ),
+    "Prescription R: PresalvageYears cannot follow a FireHazard ranking table",
+    fixed = TRUE
+  )
+})
+
+testthat::test_that("stand-adjacency settings come together, and the set-aside warns", {
+  rx <- function(...) do.call(harvestPrescription, utils::modifyList(.rx_args, list(...)))
+  msg <- "Prescription R: StandAdjacency and AdjacencyType must be given together"
+  testthat::expect_error(rx(StandAdjacency = 10), msg, fixed = TRUE)
+  testthat::expect_error(rx(AdjacencyType = "StandAge"), msg, fixed = TRUE)
+  testthat::expect_error(
+    rx(AdjacencyNeighborSetAside = 10),
+    "Prescription R: AdjacencyNeighborSetAside is read only after StandAdjacency",
+    fixed = TRUE
+  )
+  ## HM src/ManagementArea.cs:358-387 compares the requirement's type name with a string it never
+  ## equals, so the set-aside is never applied
+  testthat::expect_warning(
+    rx(StandAdjacency = 10, AdjacencyType = "StandAge", AdjacencyNeighborSetAside = 10),
+    "Prescription R: AdjacencyNeighborSetAside has no effect",
+    fixed = TRUE
+  )
+})
+
+testthat::test_that("a TimeSinceDisturbance ranking takes either or both disturbance times", {
+  rx <- function(...) {
+    do.call(
+      harvestPrescription,
+      utils::modifyList(.rx_args, list(StandRanking = "TimeSinceDisturbance", ...))
+    )
+  }
+  both <- rx(TimeSinceLastFire = 10, TimeSinceLastWind = 20)
+  testthat::expect_identical(c(both$TimeSinceLastFire, both$TimeSinceLastWind), c(10, 20))
+  testthat::expect_error(
+    rx(),
+    "Prescription R: a TimeSinceDisturbance ranking needs TimeSinceLastFire or TimeSinceLastWind",
+    fixed = TRUE
+  )
+})
+
+testthat::test_that("stand-spread sizes must be finite, with a maximum above 0", {
+  rx <- function(...) {
+    do.call(
+      harvestPrescription,
+      utils::modifyList(.rx_args, list(SiteSelection = "PartialStandSpread", ...))
+    )
+  }
+  ## StandSpreading.cs:142-158: "Max target harvest size must be positive"
+  testthat::expect_error(
+    rx(MinTargetSize = 0, MaxTargetSize = 0),
+    "MaxTargetSize > 0",
+    fixed = TRUE
+  )
+  testthat::expect_error(
+    rx(MinTargetSize = 1, MaxTargetSize = Inf),
+    "is.finite(MaxTargetSize)",
+    fixed = TRUE
+  )
+})
+
+testthat::test_that("Plant lists each species once, and PlantOnly without Plant warns", {
+  rx <- function(...) do.call(harvestPrescription, utils::modifyList(.rx_args, list(...)))
+  ## SH src/BasicParameterParser.cs:377-415: "The species {0} appears more than once."
+  testthat::expect_error(
+    rx(Plant = c("abiebals pinubank", "abiebals")),
+    "Prescription R: Plant lists a species more than once: abiebals",
+    fixed = TRUE
+  )
+  testthat::expect_error(
+    rx(
+      SingleRepeat = 10,
+      SingleRepeatCohortsRemoved = "ClearCut",
+      SingleRepeatPlant = c("pinubank", "pinubank")
+    ),
+    "Prescription R: SingleRepeatPlant lists a species more than once: pinubank",
+    fixed = TRUE
+  )
+  ## MultiSpeciesCohortSelector.cs:54-60: PlantOnly selects no cohorts, so without species to plant
+  ## the prescription does nothing
+  testthat::expect_warning(
+    rx(CohortsRemoved = "PlantOnly"),
+    "Prescription R: CohortsRemoved PlantOnly without Plant removes and plants nothing",
+    fixed = TRUE
+  )
+  testthat::expect_warning(
+    rx(SingleRepeat = 10, SingleRepeatCohortsRemoved = "PlantOnly"),
+    "Prescription R: SingleRepeat CohortsRemoved PlantOnly without SingleRepeatPlant",
+    fixed = TRUE
+  )
+  testthat::expect_no_warning(rx(CohortsRemoved = "PlantOnly", Plant = "pinubank"))
+})
+
+## HM src/InputParametersParser.cs:500-585 (economic and fire-hazard rows), :599-688 (forest-type
+## rows); Library-Site-Harvest 525e886 src/BasicParameterParser.cs:105-262, 317-369 (species lists).
+testthat::test_that("economic and fire-hazard tables are checked as the parser reads them", {
+  rx <- function(...) do.call(harvestPrescription, utils::modifyList(.rx_args, list(...)))
+  econ <- data.frame(
+    Species = c("acersacc", "acersacc", "acerrubr"),
+    EconomicRank = c(100, 150, 50),
+    MinimumAge = c(60, 60, 5.5)
+  )
+  err <- tryCatch(rx(StandRanking = "Economic", EconomicRankTable = econ), error = conditionMessage)
+  testthat::expect_match(err, "Prescription R tables that LANDIS-II would reject", fixed = TRUE)
+  testthat::expect_match(err, "EconomicRankTable: species listed twice: acersacc", fixed = TRUE)
+  testthat::expect_match(
+    err,
+    "EconomicRankTable: EconomicRank must be a whole number from 0 to 100: acersacc (150)",
+    fixed = TRUE
+  )
+  testthat::expect_match(
+    err,
+    "EconomicRankTable: MinimumAge must be a whole number from 0 to 65535: acerrubr (5.5)",
+    fixed = TRUE
+  )
+  testthat::expect_error(
+    rx(StandRanking = "Economic", EconomicRankTable = econ[0, ]),
+    "EconomicRankTable: no rows",
+    fixed = TRUE
+  )
+
+  fh <- data.frame(FuelType = c(1, 1, 150), FuelTypeRank = c(10, 20, 101))
+  err <- tryCatch(rx(StandRanking = "FireHazard", FireHazardTable = fh), error = conditionMessage)
+  testthat::expect_match(err, "FireHazardTable: fuel type listed twice: 1", fixed = TRUE)
+  testthat::expect_match(
+    err,
+    "FireHazardTable: FuelType must be a whole number from 0 to 149: 150",
+    fixed = TRUE
+  )
+  testthat::expect_match(
+    err,
+    "FireHazardTable: FuelTypeRank must be a whole number from 0 to 100: 150 (101)",
+    fixed = TRUE
+  )
+})
+
+testthat::test_that("forest-type tables are checked as the parser reads them", {
+  rx <- function(ft) do.call(harvestPrescription, c(.rx_args, list(ForestTypeTable = ft)))
+  ft <- data.frame(
+    InclusionRule = c("Required", "Forbidden", "Optional", "Optional"),
+    AgeRange = c("40-200", "1-40", "10", "20-30"),
+    PercentCells = c("highest", "50", "40%", "Highest"),
+    Species = c("abiebals piceglau", "pinubank", "abiebals", "pinubank")
+  )
+  testthat::expect_s3_class(rx(ft), "HarvestPrescription")
+
+  bad <- data.frame(
+    InclusionRule = c("required", "Optional", "Required", "Required"),
+    AgeRange = c("0-50", "50-10", "10-", "70000"),
+    PercentCells = c("50.5", "120", "50", "50"),
+    Species = c("abiebals abiebals", "pinubank", "abiebals", "pinubank")
+  )
+  err <- tryCatch(rx(bad), error = conditionMessage)
+  testthat::expect_match(
+    err,
+    "ForestTypeTable: InclusionRule must be Optional, Required or Forbidden: row 1 (required)",
+    fixed = TRUE
+  )
+  testthat::expect_match(
+    err,
+    "ForestTypeTable: AgeRange must be an age or a range a-b, 1 <= a <= b <= 65535: row 1 (0-50), row 2 (50-10), row 3 (10-), row 4 (70000)",
+    fixed = TRUE
+  )
+  ## InclusionRule.cs:33-41 reads any other text as `highest`
+  testthat::expect_match(
+    err,
+    "ForestTypeTable: PercentCells must be highest or a whole number from 0 to 100: row 1 (50.5), row 2 (120)",
+    fixed = TRUE
+  )
+  testthat::expect_match(
+    err,
+    "ForestTypeTable: species listed twice in a row: row 1 (abiebals)",
+    fixed = TRUE
+  )
+  testthat::expect_match(
+    err,
+    "ForestTypeTable: one Optional row, where LANDIS-II needs none or more than one",
+    fixed = TRUE
+  )
+})
+
+testthat::test_that("species-list cohorts are checked as the parser reads them", {
+  ok <- landisutils:::.harvestCohortsOk
+  for (x in c(
+    "All",
+    "AllExceptOldest",
+    "1/3",
+    "10",
+    "10-50",
+    "10-50(30%)",
+    "10 (50%) 20-30 ( 25 % )",
+    "1-65535(0%)"
+  )) {
+    testthat::expect_true(ok(x), label = x)
+  }
+  for (x in c(
+    "all",
+    "1/0",
+    "All 10",
+    "0",
+    "50-10",
+    "10-50 40",
+    "10(150%)",
+    "10 10",
+    "10(50)",
+    "abc",
+    "",
+    "70000"
+  )) {
+    testthat::expect_false(ok(x), label = x)
+  }
+
+  sl <- data.frame(Species = c("abiebals", "abiebals", "pinubank"), Cohorts = c("All", "10", "0"))
+  err <- tryCatch(
+    do.call(
+      harvestPrescription,
+      utils::modifyList(.rx_args, list(CohortsRemoved = "SpeciesList", SpeciesList = sl))
+    ),
+    error = conditionMessage
+  )
+  testthat::expect_match(err, "SpeciesList: species listed twice: abiebals", fixed = TRUE)
+  testthat::expect_match(err, "SpeciesList: Cohorts LANDIS-II cannot read", fixed = TRUE)
+  testthat::expect_match(err, "pinubank (0)", fixed = TRUE)
+  testthat::expect_error(
+    do.call(
+      harvestPrescription,
+      utils::modifyList(
+        .rx_args,
+        list(
+          SingleRepeat = 10,
+          SingleRepeatCohortsRemoved = "SpeciesList",
+          SingleRepeatSpeciesList = sl[0, ]
+        )
+      )
+    ),
+    "SingleRepeatSpeciesList: no rows",
+    fixed = TRUE
+  )
+})
+
+## A BiomassHarvest in `dir`, with placeholder management-area and stand maps.
+.bh_ext <- function(dir, rx = list(do.call(harvestPrescription, .rx_args)), impl = NULL, ...) {
+  maps <- file.path(dir, c("mgmt.tif", "stands.tif"))
+  for (f in maps) {
+    writeLines("", f)
+  }
+  BiomassHarvest$new(
+    path = dir,
+    Timestep = 5L,
+    ManagementAreas = maps[[1L]],
+    Stands = maps[[2L]],
+    Prescriptions = rx,
+    HarvestImplementations = impl %||%
+      data.frame(MgmtArea = 1L, Prescription = rx[[1L]]$name, HarvestArea = "10%"),
+    ...
+  )
+}
+
+## Library-Utilities 1293ebe src/OutputPath.cs:34-123 with HM src/MapNames.cs:14-34.
+testthat::test_that("map templates need {timestep} and no other variable", {
+  dir <- withr::local_tempdir("test_BiomassHarvest_maps_")
+  testthat::expect_error(
+    .bh_ext(dir, PrescriptionMaps = "harvest/rx.tif"),
+    "PrescriptionMaps: the template must include {timestep}; got harvest/rx.tif",
+    fixed = TRUE
+  )
+  testthat::expect_error(
+    .bh_ext(dir, BiomassMaps = "harvest/{year}-{timestep}.tif"),
+    "BiomassMaps: unknown template variable {year}",
+    fixed = TRUE
+  )
+  ext <- .bh_ext(dir, PrescriptionMaps = "harvest/{LEFT-BRACE}rx-{timestep}.tif")
+  testthat::expect_identical(ext$PrescriptionMaps, "harvest/{LEFT-BRACE}rx-{timestep}.tif")
+  ## the parser requires PrescriptionMaps (InputParametersParser.cs:149-151); BiomassMaps is optional
+  testthat::expect_error(ext$PrescriptionMaps <- NULL, "PrescriptionMaps is required", fixed = TRUE)
+  ext$BiomassMaps <- NULL
+  testthat::expect_null(ext$BiomassMaps)
+})
+
+testthat::test_that("logs need a path, and prescription names must be unique", {
+  dir <- withr::local_tempdir("test_BiomassHarvest_names_")
+  testthat::expect_error(
+    .bh_ext(dir, EventLog = "  "),
+    "EventLog must be a non-blank file path",
+    fixed = TRUE
+  )
+  rx <- do.call(harvestPrescription, .rx_args)
+  ## InputParametersParser.cs:217-220: "The name {0} was previously used on line {1}"
+  testthat::expect_error(.bh_ext(dir, rx = list(rx, rx)), "repeated: R", fixed = TRUE)
+  ext <- .bh_ext(dir)
+  testthat::expect_error(ext$add_prescription(rx), "repeated: R", fixed = TRUE)
+})
+
+## InputParametersParser.cs:904-1030; UT src/Percentage.cs:105-118.
+testthat::test_that("harvest implementations are checked as the parser reads them", {
+  dir <- withr::local_tempdir("test_BiomassHarvest_impl_")
+  impl <- data.frame(
+    MgmtArea = c(70000, 1, 1, 2),
+    Prescription = c("R", "Nope", "R", "R"),
+    HarvestArea = c("0%", "150%", "10%", "20%Stands"),
+    BeginTime = c(-1, 0, NA, 10),
+    EndTime = c(10, 10, 20, 5)
+  )
+  err <- tryCatch(.bh_ext(dir, impl = impl)$write(), error = conditionMessage)
+  testthat::expect_match(err, "HarvestImplementations that LANDIS-II would reject", fixed = TRUE)
+  testthat::expect_match(
+    err,
+    "MgmtArea must be a whole number from 0 to 65535: row 1 (70000)",
+    fixed = TRUE
+  )
+  testthat::expect_match(err, "Prescription not defined: row 2 (Nope)", fixed = TRUE)
+  testthat::expect_match(err, "row 1 (0%), row 2 (150%)", fixed = TRUE)
+  testthat::expect_match(
+    err,
+    "BeginTime must be a whole number of years, 0 or more: row 1 (-1), row 3 (NA)",
+    fixed = TRUE
+  )
+  testthat::expect_match(
+    err,
+    "EndTime must be a whole number, BeginTime or more: row 4 (5)",
+    fixed = TRUE
+  )
+
+  testthat::expect_error(
+    .bh_ext(dir, impl = impl[3, c(1:3, 5)])$write(),
+    "HarvestImplementations: an EndTime column needs a BeginTime column",
+    fixed = TRUE
+  )
+
+  ok <- data.frame(MgmtArea = 1:2, Prescription = "R", HarvestArea = c(10, "20%Stands"))
+  ext <- .bh_ext(dir, impl = ok)
+  ext$write()
+  lines <- readLines(file.path(dir, ext$files[1]))
+  testthat::expect_true(all(c("1    R    10%", "2    R    20%Stands") %in% lines))
+})
+
+testthat::test_that("repeat intervals off the harvest timestep warn with the rounded interval", {
+  dir <- withr::local_tempdir("test_BiomassHarvest_repeat_")
+  rx <- do.call(harvestPrescription, c(.rx_args, list(MultipleRepeat = 7)))
+  ## InputParametersParser.cs:874-891 rounds the interval up to a multiple of Timestep
+  testthat::expect_warning(
+    .bh_ext(dir, rx = list(rx))$write(),
+    "Prescription R: MultipleRepeat 7 is not a multiple of Timestep 5; LANDIS-II rounds it up to 10",
+    fixed = TRUE
+  )
+})
+
+testthat::test_that("repeat settings do not carry over to later prescriptions", {
+  ## InputParametersParser.cs:209-213, 277-306 keeps TimesToRepeat and RepeatExactCells from one
+  ## MultipleRepeat prescription to the next that leaves them out
+  dir <- withr::local_tempdir("test_BiomassHarvest_carry_")
+  first <- harvestPrescription(
+    name = "First",
+    StandRanking = "MaxCohortAge",
+    SiteSelection = "PatchCutting",
+    PatchPercentage = 50,
+    PatchSize = 4,
+    CohortsRemoved = "ClearCut",
+    MultipleRepeat = 10,
+    TimesToRepeat = 3,
+    RepeatExactCells = FALSE
+  )
+  later <- do.call(
+    harvestPrescription,
+    utils::modifyList(.rx_args, list(name = "Later", MultipleRepeat = 10))
+  )
+
+  block <- function(rx) {
+    ext <- .bh_ext(dir, rx = rx)
+    ext$write()
+    lines <- trimws(readLines(file.path(dir, ext$files[1])))
+    at <- grep("^Prescription +Later", lines)
+    lines[at:length(lines)]
+  }
+  after <- block(list(first, later))
+  testthat::expect_true(all(c("TimesToRepeat    -1", "RepeatExactCells    yes") %in% after))
+  before <- block(list(later, first))
+  testthat::expect_false(any(grepl("^TimesToRepeat    -1", before)))
+})

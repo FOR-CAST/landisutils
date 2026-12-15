@@ -71,3 +71,39 @@ testthat::test_that("MagicHarvest write() requires required fields", {
 
   withr::deferred_run()
 })
+
+testthat::test_that("the harvest parameter file is written relative to the extension directory", {
+  tmp_pth <- withr::local_tempdir("test_MagicHarvest_")
+  ext <- MagicHarvest$new(
+    path = tmp_pth,
+    HarvestExtensionParameterFile = file.path(tmp_pth, "biomass-harvest.txt")
+  )
+  testthat::expect_identical(unname(ext$HarvestExtensionParameterFile), "biomass-harvest.txt")
+})
+
+testthat::test_that("{none} must be the whole ProcessArguments value", {
+  ## LANDIS-II-Magic-Harvest 4def8fc src/PlugIn.cs:111-112 drops every argument when the value
+  ## contains {none} anywhere
+  tmp_pth <- withr::local_tempdir("test_MagicHarvest_")
+  testthat::expect_error(
+    MagicHarvest$new(path = tmp_pth, ProcessArguments = "run.py {none}"),
+    "ProcessArguments: {none} drops every argument, so it must be the whole value; got run.py {none}",
+    fixed = TRUE
+  )
+})
+
+testthat::test_that("an empty ProcessArguments is written as an empty quoted value", {
+  ## ProcessArguments is required (src/InputParametersParser.cs:67-70); a keyword with no value
+  ## fails as "Missing value", and "" reads as the empty string
+  tmp_pth <- withr::local_tempdir("test_MagicHarvest_")
+  ext <- MagicHarvest$new(
+    path = tmp_pth,
+    Timestep = 10L,
+    HarvestExtensionParameterFile = "biomass-harvest.txt",
+    ProcessToLaunch = "python",
+    ProcessArguments = ""
+  )
+  ext$write()
+  contents <- readLines(file.path(tmp_pth, ext$files[1]))
+  testthat::expect_true('ProcessArguments    ""' %in% contents)
+})

@@ -112,3 +112,16 @@ test_that("LandisScenario$list_extensions() returns the extensions of the given 
   )
   expect_null(unlist(scen$list_extensions("no-such-type")))
 })
+
+test_that("an extension Timestep must be a whole number of years, 1 or more", {
+  ## every LANDIS-II extension reads Timestep as InputVar<int>: 5.5 fails the parse, where R once
+  ## wrote 5
+  tmp_pth <- withr::local_tempdir("test_LandisExtension_")
+  expect_error(
+    OriginalWind$new(path = tmp_pth, Timestep = 5.5),
+    "Timestep must be a whole number from 1 to 2147483647; got 5.5",
+    fixed = TRUE
+  )
+  expect_error(OriginalWind$new(path = tmp_pth, Timestep = 0), "Timestep must be", fixed = TRUE)
+  expect_identical(OriginalWind$new(path = tmp_pth, Timestep = 10)$Timestep, 10L)
+})

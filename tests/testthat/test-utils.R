@@ -84,3 +84,42 @@ testthat::test_that(".checkValue() names the range a value must fall in", {
     fixed = TRUE
   )
 })
+
+## The Landis.Utilities string reader (Library-Utilities 1293ebe, src/String.cs:50-96) reads a
+## value that starts with a quote up to the next same quote, taking only \" and \' as escapes; any
+## other value is one word, quotes and all.
+testthat::test_that("insertValue() quotes strings with whitespace and escapes their quotes", {
+  testthat::expect_identical(as.character(insertValue("X", "a b")), c('X    "a b"', ""))
+  testthat::expect_identical(
+    as.character(insertValue("X", 'run "a b"', blank_line = FALSE)),
+    'X    "run \\"a b\\""'
+  )
+  testthat::expect_identical(as.character(insertValue("X", 'a"b', blank_line = FALSE)), 'X    a"b')
+})
+
+testthat::test_that("insertValue() quotes a string that starts with a quote, and an empty string", {
+  testthat::expect_identical(
+    as.character(insertValue("X", "'x", blank_line = FALSE)),
+    "X    \"'x\""
+  )
+  testthat::expect_identical(
+    as.character(insertValue("X", '"x', blank_line = FALSE)),
+    'X    "\\"x"'
+  )
+  testthat::expect_identical(as.character(insertValue("X", "", blank_line = FALSE)), 'X    ""')
+})
+
+testthat::test_that("insertValue() refuses strings LANDIS-II cannot read back", {
+  testthat::expect_error(insertValue("X", "a<<b"), "X: `<<` starts a comment", fixed = TRUE)
+  testthat::expect_error(insertValue("X", "a b\\"), "X: a backslash before", fixed = TRUE)
+  testthat::expect_error(insertValue("X", "a \\'b"), "X: a backslash before", fixed = TRUE)
+  ## a word needs no quotes, so its backslashes are read as written
+  testthat::expect_identical(as.character(insertValue("X", "a\\", blank_line = FALSE)), "X    a\\")
+})
+
+testthat::test_that(".checkTemplate() takes one template", {
+  chk <- landisutils:::.checkTemplate
+  testthat::expect_null(chk(NULL, "X"))
+  testthat::expect_error(chk(1, "X"), "X must be one file-name template", fixed = TRUE)
+  testthat::expect_error(chk(c("a", "b"), "X"), "X must be one file-name template", fixed = TRUE)
+})
