@@ -18,8 +18,8 @@ LANDIS-II Magic Harvest v2 Extension User Guide
 \section{Active bindings}{
   \if{html}{\out{<div class="r6-active-bindings">}}
   \describe{
-    \item{\code{HarvestExtensionParameterFile}}{Character. Relative path to the
-wrapped harvest extension's parameter file.}
+    \item{\code{HarvestExtensionParameterFile}}{Character. Path to the
+wrapped harvest extension's parameter file, relative to \code{path}.}
 
     \item{\code{ProcessToLaunch}}{Character. Program name to execute.}
 
@@ -65,8 +65,9 @@ only accepts boolean tokens here, not \code{yes}/\code{no}.}
     \describe{
       \item{\code{path}}{Character. Directory path.}
       \item{\code{Timestep}}{Integer. Years between Magic Harvest invocations.}
-      \item{\code{HarvestExtensionParameterFile}}{Character. Relative path to the
-wrapped harvest extension's parameter file (e.g. a Biomass Harvest \code{.txt}).}
+      \item{\code{HarvestExtensionParameterFile}}{Character. Path to the
+wrapped harvest extension's parameter file (e.g. a Biomass Harvest \code{.txt}),
+relative to \code{path}; an absolute path is written relative to \code{path}.}
       \item{\code{ProcessToLaunch}}{Character. Program name to execute
 (e.g. \code{"python"}, \code{"Rscript"}); must be callable from the shell.}
       \item{\code{ProcessArguments}}{Character. Arguments passed to the process;

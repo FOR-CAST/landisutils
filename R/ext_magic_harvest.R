@@ -17,8 +17,9 @@ MagicHarvest <- R6Class(
   public = list(
     #' @param path Character. Directory path.
     #' @param Timestep Integer. Years between Magic Harvest invocations.
-    #' @param HarvestExtensionParameterFile Character. Relative path to the
-    #'   wrapped harvest extension's parameter file (e.g. a Biomass Harvest `.txt`).
+    #' @param HarvestExtensionParameterFile Character. Path to the
+    #'   wrapped harvest extension's parameter file (e.g. a Biomass Harvest `.txt`),
+    #'   relative to `path`; an absolute path is written relative to `path`.
     #' @param ProcessToLaunch Character. Program name to execute
     #'   (e.g. `"python"`, `"Rscript"`); must be callable from the shell.
     #' @param ProcessArguments Character. Arguments passed to the process;
@@ -87,14 +88,19 @@ MagicHarvest <- R6Class(
   ),
 
   active = list(
-    #' @field HarvestExtensionParameterFile Character. Relative path to the
-    #'   wrapped harvest extension's parameter file.
+    #' @field HarvestExtensionParameterFile Character. Path to the
+    #'   wrapped harvest extension's parameter file, relative to `path`.
     HarvestExtensionParameterFile = function(value) {
       if (missing(value)) {
         return(private$.HarvestExtensionParameterFile)
       } else {
         if (!is.null(value)) {
           stopifnot(is.character(value), length(value) == 1L, nzchar(value))
+        }
+        ## Magic Harvest opens it from the scenario directory (src/PlugIn.cs:186-195): a relative
+        ## name is kept as given, an absolute path written relative to `path`.
+        if (!is.null(value) && fs::is_absolute_path(value)) {
+          value <- .relPath(value, self$path)
         }
         private$.HarvestExtensionParameterFile <- value
       }
@@ -119,6 +125,15 @@ MagicHarvest <- R6Class(
       } else {
         if (!is.null(value)) {
           stopifnot(is.character(value), length(value) == 1L)
+          ## LANDIS-II-Magic-Harvest 4def8fc src/PlugIn.cs:111-112 drops every argument when the
+          ## value contains {none} anywhere
+          if (grepl("{none}", value, fixed = TRUE) && trimws(value) != "{none}") {
+            stop(
+              "ProcessArguments: {none} drops every argument, so it must be the whole value; got ",
+              value,
+              call. = FALSE
+            )
+          }
         }
         private$.ProcessArguments <- value
       }
