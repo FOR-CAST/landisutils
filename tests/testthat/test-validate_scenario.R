@@ -534,6 +534,208 @@ test_that("dynamic files in years Dynamic Fire never reaches warn and are not re
   expect_identical(problems, character(0))
 })
 
+test_that("a fire region with code 0 is a fire region to Dynamic Fire", {
+  skip_if_not_installed("terra")
+  dir <- local_landis_scenario()
+  nr <- 6L
+  nc <- 5L
+  active <- as.vector(t(.landis_test_mask(nr, nc)))
+  fire <- ifelse(active, 1L, 0L)
+  fire[which(active)[[1L]]] <- 0L
+  .landis_write_map(fs::path(dir, "fire-ecoregions.tif"), fire, nr, nc)
+  ## an active cell of code 0 with no row: reported once, as a cell with no fire region
+  problems <- validate_landis_scenario(dir, error = FALSE)
+  expect_match(problems, "1 cell(s) are active in the ecoregions map", all = FALSE, fixed = TRUE)
+  expect_no_match(problems, "no FireSizesTable row", fixed = TRUE)
+
+  ## Dynamic Fire reads code 0 on an active cell as a region when the table lists it
+  ## (FireRegions.cs:36-52)
+  .set_fire_sizes(
+    dir,
+    c(
+      "0    fire0    4    0.1    50    85    100    0.5    92    120    0.5    120    120    0.5    2    0.5",
+      "1    fire1    4    0.1    50    85    100    0.5    92    120    0.5    120    120    0.5    2    0.5"
+    )
+  )
+  expect_identical(validate_landis_scenario(dir, error = FALSE), character(0))
+
+  ## and a dynamic map with 0 on an active cell needs that row too
+  dir <- local_landis_scenario()
+  .landis_write_map(fs::path(dir, "fire-eco-2.tif"), fire, nr, nc)
+  .add_fire_lines(dir, c("DynamicEcoregionTable", "2    fire-eco-2.tif", ""))
+  expect_match(
+    validate_landis_scenario(dir, error = FALSE),
+    paste0(
+      "dynamic-fire.txt [DynamicEcoregionTable]: fire-eco-2.tif: codes on active cells with no ",
+      "FireSizesTable row (LANDIS-II stops with \"Unknown map code\"): 0"
+    ),
+    all = FALSE,
+    fixed = TRUE
+  )
+})
+
+## Swap the fixture's Dynamic Fire and Dynamic Fuels for an Original Fire laid out as the Core8 input
+## (testings/Core8.0-OriginalFire5.0/original-fire.txt, Extension-Base-Fire@59a3f9a): its regions,
+## curves and damage table, its fire map `ecoregions.tif` (codes 1 and 2 on active cells), and
+## `lines` inserted before FuelCurveTable. `regions` replaces the region rows.
+.add_original_fire <- function(
+  dir,
+  lines = character(0),
+  regions = c(
+    "    eco1       1    100    4    400    0.001    100",
+    "    eco2       2    200    6    600    0.001     50"
+  )
+) {
+  writeLines(
+    c(
+      'LandisData  "Original Fire"',
+      "Timestep  5",
+      "Species_CSV_File  original-fire-species.csv",
+      regions,
+      "InitialFireRegionsMap    ecoregions.tif",
+      lines,
+      "FuelCurveTable",
+      "    eco1       10   20   50   70   120",
+      "    eco2        5   15   20   -1    -1",
+      "WindCurveTable",
+      "    eco1       -1   -1    1   10   20",
+      "    eco2        1    5   15   20   30",
+      "FireDamageTable",
+      "     20%               -2",
+      "     50%               -1",
+      "     85%                0",
+      "    100%                1",
+      "MapNames    fire/original-fire-severity-{timestep}.tif",
+      "LogFile    fire/original-fire-log.csv",
+      "SummaryLogFile    fire/original-fire-summary-log.csv"
+    ),
+    fs::path(dir, "original-fire.txt")
+  )
+  writeLines(
+    c("SpeciesCode,FireTolerance", "abiebals,1", "picemari,2", "pinubank,3"),
+    fs::path(dir, "original-fire-species.csv")
+  )
+  ## a second call rewrites the config only
+  scen <- fs::path(dir, "scenario.txt")
+  s <- readLines(scen)
+  at <- grep("Dynamic Fire System|Dynamic Fuel System", s)
+  if (length(at) > 0L) {
+    s[[at[[1L]]]] <- '   "Original Fire"    original-fire.txt'
+    writeLines(s[-at[-1L]], scen)
+  }
+  manifest <- fs::path(dir, "output_manifest.txt")
+  writeLines(
+    union(
+      readLines(manifest),
+      c("fire/original-fire-log.csv", "fire/original-fire-summary-log.csv")
+    ),
+    manifest
+  )
+  invisible(dir)
+}
+
+test_that("an Original Fire scenario laid out as Core8 validates", {
+  skip_if_not_installed("terra")
+  dir <- .add_original_fire(local_landis_scenario())
+  expect_no_warning(problems <- validate_landis_scenario(dir, error = FALSE))
+  expect_identical(problems, character(0))
+})
+
+test_that("an Original Fire species table must list core species once, with whole tolerances", {
+  skip_if_not_installed("terra")
+  dir <- .add_original_fire(local_landis_scenario())
+  writeLines(
+    c("SpeciesCode,FireTolerance", "abiebals,1", "picemari,1.5", "acerrubr,1"),
+    fs::path(dir, "original-fire-species.csv")
+  )
+  expect_warning(
+    problems <- validate_landis_scenario(dir, error = FALSE),
+    "core species with no row, which Original Fire gives values of 0: pinubank",
+    fixed = TRUE
+  )
+  at <- "original-fire.txt [Species_CSV_File]: "
+  expect_match(
+    problems,
+    paste0(at, "not in the core species file: acerrubr"),
+    all = FALSE,
+    fixed = TRUE
+  )
+  expect_match(
+    problems,
+    paste0(at, "FireTolerance must be a whole number: picemari (1.5)"),
+    all = FALSE,
+    fixed = TRUE
+  )
+})
+
+test_that("Original Fire map codes on active cells must be region MapCodes, 0 included", {
+  skip_if_not_installed("terra")
+  nr <- 6L
+  nc <- 5L
+  active <- as.vector(t(.landis_test_mask(nr, nc)))
+  fire <- ifelse(active, 1L, 0L)
+  fire[which(active)[1:2]] <- c(0L, 3L)
+  dir <- .add_original_fire(local_landis_scenario())
+  .landis_write_map(fs::path(dir, "fire-regions.tif"), fire, nr, nc)
+  f <- fs::path(dir, "original-fire.txt")
+  writeLines(sub("ecoregions.tif", "fire-regions.tif", readLines(f), fixed = TRUE), f)
+  msg <- paste0(
+    "codes on active cells that are no fire region's MapCode (Original Fire stops with ",
+    "\"mapCode = <code>\"): "
+  )
+  expect_match(
+    validate_landis_scenario(dir, error = FALSE),
+    paste0("original-fire.txt [InitialFireRegionsMap]: ", msg, "0, 3"),
+    all = FALSE,
+    fixed = TRUE
+  )
+
+  ## a region with MapCode 0 takes the active cells of code 0
+  .add_original_fire(
+    dir,
+    regions = c(
+      "    eco0       0    100    4    400    0.001    100",
+      "    eco1       1    100    4    400    0.001    100",
+      "    eco3       3    200    6    600    0.001     50"
+    )
+  )
+  writeLines(sub("ecoregions.tif", "fire-regions.tif", readLines(f), fixed = TRUE), f)
+  expect_no_match(validate_landis_scenario(dir, error = FALSE), "no fire region's MapCode")
+})
+
+test_that("Original Fire dynamic maps are checked in the years it reads them", {
+  skip_if_not_installed("terra")
+  nr <- 6L
+  nc <- 5L
+  fire <- ifelse(as.vector(t(.landis_test_mask(nr, nc))), 4L, 0L)
+  dir <- local_landis_scenario()
+  .landis_write_map(fs::path(dir, "fire-regions-5.tif"), fire, nr, nc)
+  ## year 20 is the Core8 row, beyond the fixture's Duration of 10
+  .add_original_fire(
+    dir,
+    c(
+      "DynamicFireRegionTable    << Optional",
+      "   5    fire-regions-5.tif",
+      "   20    ecoregions.tif    << Optional"
+    )
+  )
+  expect_warning(
+    problems <- validate_landis_scenario(dir, error = FALSE),
+    paste0(
+      "original-fire.txt [DynamicFireRegionTable]: years Original Fire never reaches (Timestep 5, ",
+      "Duration 10), so their files are never read: 20"
+    ),
+    fixed = TRUE
+  )
+  expect_identical(
+    problems,
+    paste0(
+      "original-fire.txt [DynamicFireRegionTable]: fire-regions-5.tif: codes on active cells that ",
+      "are no fire region's MapCode (Original Fire stops with \"mapCode = <code>\"): 4"
+    )
+  )
+})
+
 test_that("fuel types Dynamic Fire's table lacks warn", {
   skip_if_not_installed("terra")
   dir <- local_landis_scenario()

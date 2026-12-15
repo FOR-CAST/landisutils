@@ -936,6 +936,18 @@ validate_landis_scenario <- function(
           exts
         )
       )
+    } else if (ext == "Original Fire") {
+      problems <- c(
+        problems,
+        .landis_check_original_fire(
+          path,
+          cfg,
+          refs,
+          masks,
+          core("Species"),
+          fs::path(path, scenario_file)
+        )
+      )
     } else if (ext == "Dynamic Fuel System") {
       problems <- c(problems, .landis_check_dynamic_fuels(path, cfg, exts))
     } else if (ext == "Biomass Succession") {
@@ -1040,14 +1052,18 @@ validate_landis_scenario <- function(
   ## The fire-ecoregions map must cover every cell the core considers active. LANDIS-II reads raw
   ## cell values and rejects any fire-region code that is not in the fire-size table, so a
   ## core-active cell sitting outside the fire-region polygons aborts the run with "Unknown map
-  ## code". align_fire_to_core() is what guarantees this; the check is that it was applied.
+  ## code". align_fire_to_core() is what guarantees this; the check is that it was applied. Code 0
+  ## is a fire region too where the FireSizesTable lists it (FireRegions.cs:36-52).
   fire_map <- refs[refs$directive == "InitialFireEcoregionsMap", ]
   eco_map <- refs[refs$directive == "EcoregionsMap", ]
   em <- if (nrow(eco_map) > 0L) masks[[eco_map$abs[[1L]]]] else NULL
-  if (nrow(fire_map) > 0L && !is.null(em)) {
+  sizes <- .landis_dynamic_fire_sizes(file)
+  gap_reported <- FALSE
+  if (nrow(fire_map) > 0L && !is.null(em) && !(is.data.frame(sizes) && 0 %in% sizes$EcoCode)) {
     fm <- masks[[fire_map$abs[[1L]]]]
     if (!is.null(fm) && length(fm$mask) == length(em$mask)) {
       gaps <- sum(em$mask & !fm$mask)
+      gap_reported <- gaps > 0L
       if (gaps > 0L) {
         problems <- c(
           problems,
@@ -1073,18 +1089,18 @@ validate_landis_scenario <- function(
       return(c(problems, sprintf("%s [%s]: no value given, which Dynamic Fire stops on", cfg, d)))
     }
   }
-  sizes <- .landis_dynamic_fire_sizes(file)
   if (!is.data.frame(sizes)) {
     return(c(problems, paste0(cfg, " [FireSizesTable]: ", sizes, recycle0 = TRUE)))
   }
   ## the codes on ecoregion-active cells: each must be a fire region (FireRegions.cs:41-52), and
   ## only these regions have sites to ignite. The map is read from the config, since the reference
-  ## list drops a path the ecoregions map already uses.
+  ## list drops a path the ecoregions map already uses. A 0 there is the gap reported above.
   fire_file <- fs::path(path, landis_directive(file, "InitialFireEcoregionsMap"))
   codes <- .landis_fire_codes(fire_file, em)
+  unlisted <- !codes %in% sizes$EcoCode & !(gap_reported & codes == 0)
   p <- .landisProblems()
   p$add(
-    !codes %in% sizes$EcoCode,
+    unlisted,
     "codes on active cells with no FireSizesTable row (LANDIS-II stops with \"Unknown map code\")",
     codes
   )
@@ -1098,7 +1114,15 @@ validate_landis_scenario <- function(
 
   ## each dynamic fire map, read in its year (PlugIn.cs:178-189), must hold only listed codes too
   eco <- .landis_dynamic_files(file, "DynamicEcoregionTable", c("GroundSlopeFile", "SeasonTable"))
-  for (f in .landis_dynamic_reached(eco, cfg, file, scenario, "DynamicEcoregionTable")) {
+  reached <- .landis_dynamic_reached(
+    eco,
+    cfg,
+    file,
+    scenario,
+    "DynamicEcoregionTable",
+    "Dynamic Fire"
+  )
+  for (f in reached) {
     codes_f <- .landis_fire_codes(fs::path(path, f), em)
     p <- .landisProblems()
     p$add(
@@ -1137,6 +1161,46 @@ validate_landis_scenario <- function(
       paste0(sizes$EcoName, " (Max ", sizes$Max, ")")[which(slow)],
       call. = FALSE
     )
+  }
+  problems
+}
+
+## Original Fire's species CSV, and the codes on ecoregion-active cells of its initial fire-region
+## map and of each dynamic map the run reaches. Each code, 0 included, must be the MapCode of a
+## region row, the rows between Species_CSV_File and InitialFireRegionsMap (Extension-Base-Fire
+## InputParameterParser.cs:55-140); FireRegions.cs:36-52 stops on any other with "mapCode = <code>".
+## The maps are read from the config, since the reference list drops a path the ecoregions map
+## already uses, as Core8's does.
+#' @keywords internal
+.landis_check_original_fire <- function(path, cfg, refs, masks, species_file, scenario) {
+  problems <- .landis_check_fire_species(path, cfg, "Original Fire", species_file)
+  file <- fs::path(path, cfg)
+  rows <- .landis_config_section(file, "Species_CSV_File", "InitialFireRegionsMap")
+  init <- landis_directive(file, "InitialFireRegionsMap", default = "")
+  if (is.null(rows) || !nzchar(init)) {
+    return(problems)
+  }
+  mapcodes <- suppressWarnings(as.numeric(vapply(rows, function(x) x[2L], "")))
+  eco_map <- refs[refs$directive == "EcoregionsMap", ]
+  em <- if (nrow(eco_map) > 0L) masks[[eco_map$abs[[1L]]]] else NULL
+  check <- function(f, where, prefix = "") {
+    codes <- .landis_fire_codes(fs::path(path, f), em)
+    p <- .landisProblems()
+    p$add(
+      !codes %in% mapcodes,
+      paste0(
+        "codes on active cells that are no fire region's MapCode (Original Fire stops with ",
+        "\"mapCode = <code>\")"
+      ),
+      codes
+    )
+    paste0(cfg, " [", where, "]: ", prefix, p$messages(), recycle0 = TRUE)
+  }
+  problems <- c(problems, check(init, "InitialFireRegionsMap"))
+  dyn <- .landis_dynamic_files(file, "DynamicFireRegionTable", "FuelCurveTable")
+  header <- "DynamicFireRegionTable"
+  for (f in .landis_dynamic_reached(dyn, cfg, file, scenario, header, "Original Fire")) {
+    problems <- c(problems, check(f, header, paste0(f, ": ")))
   }
   problems
 }
@@ -3151,8 +3215,10 @@ InitialDeadCoarseRootsMapName  0       50000   FALSE  FALSE
   df
 }
 
-## The distinct non-zero codes of fire map `file` on the cells active in ecoregion mask `em` (or on
-## all its non-zero cells without one). NULL when the map cannot be read or does not match `em`.
+## The distinct codes of fire map `file` on the cells active in ecoregion mask `em`, 0 included, as
+## the fire extensions read a code on every active cell (Dynamic Fire and Original Fire
+## FireRegions.cs:36-52). Without `em`, the non-zero codes of the map. NULL when the map cannot be
+## read or does not match `em`.
 .landis_fire_codes <- function(file, em) {
   r <- tryCatch(read_landis_raster(file), error = function(e) NULL)
   if (is.null(r)) {
@@ -3160,11 +3226,11 @@ InitialDeadCoarseRootsMapName  0       50000   FALSE  FALSE
   }
   v <- terra::values(r, mat = FALSE)
   v[is.na(v)] <- 0
-  active <- if (is.null(em)) rep(TRUE, length(v)) else em$mask
+  active <- if (is.null(em)) v != 0 else em$mask
   if (length(active) != length(v)) {
     return(NULL)
   }
-  sort(unique(v[active & v != 0]))
+  sort(unique(v[active]))
 }
 
 ## The Year and FileName rows of dynamic table `header` in config `file`, which runs to the first
@@ -3177,11 +3243,12 @@ InitialDeadCoarseRootsMapName  0       50000   FALSE  FALSE
   )
 }
 
-## The files of dynamic table `tbl` (from .landis_dynamic_files()) that the extension in `file`
-## reads. Each is swapped in only when its Year equals the current time at one of the extension's
-## time steps (Dynamic-Fire-System PlugIn.cs:178-199), so a Year that is not a multiple of Timestep,
-## or beyond the scenario's Duration, is never read; that warns.
-.landis_dynamic_reached <- function(tbl, cfg, file, scenario, header) {
+## The files of dynamic table `tbl` (from .landis_dynamic_files()) that extension `ext`, configured
+## in `file`, reads. Each is swapped in only when its Year equals the current time at one of the
+## extension's time steps (Dynamic-Fire-System PlugIn.cs:178-199, Base-Fire PlugIn.cs:92-99), so a
+## Year that is not a multiple of Timestep, or beyond the scenario's Duration, is never read; that
+## warns.
+.landis_dynamic_reached <- function(tbl, cfg, file, scenario, header, ext) {
   if (nrow(tbl) == 0L) {
     return(character(0))
   }
@@ -3195,7 +3262,9 @@ InitialDeadCoarseRootsMapName  0       50000   FALSE  FALSE
       cfg,
       " [",
       header,
-      "]: years Dynamic Fire never reaches (Timestep ",
+      "]: years ",
+      ext,
+      " never reaches (Timestep ",
       step,
       ", Duration ",
       duration,
@@ -3329,7 +3398,14 @@ InitialDeadCoarseRootsMapName  0       50000   FALSE  FALSE
   pf <- pf[match(c("spring", "summer", "fall"), tolower(vapply(season, `[[`, "", 1L)))]
   bui <- tolower(landis_directive(file, "BuildUpIndex")) %in% c("yes", "y", "true")
   dyn <- .landis_dynamic_files(file, "DynamicWeatherTable", "FuelTypeTable")
-  reached <- .landis_dynamic_reached(dyn, cfg, file, scenario, "DynamicWeatherTable")
+  reached <- .landis_dynamic_reached(
+    dyn,
+    cfg,
+    file,
+    scenario,
+    "DynamicWeatherTable",
+    "Dynamic Fire"
+  )
   files <- c(landis_directive(file, "InitialWeatherDatabase"), reached)
   at <- c(
     paste0(cfg, " [InitialWeatherDatabase]: "),
