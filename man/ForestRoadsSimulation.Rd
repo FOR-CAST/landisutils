@@ -141,40 +141,46 @@ user-guide form.}
       \item{\code{HeuristicForNetworkConstruction}}{Character. One of \code{"Random"},
 \code{"ClosestFirst"}, \code{"FarthestFirst"} (case-insensitive). Normalized on
 write to the form expected by the upstream parser
-(\code{"Closestfirst"}, \code{"Farthestfirst"}).}
-      \item{\code{SkiddingDistance}}{Numeric. Distance (m) wood can be skidded
-before requiring a road.}
+(\code{"Closestfirst"}, \code{"Farthestfirst"}). \code{"Random"} warns: this release of
+the extension builds no roads with it.}
+      \item{\code{SkiddingDistance}}{Integer. Distance (m) wood can be skidded
+before requiring a road; a whole number of 0 or more.}
       \item{\code{LoopingBehavior}}{Logical (or \code{"yes"}/\code{"no"}). Whether road
 looping is enabled.}
-      \item{\code{LoopingMinDistance, LoopingMaxDistance, LoopingMaxPercentageOfRoads, LoopingMaxCost, LoopingProbability}}{Numeric. Required when \code{LoopingBehavior} is truthy.}
+      \item{\code{LoopingMinDistance, LoopingMaxDistance, LoopingMaxPercentageOfRoads, LoopingMaxCost, LoopingProbability}}{Required when \code{LoopingBehavior} is truthy. \code{LoopingMaxCost} is a number
+of 0 or more; the others are whole numbers of 0 or more, the two
+percentages at most 100.}
       \item{\code{OutputsOfRoadNetworkMaps}}{Character. Output path for road-network
-raster maps.}
+raster maps, ending in \code{.tif}. The extension replaces the last 4
+characters with \verb{-<timestep>.tif}.}
       \item{\code{OutputsOfRoadLog}}{Character. Output directory for road-construction
 logs.}
       \item{\code{RasterOfBuildableZones}}{Character. Input raster path defining
 buildable zones.}
       \item{\code{InitialRoadNetworkMap}}{Character. Input raster path with the
 initial road network.}
-      \item{\code{DistanceCost}}{Numeric. Base cost per unit distance.}
+      \item{\code{DistanceCost}}{Numeric. Base cost per unit distance, 0 or more.}
       \item{\code{CoarseElevationRaster}}{Character. Coarse-elevation raster path.}
       \item{\code{CoarseElevationCosts}}{List of \code{ElevationCostRange} objects (see
-\code{\link[=elevationCostRange]{elevationCostRange()}}).}
+\code{\link[=elevationCostRange]{elevationCostRange()}}), each starting where the one before ends.}
       \item{\code{FineElevationRaster}}{(Optional) Character. Fine-elevation raster
 path; pass \code{NULL} or \code{"none"} to disable.}
       \item{\code{FineElevationCosts}}{(Optional) List of \code{ElevationCostRange}
 objects; required when \code{FineElevationRaster} is set.}
       \item{\code{CoarseWaterRaster}}{(Optional) Character. Coarse-water raster path.}
-      \item{\code{CoarseWaterCost}}{(Optional) Numeric. Required when
-\code{CoarseWaterRaster} is set.}
+      \item{\code{CoarseWaterCost}}{(Optional) Integer. Required when
+\code{CoarseWaterRaster} is set; a whole number of 0 or more.}
       \item{\code{FineWaterRaster}}{(Optional) Character. Fine-water raster path.}
-      \item{\code{FineWaterCost}}{(Optional) Numeric. Required when
-\code{FineWaterRaster} is set.}
+      \item{\code{FineWaterCost}}{(Optional) Integer. Required when
+\code{FineWaterRaster} is set; a whole number of 0 or more.}
       \item{\code{SoilsRaster}}{(Optional) Character. Soils raster path.}
       \item{\code{SimulationOfRoadAging}}{Logical (or \code{"yes"}/\code{"no"}).}
       \item{\code{SimulationOfWoodFlux}}{Logical (or \code{"yes"}/\code{"no"}).}
-      \item{\code{RoadTypes}}{List of \code{RoadType} objects (see \code{\link[=roadType]{roadType()}}).}
+      \item{\code{RoadTypes}}{List of \code{RoadType} objects (see \code{\link[=roadType]{roadType()}}), with
+unique IDs and \code{costMultiplier} increasing down the list. With
+\code{SimulationOfWoodFlux}, each flux range starts where the one before ends.}
       \item{\code{RoadTypesForExitingWood}}{List of \code{ExitRoadType} objects (see
-\code{\link[=exitRoadType]{exitRoadType()}}).}
+\code{\link[=exitRoadType]{exitRoadType()}}), with unique IDs.}
     }
     \if{html}{\out{</div>}}
   }
