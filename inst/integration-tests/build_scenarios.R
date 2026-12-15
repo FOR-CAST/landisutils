@@ -704,7 +704,8 @@ build_necn_all_extension <- function(scen_dir, allowed_classes) {
   scrpple_species <- tibble::tribble(
     ~SpeciesCode , ~AgeDBH , ~MaximumBarkThickness ,
     "abiebals"   ,     100 ,                    10 , "acerrubr" , 100 , 10 , "acersacc" , 100 , 10 ,
-    "betualle"   ,     100 ,                    10 , "fraxamer" , 100 , 10 , "piceglau" , 100 , 10 ,
+    "betualle"   ,     100 ,                    10 , "betupapy" , 100 , 10 ,
+    "fraxamer"   ,     100 ,                    10 , "piceglau" , 100 , 10 ,
     "pinubank"   ,     100 ,                    10 , "pinuresi" , 100 , 10 , "pinustro" , 100 , 10 ,
     "poputrem"   ,     100 ,                    10 , "querelli" , 100 , 10 , "querrubr" , 100 , 10 ,
     "thujocci"   ,     100 ,                    10 , "tiliamer" , 100 , 10
@@ -965,7 +966,8 @@ build_pnet_all_extension <- function(scen_dir, allowed_classes) {
   of_species <- tibble::tribble(
     ~SpeciesCode , ~AgeDBH , ~MaximumBarkThickness ,
     "abiebals"   ,     100 ,                    10 , "acerrubr" , 100 , 10 , "acersacc" , 100 , 10 ,
-    "betualle"   ,     100 ,                    10 , "fraxamer" , 100 , 10 , "piceglau" , 100 , 10 ,
+    "betualle"   ,     100 ,                    10 , "betupapy" , 100 , 10 ,
+    "fraxamer"   ,     100 ,                    10 , "piceglau" , 100 , 10 ,
     "pinubank"   ,     100 ,                    10 , "pinuresi" , 100 , 10 , "pinustro" , 100 , 10 ,
     "poputrem"   ,     100 ,                    10 , "querelli" , 100 , 10 , "querrubr" , 100 , 10 ,
     "thujocci"   ,     100 ,                    10 , "tiliamer" , 100 , 10
@@ -1733,7 +1735,8 @@ build_necn_scrpple <- function(scen_dir, allowed_classes) {
   scrpple_species <- tibble::tribble(
     ~SpeciesCode , ~AgeDBH , ~MaximumBarkThickness ,
     "abiebals"   ,     100 ,                    10 , "acerrubr" , 100 , 10 , "acersacc" , 100 , 10 ,
-    "betualle"   ,     100 ,                    10 , "fraxamer" , 100 , 10 , "piceglau" , 100 , 10 ,
+    "betualle"   ,     100 ,                    10 , "betupapy" , 100 , 10 ,
+    "fraxamer"   ,     100 ,                    10 , "piceglau" , 100 , 10 ,
     "pinubank"   ,     100 ,                    10 , "pinuresi" , 100 , 10 , "pinustro" , 100 , 10 ,
     "poputrem"   ,     100 ,                    10 , "querelli" , 100 , 10 , "querrubr" , 100 , 10 ,
     "thujocci"   ,     100 ,                    10 , "tiliamer" , 100 , 10
