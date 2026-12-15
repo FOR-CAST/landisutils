@@ -504,12 +504,12 @@ testthat::test_that("prepSuppression_CSV_File refuses rows Social Climate Fire w
     conditionMessage(err),
     paste0(
       "Suppression table that LANDIS-II would reject:\n",
-      "  IgnitionType must be Accidental, Lightning, Rx or Prescribed, in any case: row 4 ",
-      "(Lightening)\n",
       "  MapCode must be a whole number from 0 to 3: row 1 (4), row 2 (1.5)\n",
       "  FWI_Break_1 must be a number of 0 or more: row 3 (-1)\n",
       "  Suppress_Category_0 must be a whole number from 0 to 100: row 5 (101)\n",
       "  Suppress_Category_2 must be a whole number from 0 to 100: row 6 (50.5)\n",
+      "  IgnitionType must be Accidental, Lightning, Rx or Prescribed, in any case: row 4 ",
+      "(Lightening)\n",
       "  each IgnitionType and MapCode pair must be listed once: row 9 (Prescribed 2)"
     )
   )

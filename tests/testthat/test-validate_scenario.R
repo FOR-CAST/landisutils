@@ -2099,7 +2099,7 @@ test_that("the Biomass checks need the core species and ecoregions files", {
 }
 
 ## The fixture's scenario, switched to NECN Succession; `...` goes to NECNSuccession$new().
-.add_necn <- function(dir, harvest = NULL, ...) {
+.add_necn <- function(dir, harvest = NULL, fire = prepNECNFireReductionParameters(), ...) {
   soil <- lapply(names(.necn_soil_values), function(k) {
     .write_necn_map(fs::path(dir, paste0(k, ".tif")), .necn_soil_values[[k]])
   })
@@ -2126,7 +2126,7 @@ test_that("the Biomass checks need the core species and ecoregions files", {
     DecayRateSOM3 = 0.001,
     SpeciesParameters = fs::path(dir, "necn-species.csv"),
     DroughtMortalityParameters = fs::path(dir, "necn-drought.csv"),
-    FireReductionParameters = prepNECNFireReductionParameters(),
+    FireReductionParameters = fire,
     HarvestReductionParameters = harvest,
     ...
   )$write()
@@ -2144,6 +2144,276 @@ test_that("the Biomass checks need the core species and ecoregions files", {
   line <- sprintf('   "%s"    %s', name, file)
   writeLines(append(s, line, after = grep("Dynamic Fuel System", s)), scen)
 }
+
+## Swap the fixture's Dynamic Fire and Dynamic Fuels for a Social Climate Fire, on NECN with a fire
+## table for severities 1 to 10, as Social Climate Fire writes them (Biomass Succession cannot hold
+## those above 5). Its maps are real: ignition weights of 1, suppression codes 1 to 3 (those of the
+## Core8 Example_Suppression_Input.csv, which it uses), slope 5, azimuth 90 and clay 20 on active
+## cells. `edit` changes the extension before it is written.
+.add_scf <- function(dir, edit = function(ext) NULL) {
+  .add_necn(
+    dir,
+    fire = prepNECNFireReductionParameters(data.frame(
+      FireSeverity = 1:10,
+      CoarseDebrisReduction = 0.1,
+      FineLitterReduction = 0.1,
+      CohortWoodReduction = 0.1,
+      CohortLeafReduction = 0.1,
+      SOMReduction = 0.1
+    ))
+  )
+  nr <- 6L
+  nc <- 5L
+  active <- as.vector(t(.landis_test_mask(nr, nc)))
+  ext <- .scf_writable(dir)
+  put <- function(file, v) .landis_write_map(fs::path(dir, file), ifelse(active, v, 0L), nr, nc)
+  for (f in c("acc-ign.tif", "ltg-ign.tif", "rx-ign.tif")) {
+    put(f, 1L)
+  }
+  for (f in c("acc-supp.tif", "ltg-supp.tif", "rx-supp.tif")) {
+    put(f, rep(1:3, length.out = nr * nc))
+  }
+  put("slope.tif", 5L)
+  put("azimuth.tif", 90L)
+  put("clay.tif", 20L)
+  writeLines(
+    c(
+      "SpeciesCode,AgeDBH,MaximumBarkThickness",
+      "abiebals,100,10",
+      "picemari,100,10",
+      "pinubank,100,10"
+    ),
+    fs::path(dir, "spp.csv")
+  )
+  prepSuppression_CSV_File(.core8_suppression(), dir)
+  ext$LadderFuelSpeciesList <- "abiebals"
+  ext$DeadWoodTable <- data.frame(Species = "picemari", Age = 22L)
+  edit(ext)
+  ext$write()
+  scen <- fs::path(dir, "scenario.txt")
+  s <- readLines(scen)
+  at <- grep("Dynamic Fire System|Dynamic Fuel System", s)
+  s[[at[[1L]]]] <- '   "Social Climate Fire"    social-climate-fire.txt'
+  writeLines(s[-at[-1L]], scen)
+  invisible(dir)
+}
+
+test_that("a Social Climate Fire scenario whose inputs agree validates", {
+  skip_if_not_installed("terra")
+  dir <- .add_scf(local_landis_scenario())
+  expect_no_warning(problems <- validate_landis_scenario(dir, error = FALSE))
+  expect_identical(problems, character(0))
+})
+
+test_that("a Social Climate Fire suppression table is checked as the parser reads it", {
+  skip_if_not_installed("terra")
+  dir <- .add_scf(local_landis_scenario())
+  ## the Core8 file as it is upstream, with whole-number breaks, then edited by hand
+  core8 <- c(
+    "IgnitionType,Mapcode,Suppress_Category_0,FWI_Break_1,Suppress_Category_1,FWI_Break_2,Suppress_Category_2",
+    "Accidental,1,10,20,20,30,0",
+    "Accidental,2,30,20,95,30,10",
+    "Accidental,3,95,20,95,30,75",
+    "Lightning,1,10,20,20,30,0",
+    "Lightning,2,30,20,95,30,10",
+    "Lightning,3,95,20,95,30,75",
+    "Rx,1,10,20,20,30,0",
+    "Rx,2,30,20,95,30,10",
+    "Rx,3,95,20,95,30,75"
+  )
+  csv <- fs::path(dir, "suppression.csv")
+  writeLines(core8, csv)
+  expect_no_warning(expect_identical(validate_landis_scenario(dir, error = FALSE), character(0)))
+
+  edited <- core8
+  edited[[2L]] <- "Accidental,1,10,30,20,20,0"
+  edited[[3L]] <- "Accidental,4,30,20,95,30,10"
+  edited[[5L]] <- "Lightening,1,10,20,20,30,0"
+  edited[[10L]] <- "Rx,3,95,20.5,95,30,75"
+  writeLines(edited, csv)
+  expect_warning(
+    problems <- validate_landis_scenario(dir, error = FALSE),
+    paste0(
+      "social-climate-fire.txt [Suppression_CSV_File]: FWI_Break_1 above FWI_Break_2, so Social ",
+      "Climate Fire never uses Suppress_Category_1: row 1 (30 > 20)"
+    ),
+    fixed = TRUE
+  )
+  at <- "social-climate-fire.txt [Suppression_CSV_File]: "
+  for (p in c(
+    "MapCode must be a whole number from 0 to 3: Accidental (4)",
+    paste0(
+      "FWI_Break_1 is read as whole numbers, the type of its first 5 rows, so these cannot be ",
+      "stored: Rx (20.5)"
+    ),
+    "IgnitionType must be Accidental, Lightning, Rx or Prescribed, in any case: row 4 (Lightening)"
+  )) {
+    expect_match(problems, paste0(at, p), all = FALSE, fixed = TRUE)
+  }
+})
+
+test_that("Social Climate Fire suppression codes with no row for their ignition type warn", {
+  skip_if_not_installed("terra")
+  nr <- 6L
+  nc <- 5L
+  active <- which(as.vector(t(.landis_test_mask(nr, nc))))
+  codes <- function(...) {
+    v <- integer(nr * nc)
+    v[active] <- 1L
+    x <- c(...)
+    v[active[seq_along(x)]] <- x
+    v
+  }
+  dir <- local_landis_scenario()
+  .add_scf(dir, function(ext) {
+    .landis_write_map(fs::path(dir, "supp-2.tif"), codes(5L), nr, nc)
+    ext$DynamicAccidentalSuppressionMaps <- data.frame(
+      Year = 2L,
+      FileName = fs::path(dir, "supp-2.tif")
+    )
+  })
+  ## code 0 has no Accidental row in the Core8 table; 12 is read as Lightning's code 2
+  .landis_write_map(fs::path(dir, "acc-supp.tif"), codes(0L, 12L), nr, nc)
+
+  w <- capture_warnings(problems <- validate_landis_scenario(dir, error = FALSE))
+  expect_identical(problems, character(0))
+  none <- paste0(
+    "codes on active cells with no Accidental row in Suppression_CSV_File, so Social Climate Fire ",
+    "applies no suppression to accidental fires there (it logs \"DEFAULT NO SUPPRESSION\"): "
+  )
+  expect_identical(
+    sort(w),
+    sort(c(
+      paste0("social-climate-fire.txt [AccidentalSuppressionMap]: ", none, "0"),
+      paste0(
+        "social-climate-fire.txt [AccidentalSuppressionMap]: codes on active cells that Social ",
+        "Climate Fire reads as another ignition type's row of Suppression_CSV_File (it keys rows ",
+        "by MapCode + 10 x ignition type): 12 (Lightning 2)"
+      ),
+      paste0("social-climate-fire.txt [DynamicAccidentalSuppressionMaps]: supp-2.tif: ", none, "5")
+    ))
+  )
+})
+
+test_that("Social Climate Fire ignition weights all below 1 warn, and unreached years warn", {
+  skip_if_not_installed("terra")
+  nr <- 6L
+  nc <- 5L
+  active <- as.vector(t(.landis_test_mask(nr, nc)))
+  dir <- local_landis_scenario()
+  .add_scf(dir, function(ext) {
+    .landis_write_map(fs::path(dir, "ltg-20.tif"), ifelse(active, 1L, 0L), nr, nc)
+    ext$DynamicLightningIgnitionMaps <- data.frame(
+      Year = 20L,
+      FileName = fs::path(dir, "ltg-20.tif")
+    )
+  })
+  ## a probability surface: every weight truncates to 0, so no lightning fire starts
+  .landis_write_map(
+    fs::path(dir, "ltg-ign.tif"),
+    ifelse(active, 0.5, 0),
+    nr,
+    nc,
+    datatype = "FLT4S"
+  )
+  ## a map of zeros is a way to switch an ignition type off, and does not warn
+  .landis_write_map(fs::path(dir, "acc-ign.tif"), integer(nr * nc), nr, nc)
+  ## nor do prescribed-fire weights, with NumberRxAnnualFires 0
+  .landis_write_map(fs::path(dir, "rx-ign.tif"), ifelse(active, 0.5, 0), nr, nc, datatype = "FLT4S")
+
+  w <- capture_warnings(problems <- validate_landis_scenario(dir, error = FALSE))
+  expect_identical(problems, character(0))
+  expect_identical(
+    sort(w),
+    sort(c(
+      paste0(
+        "social-climate-fire.txt [LightningIgnitionsMap]: weights on active cells are all below 1 ",
+        "(at most 0.5), and Social Climate Fire truncates them to whole numbers, so no lightning ",
+        "fires start"
+      ),
+      paste0(
+        "social-climate-fire.txt [DynamicLightningIgnitionMaps]: years Social Climate Fire never ",
+        "reaches (Timestep 1, Duration 10), so their files are never read: 20"
+      )
+    ))
+  )
+})
+
+test_that("Social Climate Fire species, ladder fuels and dead wood must agree with the core file", {
+  skip_if_not_installed("terra")
+  dir <- .add_scf(local_landis_scenario(), function(ext) {
+    ext$LadderFuelSpeciesList <- c("abiebals", "acerrubr")
+    ext$DeadWoodTable <- data.frame(Species = c("picemari", "tsugcana"), Age = c(250L, 10L))
+  })
+  writeLines(
+    c(
+      "SpeciesCode,AgeDBH,MaximumBarkThickness",
+      "abiebals,-1,10",
+      "picemari,100,10",
+      "pinubank,100,10"
+    ),
+    fs::path(dir, "spp.csv")
+  )
+  ## the DeadWoodTable runs to the end of the file; a hand-edited row
+  cat("pinubank  2.5\n", file = fs::path(dir, "social-climate-fire.txt"), append = TRUE)
+
+  problems <- validate_landis_scenario(dir, error = FALSE)
+  stops <- "(Social Climate Fire stops with \"is not a species name\")"
+  for (p in c(
+    "social-climate-fire.txt [Species_CSV_File]: AgeDBH must be a number of 0 or more: abiebals (-1)",
+    paste("social-climate-fire.txt [LadderFuelSpeciesList]: not in the core species file", stops),
+    paste("social-climate-fire.txt [DeadWoodTable]: not in the core species file", stops),
+    paste0(
+      "social-climate-fire.txt [DeadWoodTable]: ages not below the species' longevity (Social ",
+      "Climate Fire stops with \"Value must be < species longevity\"): picemari (250, longevity 250)"
+    ),
+    paste0(
+      "social-climate-fire.txt [DeadWoodTable]: minimum ages that are not whole numbers, which ",
+      "Social Climate Fire stops on: pinubank (2.5)"
+    )
+  )) {
+    expect_match(problems, p, all = FALSE, fixed = TRUE)
+  }
+  expect_match(problems, "acerrubr", all = FALSE, fixed = TRUE)
+  expect_match(problems, "tsugcana", all = FALSE, fixed = TRUE)
+})
+
+test_that("slope, azimuth and clay values Social Climate Fire rejects on active cells are caught", {
+  skip_if_not_installed("terra")
+  nr <- 6L
+  nc <- 5L
+  active <- which(as.vector(t(.landis_test_mask(nr, nc))))
+  map <- function(file, values, datatype = NULL) {
+    v <- numeric(nr * nc)
+    v[active] <- values[[1L]]
+    v[active[seq_along(values)[-1L]]] <- values[-1L]
+    .landis_write_map(fs::path(dir, file), v, nr, nc, datatype = datatype)
+  }
+  dir <- .add_scf(local_landis_scenario())
+  map("slope.tif", c(5, -3), datatype = "INT2S")
+  map("azimuth.tif", c(90, 400), datatype = "INT2S")
+  map("clay.tif", c(20, -1, NaN), datatype = "FLT4S")
+
+  problems <- validate_landis_scenario(dir, error = FALSE)
+  at <- "social-climate-fire.txt "
+  for (p in c(
+    paste0(
+      "[GroundSlopeMap]: values below 0 on active cells (Social Climate Fire stops with \"Ground ",
+      "Slope invalid map code\"): -3"
+    ),
+    paste0(
+      "[UphillSlopeAzimuthMap]: values outside 0 to 360 on active cells (Social Climate Fire stops ",
+      "with \"Uphill slope azimuth invalid map code (<0 or >360)\"): 400"
+    ),
+    paste0(
+      "[ClayMap]: values below 0 on active cells (Social Climate Fire stops with \"Ground Slope ",
+      "invalid map code\"): -1"
+    ),
+    "[ClayMap]: NaN on 1 active cell(s), which passes Social Climate Fire's check and makes its site mortality NaN"
+  )) {
+    expect_match(problems, paste0(at, p), all = FALSE, fixed = TRUE)
+  }
+})
 
 test_that("a NECN scenario whose inputs agree with the core files validates", {
   skip_if_not_installed("terra")

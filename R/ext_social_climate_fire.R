@@ -1116,11 +1116,9 @@ insertDeadWoodTable <- function(df = NULL) {
 }
 
 ## The suppression CSV as Social Climate Fire reads it (InputParameterParser.cs:480-501): by column
-## name, ignoring case, so other columns are ignored. IgnitionType is Accidental, Lightning, Rx or
-## Prescribed, in any case (IgnitionTypeParse(), :675-685); MapCode is a whole number from 0 to 3,
-## the FWI breaks 0 or more, and the categories whole numbers from 0 to 100 (SuppressionTable.cs:
-## 55-131). Rows are keyed by ignition type and map code, so a repeated pair stops the run. A first
-## break above the second leaves Suppress_Category_1 unused (FireEvent.cs:504-512), which warns.
+## name, ignoring case, so other columns are ignored. MapCode is a whole number from 0 to 3, the FWI
+## breaks 0 or more, and the categories whole numbers from 0 to 100 (SuppressionTable.cs:55-131);
+## the rest is .suppressionRowChecks().
 .checkSuppressionTable <- function(df) {
   cols <- c(
     "IgnitionType",
@@ -1154,29 +1152,54 @@ insertDeadWoodTable <- function(df = NULL) {
     probs$add(!ok, paste0(x, what), id, col(x))
     ifelse(ok, v, NA)
   }
-  type <- tolower(col("IgnitionType"))
-  type[type %in% "prescribed"] <- "rx"
-  type[!type %in% c("accidental", "lightning", "rx")] <- NA
-  probs$add(
-    is.na(type),
-    "IgnitionType must be Accidental, Lightning, Rx or Prescribed, in any case",
-    id,
-    col("IgnitionType")
-  )
   code <- range("MapCode", 0, 3, whole = TRUE)
   b1 <- range("FWI_Break_1", 0)
   b2 <- range("FWI_Break_2", 0)
   for (x in cols[5:7]) {
     range(x, 0, 100, whole = TRUE)
   }
-  key <- ifelse(is.na(type) | is.na(code), NA, paste(type, code))
+  rows <- .suppressionRowChecks(col("IgnitionType"), code, b1, b2, id, col("MapCode"))
+  msgs <- c(probs$messages(), rows$problems)
+  if (length(msgs) > 0L) {
+    stop(
+      "Suppression table that LANDIS-II would reject:\n",
+      paste0("  ", msgs, collapse = "\n"),
+      call. = FALSE
+    )
+  }
+  for (m in rows$warnings) {
+    warning(m, call. = FALSE)
+  }
+  invisible(df)
+}
+
+## The checks of a suppression table's rows that its column types do not cover, shared with
+## validate_landis_scenario(): IgnitionType is Accidental, Lightning, Rx or Prescribed, in any case
+## (IgnitionTypeParse(), InputParameterParser.cs:675-685); rows are keyed by ignition type and map
+## code (:497-499), so a repeated pair stops the run; and a first FWI break above the second leaves
+## Suppress_Category_1 unused (FireEvent.cs:504-512), which warns. `code`, `b1` and `b2` are numbers,
+## NA where invalid, and `raw` the map codes as given. Returns the problems, the warnings, and each
+## row's key as Social Climate Fire computes it, MapCode + 10 x ignition type (Accidental 0,
+## Lightning 1, Rx 2; FireEvent.cs:14-19), NA where invalid.
+.suppressionRowChecks <- function(type, code, b1, b2, id, raw = code) {
+  type <- as.character(type)
+  t <- tolower(type)
+  t[t %in% "prescribed"] <- "rx"
+  index <- match(t, c("accidental", "lightning", "rx")) - 1L
+  probs <- .landisProblems()
+  probs$add(
+    is.na(index),
+    "IgnitionType must be Accidental, Lightning, Rx or Prescribed, in any case",
+    id,
+    type
+  )
+  key <- code + 10 * index
   probs$add(
     !is.na(key) & duplicated(key),
     "each IgnitionType and MapCode pair must be listed once",
     id,
-    paste(col("IgnitionType"), col("MapCode"))
+    paste(type, raw)
   )
-  probs$stop_if_any("Suppression table")
   warn <- .landisProblems()
   warn$add(
     b1 > b2,
@@ -1184,8 +1207,5 @@ insertDeadWoodTable <- function(df = NULL) {
     id,
     paste(b1, ">", b2)
   )
-  for (m in warn$messages()) {
-    warning(m, call. = FALSE)
-  }
-  invisible(df)
+  list(problems = probs$messages(), warnings = warn$messages(), keys = key)
 }

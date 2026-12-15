@@ -25,10 +25,11 @@
     ymax = nr * 100,
     crs = "EPSG:3005"
   )
-  terra::values(r) <- as.integer(values)
   if (is.null(datatype)) {
     datatype <- landis_datatype(max(values, na.rm = TRUE))
   }
+  ## a float map keeps its fractions and NaN
+  terra::values(r) <- if (startsWith(datatype, "FLT")) as.numeric(values) else as.integer(values)
   terra::writeRaster(r, file, datatype = datatype, overwrite = TRUE)
   invisible(file)
 }

@@ -948,6 +948,18 @@ validate_landis_scenario <- function(
           fs::path(path, scenario_file)
         )
       )
+    } else if (ext == "Social Climate Fire") {
+      problems <- c(
+        problems,
+        .landis_check_social_climate_fire(
+          path,
+          cfg,
+          refs,
+          masks,
+          core("Species"),
+          fs::path(path, scenario_file)
+        )
+      )
     } else if (ext == "Dynamic Fuel System") {
       problems <- c(problems, .landis_check_dynamic_fuels(path, cfg, exts))
     } else if (ext == "Biomass Succession") {
@@ -1081,7 +1093,10 @@ validate_landis_scenario <- function(
     }
   }
 
-  problems <- c(problems, .landis_check_topography(path, cfg, em))
+  problems <- c(
+    problems,
+    .landis_check_topography(path, cfg, em, .LANDIS_DYNAMIC_FIRE_TOPOGRAPHY, "Dynamic Fire")
+  )
   ## the parser reads both with ReadVar (InputParameterParser.cs:73-75, 201-203), and the FireSizes
   ## rows lie between them
   for (d in c("BuildUpIndex", "InitialFireEcoregionsMap")) {
@@ -1201,6 +1216,68 @@ validate_landis_scenario <- function(
   header <- "DynamicFireRegionTable"
   for (f in .landis_dynamic_reached(dyn, cfg, file, scenario, header, "Original Fire")) {
     problems <- c(problems, check(f, header, paste0(f, ": ")))
+  }
+  problems
+}
+
+## Social Climate Fire's species CSV, topography maps, ladder-fuel and dead-wood species, and
+## suppression table, and the ignition and suppression maps (initial, and each dynamic one the run
+## reaches) on ecoregion-active cells. A dynamic suppression map replaces only the accidental one
+## (Extension-Social-Climate-Fire@a79e742, PlugIn.cs:157-191). Prescribed fires start only when
+## NumberRxAnnualFires is above 0 (PlugIn.cs:313-321), so the Rx maps are checked only then.
+#' @keywords internal
+.landis_check_social_climate_fire <- function(path, cfg, refs, masks, species_file, scenario) {
+  ext <- "Social Climate Fire"
+  file <- fs::path(path, cfg)
+  eco_map <- refs[refs$directive == "EcoregionsMap", ]
+  em <- if (nrow(eco_map) > 0L) masks[[eco_map$abs[[1L]]]] else NULL
+  problems <- c(
+    .landis_check_fire_species(path, cfg, ext, species_file),
+    .landis_check_topography(path, cfg, em, .LANDIS_SCF_TOPOGRAPHY, ext),
+    .landis_check_scf_species(file, cfg, species_file)
+  )
+  supp <- .landis_check_scf_suppression(path, cfg)
+  problems <- c(problems, supp$problems)
+
+  ## each dynamic table runs to the keyword after it (InputParameterParser.cs:92, 135, 178, 229)
+  until <- c(
+    DynamicAccidentalIgnitionMaps = "LightningIgnitionsMap",
+    DynamicLightningIgnitionMaps = "RxIgnitionsMap",
+    DynamicRxIgnitionMaps = "AccidentalSuppressionMap",
+    DynamicAccidentalSuppressionMaps = "GroundSlopeMap"
+  )
+  reached <- lapply(stats::setNames(nm = names(until)), function(h) {
+    .landis_dynamic_reached(.landis_dynamic_files(file, h, until[[h]]), cfg, file, scenario, h, ext)
+  })
+  rx <- suppressWarnings(as.numeric(landis_directive(file, "NumberRxAnnualFires")))
+  types <- c(Accidental = "accidental", Lightning = "lightning", Rx = "prescribed")
+  if (!is.na(rx) && rx <= 0) {
+    types <- types[-3L]
+  }
+  ## the initial map and the reached dynamic ones (none for a table that does not exist), named by
+  ## the prefix of their messages
+  maps <- function(directive, dyn) {
+    f <- reached[[dyn]]
+    stats::setNames(
+      c(landis_directive(file, directive), f),
+      paste0(
+        cfg,
+        " [",
+        c(directive, rep(dyn, length(f))),
+        "]: ",
+        c("", paste0(f, ": ", recycle0 = TRUE))
+      )
+    )
+  }
+  for (type in names(types)) {
+    ign <- maps(paste0(type, "IgnitionsMap"), paste0("Dynamic", type, "IgnitionMaps"))
+    for (i in seq_along(ign)) {
+      .landis_scf_weights(path, ign[[i]], em, names(ign)[[i]], types[[type]])
+    }
+    sup <- maps(paste0(type, "SuppressionMap"), paste0("Dynamic", type, "SuppressionMaps"))
+    for (i in seq_along(sup)) {
+      .landis_scf_suppression_codes(path, sup[[i]], em, supp$keys, type, names(sup)[[i]])
+    }
   }
   problems
 }
@@ -3276,45 +3353,256 @@ InitialDeadCoarseRootsMapName  0       50000   FALSE  FALSE
   tbl$FileName[!never]
 }
 
-## The slope and azimuth maps of a fire extension, on the cells active in ecoregion mask `em`.
-## Dynamic Fire reads both as short integers and stops on a slope below 0 or an azimuth outside 0 to
-## 360 (Topography.cs:15-86).
-.landis_check_topography <- function(path, cfg, em) {
+## The slope, azimuth and soil maps of fire extension `ext`, configured in `cfg`, on the cells
+## active in ecoregion mask `em`, with the values LANDIS-II reads (.landis_raw_values(), the NoData
+## flag ignored). `maps` is a data.frame of directive, lo, hi, what (the values out of range, for the
+## message), says (the parser's message) and nan: what a NaN cell does, for a map read as doubles,
+## whose `< 0` check NaN passes; NA where NaN is not checked.
+.landis_check_topography <- function(path, cfg, em, maps, ext) {
   file <- fs::path(path, cfg)
   out <- character(0)
-  maps <- list(
-    GroundSlopeFile = c(0, Inf, "values below 0", "Ground Slope invalid map code"),
-    UphillSlopeAzimuthMap = c(
-      0,
-      360,
-      "values outside 0 to 360",
-      "Uphill slope azimuth invalid map code"
-    )
-  )
-  for (directive in names(maps)) {
+  for (i in seq_len(nrow(maps))) {
+    directive <- maps$directive[[i]]
     m <- landis_directive(file, directive)
     if (is.na(m) || !fs::file_exists(fs::path(path, m))) {
       next
     }
-    r <- tryCatch(read_landis_raster(as.character(fs::path(path, m))), error = function(e) NULL)
-    if (is.null(r)) {
+    v <- .landis_raw_values(fs::path(path, m))
+    if (is.null(v)) {
       next
     }
-    v <- terra::values(r, mat = FALSE)
-    if (!is.null(em) && length(em$mask) == length(v)) {
+    active <- !is.null(em) && length(em$mask) == length(v)
+    if (active) {
       v <- v[em$mask]
     }
-    lim <- maps[[directive]]
-    bad <- sort(unique(v[!is.na(v) & (v < as.numeric(lim[[1L]]) | v > as.numeric(lim[[2L]]))]))
+    bad <- sort(unique(v[!is.na(v) & (v < maps$lo[[i]] | v > maps$hi[[i]])]))
     p <- .landisProblems()
     p$add(
       rep(TRUE, length(bad)),
-      sprintf("%s on active cells (Dynamic Fire stops with \"%s\")", lim[[3L]], lim[[4L]]),
+      sprintf("%s on active cells (%s stops with \"%s\")", maps$what[[i]], ext, maps$says[[i]]),
       bad
     )
-    out <- c(out, paste0(cfg, " [", directive, "]: ", p$messages(), recycle0 = TRUE))
+    msgs <- p$messages()
+    if (active && !is.na(maps$nan[[i]]) && anyNA(v)) {
+      msgs <- c(
+        msgs,
+        sprintf(
+          "NaN on %d active cell(s), which passes %s's check and %s",
+          sum(is.na(v)),
+          ext,
+          maps$nan[[i]]
+        )
+      )
+    }
+    out <- c(out, paste0(cfg, " [", directive, "]: ", msgs, recycle0 = TRUE))
   }
   out
+}
+
+## Dynamic Fire reads its slope and azimuth maps as short integers and stops on a slope below 0 or an
+## azimuth outside 0 to 360 (Topography.cs:15-86).
+.LANDIS_DYNAMIC_FIRE_TOPOGRAPHY <- data.frame(
+  directive = c("GroundSlopeFile", "UphillSlopeAzimuthMap"),
+  lo = 0,
+  hi = c(Inf, 360),
+  what = c("values below 0", "values outside 0 to 360"),
+  says = c("Ground Slope invalid map code", "Uphill slope azimuth invalid map code"),
+  nan = NA_character_
+)
+
+## Social Climate Fire stops on a slope or clay value below 0 (both with the slope's message) or an
+## azimuth outside 0 to 360 (TopographySoils.cs:13-134). It reads clay as a double, so a NaN cell
+## passes, and the site mortality it computes from clay is then NaN (FireEvent.cs:296-336).
+.LANDIS_SCF_TOPOGRAPHY <- data.frame(
+  directive = c("GroundSlopeMap", "UphillSlopeAzimuthMap", "ClayMap"),
+  lo = 0,
+  hi = c(Inf, 360, Inf),
+  what = c("values below 0", "values outside 0 to 360", "values below 0"),
+  says = c(
+    "Ground Slope invalid map code",
+    "Uphill slope azimuth invalid map code (<0 or >360)",
+    "Ground Slope invalid map code"
+  ),
+  nan = c(NA, NA, "makes its site mortality NaN")
+)
+
+## The values of map `m` (a path relative to `path`) on the cells active in ecoregion mask `em`, as
+## LANDIS-II reads them, NaN dropped. NULL when the map is not there, cannot be read, or does not
+## match `em`.
+.landis_active_values <- function(path, m, em) {
+  if (is.na(m) || is.null(em) || !fs::file_exists(fs::path(path, m))) {
+    return(NULL)
+  }
+  v <- .landis_raw_values(fs::path(path, m))
+  if (is.null(v) || length(v) != length(em$mask)) {
+    return(NULL)
+  }
+  v <- v[em$mask]
+  v[!is.na(v)]
+}
+
+## Warns, with prefix `at`, when the weights of Social Climate Fire ignition map `m` on active cells
+## are all below 1 and some above 0. It reads a weight as (int) of the cell value (MapUtility.cs:
+## 26-60) and draws ignitions only from sites whose weight is above 0 (PlugIn.cs:859-872), so a
+## probability surface starts no `word` fires, with no message. A map of zeros switches the type off
+## and does not warn.
+.landis_scf_weights <- function(path, m, em, at, word) {
+  v <- .landis_active_values(path, m, em)
+  top <- if (length(v) > 0L) max(v) else 0
+  if (top > 0 && top < 1) {
+    warning(
+      at,
+      "weights on active cells are all below 1 (at most ",
+      signif(top, 3L),
+      "), and Social Climate Fire truncates them to whole numbers, so no ",
+      word,
+      " fires start",
+      call. = FALSE
+    )
+  }
+  invisible(NULL)
+}
+
+## Warns, with prefix `at`, about the codes of Social Climate Fire suppression map `m`, for ignition
+## type `type`, on active cells that find no row of the suppression table, whose row keys are `keys`
+## (NULL: not checked). A site is looked up by its code + 10 x the type, and with no row the fire
+## gets no suppression and the log says "DEFAULT NO SUPPRESSION" (FireEvent.cs:490-518), so a code
+## outside 0 to 3 can also find another type's row.
+.landis_scf_suppression_codes <- function(path, m, em, keys, type, at) {
+  if (is.null(keys)) {
+    return(invisible(NULL))
+  }
+  codes <- sort(unique(trunc(.landis_active_values(path, m, em))))
+  types <- c("Accidental", "Lightning", "Rx")
+  key <- codes + 10 * (match(type, types) - 1L)
+  p <- .landisProblems()
+  p$add(
+    !key %in% keys,
+    paste0(
+      "codes on active cells with no ",
+      type,
+      " row in Suppression_CSV_File, so Social Climate Fire applies no suppression to ",
+      c(Accidental = "accidental", Lightning = "lightning", Rx = "prescribed")[[type]],
+      " fires there (it logs \"DEFAULT NO SUPPRESSION\")"
+    ),
+    codes
+  )
+  p$add(
+    key %in% keys & (codes < 0 | codes > 3),
+    paste0(
+      "codes on active cells that Social Climate Fire reads as another ignition type's row of ",
+      "Suppression_CSV_File (it keys rows by MapCode + 10 x ignition type)"
+    ),
+    codes,
+    paste(types[key %/% 10 + 1], key %% 10)
+  )
+  for (msg in p$messages()) {
+    warning(at, msg, call. = FALSE)
+  }
+  invisible(NULL)
+}
+
+## The columns of Social Climate Fire's Suppression_CSV_File besides IgnitionType, which it reads by
+## name with Convert.ToInt32 and Convert.ToDouble (InputParameterParser.cs:486-496), with the ranges
+## prepSuppression_CSV_File() checks: map codes 0 to 3 and suppression percentages 0 to 100.
+.LANDIS_SCF_SUPPRESSION_COLUMNS <- data.frame(
+  column = c("MapCode", "FWI_Break_1", "FWI_Break_2", paste0("Suppress_Category_", 0:2)),
+  type = c("int", "num", "num", "int", "int", "int"),
+  lo = 0,
+  hi = c(3, Inf, Inf, 100, 100, 100),
+  required = TRUE
+)
+
+## Social Climate Fire's Suppression_CSV_File as the parser reads it: the columns as
+## .landis_check_csv_columns() checks them, and the rows as .suppressionRowChecks() checks them for
+## prepSuppression_CSV_File(). Returns the problems, and the rows' keys (MapCode + 10 x ignition
+## type), or NULL when the table has problems, as map codes cannot then be matched to its rows.
+.landis_check_scf_suppression <- function(path, cfg) {
+  out <- list(problems = character(0), keys = NULL)
+  csv <- landis_directive(fs::path(path, cfg), "Suppression_CSV_File")
+  df <- .landis_read_csv(path, csv, verbatim = TRUE)
+  if (is.null(df)) {
+    return(out)
+  }
+  at <- paste0(cfg, " [Suppression_CSV_File]: ")
+  spec <- .LANDIS_SCF_SUPPRESSION_COLUMNS
+  chk <- .landis_check_csv_columns(df, spec, "IgnitionType")
+  out$problems <- paste0(at, chk$problems, recycle0 = TRUE)
+  col <- function(x) .landis_csv_column(df, x)
+  if (any(vapply(c("IgnitionType", spec$column), function(x) is.null(col(x)), logical(1)))) {
+    return(out)
+  }
+  val <- function(x) suppressWarnings(as.numeric(trimws(col(x))))
+  code <- val("MapCode")
+  code[!code %in% 0:3] <- NA
+  rows <- .suppressionRowChecks(
+    col("IgnitionType"),
+    code,
+    val("FWI_Break_1"),
+    val("FWI_Break_2"),
+    paste("row", seq_len(nrow(df))),
+    col("MapCode")
+  )
+  for (w in rows$warnings) {
+    warning(at, w, call. = FALSE)
+  }
+  out$problems <- c(out$problems, paste0(at, rows$problems, recycle0 = TRUE))
+  if (length(out$problems) == 0L) {
+    out$keys <- rows$keys
+  }
+  out
+}
+
+## Social Climate Fire's LadderFuelSpeciesList and DeadWoodTable (configured in `cfg`, at `file`)
+## against the core species file. The ladder list runs to SuppressionMaxWindSpeed, and each name on
+## it must be a core species, once (InputParameterParser.cs:450-472, 664-672). The DeadWoodTable runs
+## to the end of the file; each row's species must be a core species (:525-541), and its minimum age
+## a whole number below that species' longevity (DeadWood.cs:61-76). A row with a `<<` comment is
+## not checked.
+.landis_check_scf_species <- function(file, cfg, species_file) {
+  if (is.na(species_file) || !fs::file_exists(species_file)) {
+    return(character(0))
+  }
+  species <- .landis_species_codes(species_file)
+  longevity <- .landis_species_longevity(species_file)
+  rows <- function(header, until = character(0)) {
+    Filter(function(x) !any(startsWith(x, "<<")), .landis_config_section(file, header, until))
+  }
+  unknown <- "not in the core species file (Social Climate Fire stops with \"is not a species name\")"
+
+  ladder <- unlist(rows("LadderFuelSpeciesList", "SuppressionMaxWindSpeed"))
+  p <- .landisProblems()
+  p$add(!ladder %in% species, unknown, ladder)
+  p$add(
+    duplicated(ladder),
+    "species listed more than once (Social Climate Fire stops with \"appears more than once\")",
+    ladder
+  )
+  out <- paste0(cfg, " [LadderFuelSpeciesList]: ", p$messages(), recycle0 = TRUE)
+
+  dead <- rows("DeadWoodTable")
+  sp <- vapply(dead, `[[`, "", 1L)
+  age <- vapply(dead, function(x) if (length(x) >= 2L) x[[2L]] else NA_character_, "")
+  whole <- grepl("^[+-]?[0-9]+$", age)
+  lon <- unname(longevity[sp])
+  p <- .landisProblems()
+  p$add(!sp %in% species, unknown, sp)
+  p$add(
+    !whole,
+    "minimum ages that are not whole numbers, which Social Climate Fire stops on",
+    sp,
+    ifelse(is.na(age), "none", age)
+  )
+  p$add(
+    whole & !is.na(lon) & suppressWarnings(as.numeric(age)) >= lon,
+    paste0(
+      "ages not below the species' longevity (Social Climate Fire stops with \"Value must be < ",
+      "species longevity\")"
+    ),
+    sp,
+    paste0(age, ", longevity ", lon)
+  )
+  c(out, paste0(cfg, " [DeadWoodTable]: ", p$messages(), recycle0 = TRUE))
 }
 
 ## Fuel indices Dynamic Fire's FuelTypeTable lacks. A site whose fuel type has no row gets the default
