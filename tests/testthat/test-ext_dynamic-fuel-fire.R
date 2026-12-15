@@ -314,6 +314,11 @@ testthat::test_that("DynamicFuels refuses ecoregion and conversion rows its pars
   )) {
     testthat::expect_error(ext$EcoregionTable <- eco, msg, fixed = TRUE)
   }
+  testthat::expect_error(
+    ext$EcoregionTable <- cbind(eco, Extra = 1),
+    "EcoregionTable must have 2 columns: fuel type, then ecoregion names",
+    fixed = TRUE
+  )
 
   conv <- data.frame(Fuel = c(1, 14), Duration = c(20, 0), Prescription = c("WindSeverity3", " "))
   for (msg in c(

@@ -760,7 +760,7 @@ prepInitialWeatherDatabase <- function(df, path, filename = "initial-weather-dat
   quote <- which(vapply(df, function(x) is.character(x) || is.factor(x), logical(1)))
   quote <- setdiff(quote, attr(df, "numbers"))
   file <- file.path(path, filename)
-  utils::write.csv(df, file, row.names = FALSE, quote = if (length(quote)) quote else FALSE)
+  utils::write.csv(df, file, row.names = FALSE, quote = quote)
 
   return(file)
 }
