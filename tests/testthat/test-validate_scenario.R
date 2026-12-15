@@ -338,6 +338,114 @@ test_that("fire-map codes with no FireSizes row are caught", {
   )
 })
 
+test_that("FireSizesTable rows without 16 values stop; a row with a << comment is not counted", {
+  skip_if_not_installed("terra")
+  dir <- local_landis_scenario()
+  row <- "%d    fire%d    4    0.1    50    85    100    0.5    92    120    0.5    120    120    0.5    2"
+  .set_fire_sizes(dir, paste(sprintf(row, 1L, 1L), "0.5    << the first Core8 row"))
+  expect_identical(validate_landis_scenario(dir, error = FALSE), character(0))
+
+  .set_fire_sizes(dir, c(sprintf(row, 1L, 1L), paste(sprintf(row, 2L, 2L), "0.5    1")))
+  expect_match(
+    validate_landis_scenario(dir, error = FALSE),
+    paste0(
+      "dynamic-fire.txt [FireSizesTable]: rows without 16 values, which Dynamic Fire stops on: ",
+      "row 1 (15 values), row 2 (17 values)"
+    ),
+    all = FALSE,
+    fixed = TRUE
+  )
+})
+
+test_that("an empty FireSizesTable leaves every fire-map code without a row", {
+  skip_if_not_installed("terra")
+  dir <- local_landis_scenario()
+  .set_fire_sizes(dir, character(0))
+  expect_match(
+    validate_landis_scenario(dir, error = FALSE),
+    paste0(
+      "dynamic-fire.txt [InitialFireEcoregionsMap]: codes on active cells with no FireSizesTable ",
+      "row (LANDIS-II stops with \"Unknown map code\"): 1"
+    ),
+    all = FALSE,
+    fixed = TRUE
+  )
+})
+
+test_that("BuildUpIndex and InitialFireEcoregionsMap must be given a value", {
+  skip_if_not_installed("terra")
+  for (d in c("InitialFireEcoregionsMap", "BuildUpIndex")) {
+    for (fn in list(function(x) sub(paste0("^", d, " .*"), d, x), function(x) {
+      x[!startsWith(x, d)]
+    })) {
+      dir <- local_landis_scenario()
+      f <- fs::path(dir, "dynamic-fire.txt")
+      writeLines(fn(readLines(f)), f)
+      problems <- validate_landis_scenario(dir, error = FALSE)
+      expect_match(
+        problems,
+        paste0("dynamic-fire.txt [", d, "]: no value given, which Dynamic Fire stops on"),
+        all = FALSE,
+        fixed = TRUE
+      )
+      expect_no_match(problems, "FireSizesTable")
+    }
+  }
+})
+
+test_that("a fire map that is also the ecoregions map has its codes checked", {
+  skip_if_not_installed("terra")
+  dir <- local_landis_scenario()
+  f <- fs::path(dir, "dynamic-fire.txt")
+  x <- readLines(f)
+  writeLines(sub("fire-ecoregions\\.tif$", "ecoregions.tif", x), f)
+  expect_match(
+    validate_landis_scenario(dir, error = FALSE),
+    paste0(
+      "dynamic-fire.txt [InitialFireEcoregionsMap]: codes on active cells with no FireSizesTable ",
+      "row (LANDIS-II stops with \"Unknown map code\"): 2"
+    ),
+    all = FALSE,
+    fixed = TRUE
+  )
+})
+
+test_that("without an ecoregions map, fire-map codes are checked on every non-zero cell", {
+  skip_if_not_installed("terra")
+  dir <- local_landis_scenario()
+  f <- fs::path(dir, "scenario.txt")
+  writeLines(grep("^EcoregionsMap", readLines(f), value = TRUE, invert = TRUE), f)
+  .set_fire_sizes(
+    dir,
+    "3    fire3    4    0.1    50    85    100    0.5    92    120    0.5    120    120    0.5    2    0.5"
+  )
+  expect_message(
+    problems <- validate_landis_scenario(dir, error = FALSE),
+    "no readable ecoregions map"
+  )
+  expect_match(
+    problems,
+    "dynamic-fire.txt [InitialFireEcoregionsMap]: codes on active cells with no FireSizesTable",
+    all = FALSE,
+    fixed = TRUE
+  )
+})
+
+test_that("a fire map of another size or that cannot be read is reported once", {
+  skip_if_not_installed("terra")
+  dir <- local_landis_scenario()
+  f <- fs::path(dir, "fire-ecoregions.tif")
+  .landis_write_map(f, ifelse(as.vector(t(.landis_test_mask(7L, 5L))), 1L, 0L), 7L, 5L)
+  problems <- validate_landis_scenario(dir, error = FALSE)
+  expect_match(problems, "map is 7x5 but the ecoregions map is 6x5", all = FALSE, fixed = TRUE)
+  expect_no_match(problems, "codes on active cells")
+
+  writeLines("not a map", f)
+  problems <- validate_landis_scenario(dir, error = FALSE)
+  expect_match(problems, "cannot read map: fire-ecoregions.tif", all = FALSE, fixed = TRUE)
+  expect_no_match(problems, "codes on active cells")
+})
+
 ## Insert `lines` into the fixture's dynamic-fire.txt before the line matching `before`.
 .add_fire_lines <- function(dir, lines, before = "^GroundSlopeFile") {
   f <- fs::path(dir, "dynamic-fire.txt")
@@ -657,6 +765,35 @@ test_that("each dynamic weather database Dynamic Fire reads is checked", {
     all = FALSE,
     fixed = TRUE
   )
+})
+
+test_that("a weather database without the columns Dynamic Fire reads stops", {
+  skip_if_not_installed("terra")
+  dir <- local_landis_scenario()
+  f <- fs::path(dir, "dynamic-fire-weather.csv")
+  at <- "dynamic-fire.txt [InitialWeatherDatabase]: "
+
+  writeLines(c("BUI,WSV,WindDir,FWIBin,Season,Ecoregion", "5.25,48.0,250,1,Spring,All"), f)
+  expect_match(
+    validate_landis_scenario(dir, error = FALSE),
+    paste0(at, "columns missing: FFMC"),
+    all = FALSE,
+    fixed = TRUE
+  )
+
+  ## the parser reads a blank first line as the header, so no column it selects on is there
+  writeLines(c("", ""), f)
+  expect_match(
+    validate_landis_scenario(dir, error = FALSE),
+    paste0(at, "columns missing: Ecoregion, Season, WSV, FFMC, BUI, WindDir, FWIBin"),
+    all = FALSE,
+    fixed = TRUE
+  )
+
+  writeLines(character(0), f)
+  problems <- validate_landis_scenario(dir, error = FALSE)
+  expect_match(problems, "file is empty: dynamic-fire-weather.csv", all = FALSE, fixed = TRUE)
+  expect_no_match(problems, "columns missing")
 })
 
 test_that("a Dynamic Fire species table must list core species once, with whole tolerances", {

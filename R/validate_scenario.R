@@ -1066,13 +1066,22 @@ validate_landis_scenario <- function(
   }
 
   problems <- c(problems, .landis_check_topography(path, cfg, em))
+  ## the parser reads both with ReadVar (InputParameterParser.cs:73-75, 201-203), and the FireSizes
+  ## rows lie between them
+  for (d in c("BuildUpIndex", "InitialFireEcoregionsMap")) {
+    if (!nzchar(landis_directive(file, d, default = ""))) {
+      return(c(problems, sprintf("%s [%s]: no value given, which Dynamic Fire stops on", cfg, d)))
+    }
+  }
   sizes <- .landis_dynamic_fire_sizes(file)
-  if (is.null(sizes)) {
-    return(problems)
+  if (!is.data.frame(sizes)) {
+    return(c(problems, paste0(cfg, " [FireSizesTable]: ", sizes, recycle0 = TRUE)))
   }
   ## the codes on ecoregion-active cells: each must be a fire region (FireRegions.cs:41-52), and
-  ## only these regions have sites to ignite
-  codes <- if (nrow(fire_map) > 0L) .landis_fire_codes(fire_map$abs[[1L]], em) else NULL
+  ## only these regions have sites to ignite. The map is read from the config, since the reference
+  ## list drops a path the ecoregions map already uses.
+  fire_file <- fs::path(path, landis_directive(file, "InitialFireEcoregionsMap"))
+  codes <- .landis_fire_codes(fire_file, em)
   p <- .landisProblems()
   p$add(
     !codes %in% sizes$EcoCode,
@@ -3113,17 +3122,30 @@ InitialDeadCoarseRootsMapName  0       50000   FALSE  FALSE
   )$problems
 }
 
-## Dynamic Fire's FireSizes rows as written: the lines between BuildUpIndex (and the optional
-## WeatherRandomizer) and InitialFireEcoregionsMap, 16 fields each (InputParameterParser.cs:96-199).
-## NULL without the table or with a row of another length, which the parser reports itself.
+## Dynamic Fire's FireSizes rows as written, as a data.frame: the lines between BuildUpIndex (and the
+## optional WeatherRandomizer) and InitialFireEcoregionsMap, 16 fields each
+## (InputParameterParser.cs:96-199). A row of another length stops the parser (ReadValue, and
+## CheckNoDataAfter at :192), and the problem message is returned instead. A row with a `<<` comment
+## cannot be counted, so the table is not read and the result is character(0).
 .landis_dynamic_fire_sizes <- function(file) {
   rows <- .landis_config_section(file, "BuildUpIndex", "InitialFireEcoregionsMap")
   rows <- Filter(function(x) x[[1L]] != "WeatherRandomizer", rows)
-  if (length(rows) == 0L || any(lengths(rows) != 16L)) {
-    return(NULL)
+  if (any(vapply(rows, function(x) any(startsWith(x, "<<")), logical(1)))) {
+    return(character(0))
   }
-  m <- do.call(rbind, rows)
-  df <- as.data.frame(suppressWarnings(matrix(as.numeric(m), nrow = nrow(m))))
+  n <- lengths(rows)
+  p <- .landisProblems()
+  p$add(
+    n != 16L,
+    "rows without 16 values, which Dynamic Fire stops on",
+    sprintf("row %d", seq_along(rows)),
+    sprintf("%d values", n)
+  )
+  if (length(p$messages()) > 0L) {
+    return(p$messages())
+  }
+  m <- matrix(as.character(unlist(rows)), ncol = 16L, byrow = TRUE)
+  df <- as.data.frame(suppressWarnings(matrix(as.numeric(m), nrow = nrow(m), ncol = 16L)))
   names(df) <- names(prepFireSizesTable())
   df$EcoName <- m[, 2L]
   df
@@ -3316,7 +3338,7 @@ InitialDeadCoarseRootsMapName  0       50000   FALSE  FALSE
   out <- character(0)
   for (i in seq_along(files)) {
     df <- .landis_read_csv(path, files[[i]], verbatim = TRUE)
-    if (is.null(df) || ncol(df) == 0L) {
+    if (is.null(df)) {
       next
     }
     chk <- .landis_fire_weather_problems(df, sizes, pf, bui)

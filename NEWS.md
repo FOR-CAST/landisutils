@@ -15,12 +15,13 @@
 * `prepSpeciesData(type = "fire")` stops on a missing or repeated `SpeciesCode`, a fractional `FireTolerance`, and a negative or missing `AgeDBH` or `MaximumBarkThickness`. It writes the latter two with a decimal point.
 * `validate_landis_scenario()` checks Dynamic Fire and Dynamic Fuels inputs against the core files, the maps and each other:
   - The fire species table must name core species, each once, with the columns the fire extension reads. A core species with no row warns.
-  - Every fire-map code on an active cell, in the initial map and in each dynamic map the run reads, must have a `FireSizesTable` row.
+  - `BuildUpIndex` and `InitialFireEcoregionsMap` must be given, and each `FireSizesTable` row must have 16 values.
+  - Every fire-map code on an active cell, in the initial map and in each dynamic map the run reads, must have a `FireSizesTable` row, including where the fire map is also the ecoregions map.
   - Dynamic Fire draws fire sizes until one falls at or below `Max`. A fire region that would draw fewer than one such size in 10^9 tries stops, since the run would hang at its first fire; fewer than one in a million warns.
   - Slope maps must be 0 or more on active cells, and azimuth maps from 0 to 360.
   - Dynamic files in years the run never reaches warn.
   - A fuel type that Dynamic Fuels assigns, or an `OpenFuelIndex`, missing from the `FuelTypeTable` warns.
-  - In each weather database the run reads, the rows each fire region reads (its own, or else those for `All`) must be in range, with `FFMC` at most 100. A value its column cannot store stops wherever it is. A fire region with fires needs rows in each season with fire. A `BUI` that rounds to 0 warns where `BuildUpIndex` is yes.
+  - Each weather database the run reads needs the columns Dynamic Fire reads; a file of only blank lines has none. The rows each fire region reads (its own, or else those for `All`) must be in range, with `FFMC` at most 100. A value its column cannot store stops wherever it is. A fire region with fires needs rows in each season with fire. A `BUI` that rounds to 0 warns where `BuildUpIndex` is yes.
   - Dynamic Fuels species and ecoregions must be in the core files.
   - A conversion token that is neither a fire or wind severity nor a harvest prescription warns, and so does a conversion to fuel type 100 when Dynamic Fire is in the scenario.
   - A species listed only with a leading `-` in `FuelTypes` no longer counts as having no fuel type.
