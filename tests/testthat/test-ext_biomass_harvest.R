@@ -601,7 +601,11 @@ testthat::test_that("stand-spread sizes must be finite, with a maximum above 0",
     )
   }
   ## StandSpreading.cs:142-158: "Max target harvest size must be positive"
-  testthat::expect_error(rx(MinTargetSize = 0, MaxTargetSize = 0), "MaxTargetSize > 0", fixed = TRUE)
+  testthat::expect_error(
+    rx(MinTargetSize = 0, MaxTargetSize = 0),
+    "MaxTargetSize > 0",
+    fixed = TRUE
+  )
   testthat::expect_error(
     rx(MinTargetSize = 1, MaxTargetSize = Inf),
     "is.finite(MaxTargetSize)",
@@ -639,4 +643,151 @@ testthat::test_that("Plant lists each species once, and PlantOnly without Plant 
     fixed = TRUE
   )
   testthat::expect_no_warning(rx(CohortsRemoved = "PlantOnly", Plant = "pinubank"))
+})
+
+## HM src/InputParametersParser.cs:500-585 (economic and fire-hazard rows), :599-688 (forest-type
+## rows); Library-Site-Harvest 525e886 src/BasicParameterParser.cs:105-262, 317-369 (species lists).
+testthat::test_that("economic and fire-hazard tables are checked as the parser reads them", {
+  rx <- function(...) do.call(harvestPrescription, utils::modifyList(.rx_args, list(...)))
+  econ <- data.frame(
+    Species = c("acersacc", "acersacc", "acerrubr"),
+    EconomicRank = c(100, 150, 50),
+    MinimumAge = c(60, 60, 5.5)
+  )
+  err <- tryCatch(rx(StandRanking = "Economic", EconomicRankTable = econ), error = conditionMessage)
+  testthat::expect_match(err, "Prescription R tables that LANDIS-II would reject", fixed = TRUE)
+  testthat::expect_match(err, "EconomicRankTable: species listed twice: acersacc", fixed = TRUE)
+  testthat::expect_match(
+    err,
+    "EconomicRankTable: EconomicRank must be a whole number from 0 to 100: acersacc (150)",
+    fixed = TRUE
+  )
+  testthat::expect_match(
+    err,
+    "EconomicRankTable: MinimumAge must be a whole number from 0 to 65535: acerrubr (5.5)",
+    fixed = TRUE
+  )
+  testthat::expect_error(
+    rx(StandRanking = "Economic", EconomicRankTable = econ[0, ]),
+    "EconomicRankTable: no rows",
+    fixed = TRUE
+  )
+
+  fh <- data.frame(FuelType = c(1, 1, 150), FuelTypeRank = c(10, 20, 101))
+  err <- tryCatch(rx(StandRanking = "FireHazard", FireHazardTable = fh), error = conditionMessage)
+  testthat::expect_match(err, "FireHazardTable: fuel type listed twice: 1", fixed = TRUE)
+  testthat::expect_match(
+    err,
+    "FireHazardTable: FuelType must be a whole number from 0 to 149: 150",
+    fixed = TRUE
+  )
+  testthat::expect_match(
+    err,
+    "FireHazardTable: FuelTypeRank must be a whole number from 0 to 100: 150 (101)",
+    fixed = TRUE
+  )
+})
+
+testthat::test_that("forest-type tables are checked as the parser reads them", {
+  rx <- function(ft) do.call(harvestPrescription, c(.rx_args, list(ForestTypeTable = ft)))
+  ft <- data.frame(
+    InclusionRule = c("Required", "Forbidden", "Optional", "Optional"),
+    AgeRange = c("40-200", "1-40", "10", "20-30"),
+    PercentCells = c("highest", "50", "40%", "Highest"),
+    Species = c("abiebals piceglau", "pinubank", "abiebals", "pinubank")
+  )
+  testthat::expect_s3_class(rx(ft), "HarvestPrescription")
+
+  bad <- data.frame(
+    InclusionRule = c("required", "Optional", "Required", "Required"),
+    AgeRange = c("0-50", "50-10", "10-", "70000"),
+    PercentCells = c("50.5", "120", "50", "50"),
+    Species = c("abiebals abiebals", "pinubank", "abiebals", "pinubank")
+  )
+  err <- tryCatch(rx(bad), error = conditionMessage)
+  testthat::expect_match(
+    err,
+    "ForestTypeTable: InclusionRule must be Optional, Required or Forbidden: row 1 (required)",
+    fixed = TRUE
+  )
+  testthat::expect_match(
+    err,
+    "ForestTypeTable: AgeRange must be an age or a range a-b, 1 <= a <= b <= 65535: row 1 (0-50), row 2 (50-10), row 3 (10-), row 4 (70000)",
+    fixed = TRUE
+  )
+  ## InclusionRule.cs:33-41 reads any other text as `highest`
+  testthat::expect_match(
+    err,
+    "ForestTypeTable: PercentCells must be highest or a whole number from 0 to 100: row 1 (50.5), row 2 (120)",
+    fixed = TRUE
+  )
+  testthat::expect_match(
+    err,
+    "ForestTypeTable: species listed twice in a row: row 1 (abiebals)",
+    fixed = TRUE
+  )
+  testthat::expect_match(
+    err,
+    "ForestTypeTable: one Optional row, where LANDIS-II needs none or more than one",
+    fixed = TRUE
+  )
+})
+
+testthat::test_that("species-list cohorts are checked as the parser reads them", {
+  ok <- landisutils:::.harvestCohortsOk
+  for (x in c(
+    "All",
+    "AllExceptOldest",
+    "1/3",
+    "10",
+    "10-50",
+    "10-50(30%)",
+    "10 (50%) 20-30 ( 25 % )",
+    "1-65535(0%)"
+  )) {
+    testthat::expect_true(ok(x), label = x)
+  }
+  for (x in c(
+    "all",
+    "1/0",
+    "All 10",
+    "0",
+    "50-10",
+    "10-50 40",
+    "10(150%)",
+    "10 10",
+    "10(50)",
+    "abc",
+    "",
+    "70000"
+  )) {
+    testthat::expect_false(ok(x), label = x)
+  }
+
+  sl <- data.frame(Species = c("abiebals", "abiebals", "pinubank"), Cohorts = c("All", "10", "0"))
+  err <- tryCatch(
+    do.call(
+      harvestPrescription,
+      utils::modifyList(.rx_args, list(CohortsRemoved = "SpeciesList", SpeciesList = sl))
+    ),
+    error = conditionMessage
+  )
+  testthat::expect_match(err, "SpeciesList: species listed twice: abiebals", fixed = TRUE)
+  testthat::expect_match(err, "SpeciesList: Cohorts LANDIS-II cannot read", fixed = TRUE)
+  testthat::expect_match(err, "pinubank (0)", fixed = TRUE)
+  testthat::expect_error(
+    do.call(
+      harvestPrescription,
+      utils::modifyList(
+        .rx_args,
+        list(
+          SingleRepeat = 10,
+          SingleRepeatCohortsRemoved = "SpeciesList",
+          SingleRepeatSpeciesList = sl[0, ]
+        )
+      )
+    ),
+    "SingleRepeatSpeciesList: no rows",
+    fixed = TRUE
+  )
 })

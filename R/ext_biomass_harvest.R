@@ -447,6 +447,12 @@ harvestPrescription <- function(
       all(c("Species", "Cohorts") %in% colnames(SpeciesList))
     )
   }
+  if (!is.null(ForestTypeTable)) {
+    stopifnot(
+      is.data.frame(ForestTypeTable),
+      all(c("InclusionRule", "AgeRange", "PercentCells", "Species") %in% colnames(ForestTypeTable))
+    )
+  }
 
   ## HM :252-296: repeat intervals are InputVar<int> above 0; TimesToRepeat 0 or 1 is refused, and
   ## leaving it out means no limit.
@@ -516,6 +522,21 @@ harvestPrescription <- function(
       )
     }
   }
+
+  .checkPrescriptionTables(
+    name,
+    economic = if (StandRanking == "Economic") EconomicRankTable,
+    fire = if (StandRanking == "FireHazard") FireHazardTable,
+    forest = ForestTypeTable,
+    lists = list(
+      SpeciesList = if (CohortsRemoved == "SpeciesList") SpeciesList,
+      SingleRepeatSpeciesList = if (
+        !is.null(SingleRepeat) && SingleRepeatCohortsRemoved == "SpeciesList"
+      ) {
+        SingleRepeatSpeciesList
+      }
+    )
+  )
 
   structure(
     list(
@@ -879,4 +900,141 @@ insertHarvestImplementations <- function(df) {
     }),
     glue::glue("")
   )
+}
+
+## One `Cohorts` value of a Biomass Harvest species list, as Library-Site-Harvest 525e886 reads it
+## (src/BasicParameterParser.cs:140-262, 317-369; src/cohort-selection/AgeRangeParsing.cs:44-91)
+## with Library-Biomass-Harvest db57937's partial-thinning percentages (src/PartialThinning.cs:
+## 55-125): one keyword alone, or ages and ranges from 1 to 65535 that neither repeat nor overlap,
+## each with an optional `(p%)` from 0 to 100. Spaces may come before `(` and inside it.
+.harvestCohortsOk <- function(x) {
+  x <- trimws(as.character(x))
+  if (x %in% c("All", "Youngest", "AllExceptYoungest", "Oldest", "AllExceptOldest")) {
+    return(TRUE)
+  }
+  if (startsWith(x, "1/")) {
+    return(grepl("^1/[0-9]+$", x) && .wholeIn(substring(x, 3L), 1, 65535))
+  }
+  x <- gsub("[[:space:]]*\\([[:space:]]*", "(", x)
+  x <- gsub("[[:space:]]*%[[:space:]]*\\)", "%)", x)
+  tok <- strsplit(x, "[[:space:]]+")[[1L]]
+  re <- "^([0-9]+)(-([0-9]+))?(\\(([0-9.]+)%\\))?$"
+  if (length(tok) == 0L || !all(grepl(re, tok))) {
+    return(FALSE)
+  }
+  lo <- as.numeric(sub(re, "\\1", tok))
+  hi <- ifelse(grepl("^[0-9]+-", tok), as.numeric(sub(re, "\\3", tok)), lo)
+  pct <- suppressWarnings(as.numeric(sub(re, "\\5", tok)))
+  okPct <- !grepl("(", tok, fixed = TRUE) | (!is.na(pct) & pct <= 100)
+  o <- order(lo)
+  all(lo >= 1 & lo <= hi & hi <= 65535 & okPct) &&
+    all(utils::tail(lo[o], -1L) > utils::head(hi[o], -1L))
+}
+
+## The tables of a Biomass Harvest prescription, as Library-Harvest-Mgmt 49c6f81 reads them
+## (src/InputParametersParser.cs:500-536 economic ranks, :540-585 fuel types, :599-688 forest
+## types; src/stand-ranking/InclusionRule.cs:33-41 reads any PercentCells but a whole number as
+## `highest`) and the species lists as Library-Site-Harvest 525e886 does
+## (src/BasicParameterParser.cs:67-139). `lists` names the species lists to check. NULL tables are
+## not written, so not checked. Stops with every problem found.
+.checkPrescriptionTables <- function(name, economic, fire, forest, lists) {
+  p <- .landisProblems()
+  none <- function(df, what) p$add(!is.null(df) && nrow(df) == 0L, what, "no rows")
+
+  if (!is.null(economic)) {
+    none(economic, "EconomicRankTable")
+    sp <- as.character(economic$Species)
+    p$add(duplicated(sp), "EconomicRankTable: species listed twice", sp)
+    p$add(
+      !.wholeIn(economic$EconomicRank, 0, 100),
+      "EconomicRankTable: EconomicRank must be a whole number from 0 to 100",
+      sp,
+      economic$EconomicRank
+    )
+    p$add(
+      !.wholeIn(economic$MinimumAge, 0, 65535),
+      "EconomicRankTable: MinimumAge must be a whole number from 0 to 65535",
+      sp,
+      economic$MinimumAge
+    )
+  }
+
+  if (!is.null(fire)) {
+    none(fire, "FireHazardTable")
+    ft <- fire$FuelType
+    p$add(duplicated(ft), "FireHazardTable: fuel type listed twice", ft)
+    ## the table is `new FireRiskParameters[150]` (src/stand-ranking/FireRiskTable.cs:14-29)
+    p$add(
+      !.wholeIn(ft, 0, 149),
+      "FireHazardTable: FuelType must be a whole number from 0 to 149",
+      ft
+    )
+    p$add(
+      !.wholeIn(fire$FuelTypeRank, 0, 100),
+      "FireHazardTable: FuelTypeRank must be a whole number from 0 to 100",
+      ft,
+      fire$FuelTypeRank
+    )
+  }
+
+  if (!is.null(forest)) {
+    row <- paste("row", seq_len(nrow(forest)))
+    rule <- as.character(forest$InclusionRule)
+    p$add(
+      !rule %in% c("Optional", "Required", "Forbidden"),
+      "ForestTypeTable: InclusionRule must be Optional, Required or Forbidden",
+      row,
+      rule
+    )
+    age <- trimws(as.character(forest$AgeRange))
+    re <- "^([0-9]+)(-([0-9]+))?$"
+    lo <- suppressWarnings(as.numeric(sub(re, "\\1", age)))
+    hi <- ifelse(grepl("-", age), suppressWarnings(as.numeric(sub(re, "\\3", age))), lo)
+    p$add(
+      !(grepl(re, age) & lo >= 1 & lo <= hi & hi <= 65535),
+      "ForestTypeTable: AgeRange must be an age or a range a-b, 1 <= a <= b <= 65535",
+      row,
+      age
+    )
+    pc <- trimws(as.character(forest$PercentCells))
+    p$add(
+      !(tolower(pc) == "highest" | (grepl("^[0-9]+%?$", pc) & .wholeIn(sub("%$", "", pc), 0, 100))),
+      "ForestTypeTable: PercentCells must be highest or a whole number from 0 to 100",
+      row,
+      pc
+    )
+    twice <- vapply(
+      strsplit(trimws(as.character(forest$Species)), "[[:space:]]+"),
+      function(s) paste(unique(s[duplicated(s)]), collapse = " "),
+      ""
+    )
+    p$add(nzchar(twice), "ForestTypeTable: species listed twice in a row", row, twice)
+    p$add(
+      sum(rule == "Optional") == 1L,
+      "ForestTypeTable",
+      "one Optional row, where LANDIS-II needs none or more than one"
+    )
+  }
+
+  for (what in names(lists)) {
+    df <- lists[[what]]
+    if (is.null(df)) {
+      next
+    }
+    none(df, what)
+    sp <- as.character(df$Species)
+    p$add(duplicated(sp), paste0(what, ": species listed twice"), sp)
+    p$add(
+      !vapply(df$Cohorts, .harvestCohortsOk, logical(1)),
+      paste0(
+        what,
+        ": Cohorts LANDIS-II cannot read (one keyword alone, or ages and ranges from 1 to 65535",
+        " that do not overlap, each with an optional (p%) from 0 to 100)"
+      ),
+      sp,
+      df$Cohorts
+    )
+  }
+
+  p$stop_if_any(paste0("Prescription ", name, " tables"))
 }

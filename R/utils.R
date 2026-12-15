@@ -124,6 +124,14 @@
   }
 }
 
+## Which values of `x` are whole numbers from `lo` to `hi`, as LANDIS-II's integer readers take them
+## (Library-Utilities 1293ebe, src/input/ParseMethodWrapper.cs:32-74). NA and text that is not a
+## number fail.
+.wholeIn <- function(x, lo, hi) {
+  v <- suppressWarnings(as.numeric(as.character(x)))
+  !is.na(v) & v >= lo & v <= hi & v == round(v)
+}
+
 #' @keywords internal
 .checkPath <- function(path) {
   path <- fs::path_norm(path) |> fs::dir_create()

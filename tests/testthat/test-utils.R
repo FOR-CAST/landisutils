@@ -98,7 +98,10 @@ testthat::test_that("insertValue() quotes strings with whitespace and escapes th
 })
 
 testthat::test_that("insertValue() quotes a string that starts with a quote, and an empty string", {
-  testthat::expect_identical(as.character(insertValue("X", "'x", blank_line = FALSE)), "X    \"'x\"")
+  testthat::expect_identical(
+    as.character(insertValue("X", "'x", blank_line = FALSE)),
+    "X    \"'x\""
+  )
   testthat::expect_identical(
     as.character(insertValue("X", '"x', blank_line = FALSE)),
     'X    "\\"x"'
