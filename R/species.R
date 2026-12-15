@@ -21,13 +21,14 @@
 ## to carry a fractional value ran fine while an otherwise identical sweep starting at 0 did not,
 ## which is how this surfaced.
 ##
-## Appending ".0" rather than formatting to fixed digits keeps the exact value: 0.062 stays 0.062
-## rather than becoming 0.0620000.
+## Appending ".0" rather than formatting to fixed digits keeps the exact value: 15 significant digits
+## with trailing zeros dropped, so 0.062 stays 0.062 rather than becoming 0.0620000, and 0.123456789
+## is not cut to 0.1234568.
 .as_landis_double <- function(x) {
   if (!is.numeric(x)) {
     return(x)
   }
-  s <- format(x, trim = TRUE, scientific = FALSE)
+  s <- format(x, digits = 15, trim = TRUE, scientific = FALSE, drop0trailing = TRUE)
   out <- ifelse(grepl(".", s, fixed = TRUE), s, paste0(s, ".0"))
   ifelse(is.na(x), NA_character_, out)
 }

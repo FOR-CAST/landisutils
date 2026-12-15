@@ -20,6 +20,25 @@ test_that("succession species.csv writes double columns with a decimal point", {
   expect_equal(lines[[3]], '"b",3.0,0.062,7.5,0.1,0.2,3,2')
 })
 
+test_that("succession species.csv keeps 15 significant digits", {
+  df <- data.frame(
+    species = c("a", "b"),
+    leaflongevity = c(3, 3),
+    wooddecayrate = c(0.062, 0.062),
+    mortalityshape = c(5, 7.5),
+    growthcurve = c(0.123456789, 0.1),
+    leafLignin = c(0.2, 0.2),
+    shadetolerance = c(5L, 3L),
+    firetolerance = c(1L, 2L),
+    stringsAsFactors = FALSE
+  )
+  path <- withr::local_tempdir()
+  lines <- readLines(prepSpeciesData(df, type = "succession", path = path))
+
+  expect_equal(lines[[2]], '"a",3.0,0.062,5.0,0.123456789,0.2,5,1')
+  expect_equal(lines[[3]], '"b",3.0,0.062,7.5,0.1,0.2,3,2')
+})
+
 test_that("integer-typed tolerance columns are not given a decimal point", {
   df <- data.frame(
     species = "a",

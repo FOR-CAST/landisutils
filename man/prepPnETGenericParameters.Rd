@@ -16,8 +16,11 @@ prepPnETGenericParameters(
 allowed parameter lists above and are written in upstream casing. Values
 for \code{PreventEstablishment}, \code{Wythers}, \code{DTemp}, \code{SoilIceDepth}, \code{InvertPest}, \code{SpinUpWaterStress}, \code{PrecipEventsWithReplacement}, \code{CohortStacking} are written \code{true} or \code{false} via
 \code{\link[=truefalse]{truefalse()}}; \code{Parallel} takes \code{TRUE}, \code{FALSE} or a whole number of
-threads >= 1. Ecoregion parameters must lie in the ranges the extension
-enforces.}
+threads >= 1. Values must be ones the extension accepts: numbers in the
+ranges it enforces (e.g. \code{MaxCanopyLayers} a whole number from 0 to 20,
+\code{IMAX} from 1 to 65535), \code{PARunits} \code{umol} or \code{W/m2}, a \code{Lifeform} naming at
+most one of \code{dark}, \code{light}, \code{decid}, \code{ground} and \code{open}, and divisors such
+as \code{HalfSat}, \code{DNSC}, \code{CFracBiomass} and \code{FrActWd} above 0.}
 
 \item{path}{Character. Path specifying a directory to use for the scenario runs.}
 

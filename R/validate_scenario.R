@@ -949,6 +949,19 @@ validate_landis_scenario <- function(
         problems,
         .landis_check_forc_succession(path, cfg, core("Species"), core("Ecoregions"))
       )
+    } else if (ext == "PnET-Succession") {
+      problems <- c(
+        problems,
+        .landis_check_pnet_succession(
+          path,
+          cfg,
+          fs::path(path, scenario_file),
+          core("Species"),
+          core("Ecoregions"),
+          core("EcoregionsMap"),
+          exts
+        )
+      )
     } else if (ext == "DGS Succession") {
       problems <- c(
         problems,
@@ -2374,4 +2387,487 @@ InitialDeadCoarseRootsMapName  0       50000   FALSE  FALSE
   }
 
   out
+}
+
+## Value ranges PnET-Succession enforces on its litter and woody-debris maps, after casting each value
+## to int (Extension-PnET-Succession a1b02ac, src/MapReader.cs:17-20, 35-38, 59-62).
+.PNET_MAP_RANGES <- data.frame(
+  key = c("LitterMap", "WoodyDebrisMap"),
+  lo = 0,
+  hi = c(5176.124, 95007.64),
+  open = FALSE,
+  whole = TRUE
+)
+
+## PnET-Succession inputs against the core species and ecoregion files, the maps and the years of the
+## run (Extension-PnET-Succession a1b02ac, Library-PnET-Cohort b45008f). The parameter files go
+## through check_pnet_parameters() first, since a hand-edited or patched file has not been checked.
+## `exts` names the scenario's extensions by config file, as .landis_check_extensions() has them.
+.landis_check_pnet_succession <- function(
+  path,
+  cfg,
+  scenario,
+  species_file,
+  eco_file,
+  eco_map,
+  exts = NULL
+) {
+  file <- fs::path(path, cfg)
+  have <- function(f) !is.na(f) && fs::file_exists(f)
+  given <- function(key) landis_directive(file, key)
+  at <- function(key) {
+    v <- given(key)
+    if (is.na(v)) NA_character_ else fs::path(path, v)
+  }
+  read <- function(f) if (have(f)) tryCatch(read_pnet_parameters(f), error = function(e) NULL)
+  num <- function(x) format(x, scientific = FALSE, trim = TRUE)
+  dups <- function(x) unique(x[duplicated(x)])
+  out <- character(0)
+  report <- function(where, p) {
+    out <<- c(out, paste0(cfg, " [", where, "]: ", p$messages(), recycle0 = TRUE))
+  }
+  climate_config <- !is.na(given("ClimateConfigFile"))
+
+  ## the parameter files together
+  f <- lapply(
+    c(
+      species = "PnETSpeciesParameters",
+      generic = "PnETGenericParameters",
+      eco = "EcoregionParameters"
+    ),
+    function(k) if (have(at(k))) at(k)
+  )
+  err <- tryCatch(
+    {
+      check_pnet_parameters(file, f$species, f$generic, f$eco, climate_config)
+      NULL
+    },
+    error = conditionMessage
+  )
+  if (!is.null(err)) {
+    out <- c(out, paste0(cfg, ": ", err))
+  }
+
+  if (!have(species_file) || !have(eco_file)) {
+    return(out)
+  }
+  species <- .landis_species_codes(species_file)
+  eco <- .landis_ecoregion_table(eco_file)
+  active <- names(eco)[eco]
+  main <- read(file)
+  spp <- read(at("PnETSpeciesParameters"))
+  gen <- read(at("PnETGenericParameters"))
+  ecop <- read(at("EcoregionParameters"))
+  ## a name and value parameter from the main or generic file
+  single <- function(key) {
+    for (x in list(main, gen)) {
+      i <- which(tolower(x$table$name) == tolower(key))
+      if (length(i) > 0L) {
+        return(x$table$value[[i[[1L]]]])
+      }
+    }
+    NA_character_
+  }
+
+  ## Row labels are matched to names ignoring case, then each value is looked up as written; a
+  ## one-row table applies to all (PlugIn.cs:118-131; Parameter.cs:159-212;
+  ## ParameterTableParser.cs:122-147).
+  labels <- function(x, key, known, needed, file_what, all_what, needed_what) {
+    where <- paste(key, given(key))
+    rows <- as.character(x$table[[1L]])
+    p <- .landisProblems()
+    p$add(!tolower(rows) %in% tolower(known), paste("not in the", file_what), rows)
+    p$add(rep(TRUE, length(dups(rows))), "listed twice", dups(rows))
+    if (length(rows) != 1L) {
+      p$add(!needed %in% rows, paste(needed_what, "with no row, in matching case"), needed)
+    } else if (length(needed) > 1L) {
+      warning(
+        cfg,
+        " [",
+        where,
+        "]: ",
+        given(key),
+        " has one row, which PnET-Succession applies to all ",
+        length(needed),
+        " ",
+        all_what,
+        call. = FALSE
+      )
+    }
+    report(where, p)
+  }
+  if (!is.null(spp)) {
+    labels(
+      spp,
+      "PnETSpeciesParameters",
+      species,
+      species,
+      "core species file",
+      "species",
+      "core species"
+    )
+  }
+  if (!is.null(ecop)) {
+    labels(
+      ecop,
+      "EcoregionParameters",
+      names(eco),
+      active,
+      "ecoregions file",
+      "active ecoregions",
+      "active ecoregions"
+    )
+  }
+
+  ## SoilType names a soil code of the Saxton and Rawls table in use, case included; a table given
+  ## replaces the default one (PlugIn.cs:137-147; PressureHeadSaxton_Rawls.cs:100-124).
+  j <- which(tolower(names(ecop$table)) == "soiltype")
+  if (length(j) > 0L) {
+    sr <- given("SaxtonAndRawlsParameters")
+    codes <- if (is.na(sr)) {
+      defaultPnETSaxtonRawls()$SoilCode
+    } else {
+      read(at("SaxtonAndRawlsParameters"))$table[[1L]]
+    }
+    rows <- as.character(ecop$table[[1L]])
+    soil <- as.character(ecop$table[[j[[1L]]]])
+    if (!is.null(codes)) {
+      p <- .landisProblems()
+      p$add(
+        (rows %in% active | length(rows) == 1L) & !soil %in% codes,
+        paste0(
+          "SoilType is not a SoilCode of ",
+          if (is.na(sr)) "the default Saxton and Rawls table" else sr,
+          ", in matching case"
+        ),
+        rows,
+        soil
+      )
+      report(paste("EcoregionParameters", given("EcoregionParameters")), p)
+    }
+  }
+
+  ## Climate files, unless the climate library is used: each active ecoregion's is read at start-up,
+  ## inactive ones skipped (ObservedClimate.cs:107-118), and every month read needs a row, the first
+  ## that matches being used (:129-165). Spin-up reads from StartYear - (oldest cohort - 1), the
+  ## oldest cohort on each site (SiteCohorts.cs:1110-1142); a DateTime year below 1 is not possible.
+  ## A succession step at time t reads Timestep years from StartYear + t - Timestep
+  ## (PlugIn.cs:544-545).
+  if (!climate_config) {
+    ## the climate file of each active ecoregion
+    cf <- stats::setNames(rep(NA_character_, length(active)), active)
+    one <- .pnetClimateFileNames(list(main, gen))
+    if (length(one) > 0L) {
+      cf[] <- one[[1L]]
+    }
+    j <- which(tolower(names(ecop$table)) == "climatefilename")
+    if (length(j) > 0L) {
+      rows <- as.character(ecop$table[[1L]])
+      v <- as.character(ecop$table[[j[[1L]]]])
+      cf[] <- if (length(rows) == 1L) v else v[match(active, rows)]
+    }
+    named <- unique(cf[!is.na(cf)])
+    absent <- named[!fs::file_exists(fs::path(path, named))]
+    p <- .landisProblems()
+    p$add(rep(TRUE, length(absent)), "climate files not found", absent)
+    report("ClimateFileName", p)
+    clim <- lapply(stats::setNames(nm = named), function(x) {
+      if (have(fs::path(path, x))) .landis_pnet_climate(fs::path(path, x))
+    })
+
+    step <- suppressWarnings(as.numeric(given("Timestep")))
+    start <- suppressWarnings(as.numeric(given("StartYear")))
+    duration <- suppressWarnings(as.numeric(landis_directive(scenario, "Duration")))
+    age <- .landis_pnet_oldest(
+      at("InitialCommunities"),
+      at("InitialCommunitiesMap"),
+      eco_file,
+      eco_map,
+      species_file,
+      step,
+      identical(tolower(single("InitialCommunitiesSpinup")), "nospinup")
+    )[active]
+    top <- function(a) if (any(!is.na(a))) max(a, na.rm = TRUE) else NA_real_
+    oldest <- top(age)
+    span <- list()
+
+    if (!is.na(oldest) && !is.na(start) && start < oldest) {
+      out <- c(
+        out,
+        paste0(
+          cfg,
+          " [StartYear]: ",
+          num(start),
+          " is below the oldest initial cohort age, ",
+          num(oldest),
+          ", so spin-up would start before year 1"
+        )
+      )
+    } else if (!is.na(start) && !is.na(step) && !is.na(duration) && step > 0) {
+      last <- max(start, start + floor(duration / step) * step - 1)
+      ## The extensions that may disturb: all but the output ones, by name. A disturbance step
+      ## between succession steps grows only the sites it disturbed (Library-Succession f554d8d,
+      ## ExtensionBase.cs:116-131), which can read months no succession step reads.
+      others <- exts[!is.na(exts) & names(exts) != cfg & !grepl("output", exts, ignore.case = TRUE)]
+      td <- vapply(
+        names(others),
+        function(f) suppressWarnings(as.numeric(landis_directive(fs::path(path, f), "Timestep"))),
+        numeric(1)
+      )
+      td[is.na(td)] <- 1 ## an extension with no Timestep line: assume every year
+      maybe <- .landis_pnet_disturbance_years(start, step, duration, td)
+      for (x in names(clim)) {
+        cl <- clim[[x]]
+        if (is.null(cl)) {
+          next
+        }
+        a <- top(age[names(cf)[cf %in% x]])
+        first <- if (!is.na(a) && a > 1) start - (a - 1) else start
+        years <- seq(first, last)
+        need <- expand.grid(month = 1:12, year = sort(union(years, maybe)))
+        span[[x]] <- range(need$year)
+        hits <- vapply(
+          seq_len(nrow(need)),
+          function(i) {
+            sum(
+              cl$month == need$month[[i]] & cl$lo <= need$year[[i]] & need$year[[i]] <= cl$hi,
+              na.rm = TRUE
+            )
+          },
+          integer(1)
+        )
+        id <- sprintf("%d-%02d", as.integer(need$year), need$month)
+        sure <- need$year %in% years
+        p <- .landisProblems()
+        p$add(
+          hits == 0L & sure,
+          sprintf("months with no climate row (spin-up from %s, run to %s)", num(first), num(last)),
+          id
+        )
+        report(paste("ClimateFileName", x), p)
+        w <- .landisProblems()
+        w$add(
+          hits == 0L & !sure,
+          paste(
+            "months with no climate row that PnET-Succession reads only if a disturbance regrows",
+            "a site then"
+          ),
+          id
+        )
+        w$add(hits > 1L, "rows overlap, and PnET-Succession uses the first that matches", id)
+        for (m in w$messages()) {
+          warning(cfg, " [ClimateFileName ", x, "]: ", m, call. = FALSE)
+        }
+      }
+    }
+
+    ## ozone above 0 in a year read needs an O3StomataSens for every species (Cohort.cs:1324-1343)
+    oz <- names(clim)[vapply(
+      names(clim),
+      function(x) {
+        cl <- clim[[x]]
+        if (is.null(cl) || length(cl$o3) == 0L) {
+          return(FALSE)
+        }
+        used <- if (is.null(span[[x]])) {
+          TRUE
+        } else {
+          cl$hi >= span[[x]][[1L]] & cl$lo <= span[[x]][[2L]]
+        }
+        any(cl$o3 > 0 & used, na.rm = TRUE)
+      },
+      logical(1)
+    )]
+    if (length(oz) > 0L && !is.null(spp)) {
+      rows <- as.character(spp$table[[1L]])
+      v <- .pnetSpeciesValue(spp, gen, "O3StomataSens")
+      v <- if (length(rows) == 1L) rep(v, length(species)) else v[match(species, rows)]
+      p <- .landisProblems()
+      p$add(
+        !v %in% .pnetO3StomataSens,
+        paste(
+          paste(oz, collapse = ", "),
+          "has ozone, so each species needs",
+          .pnetOr(.pnetO3StomataSens)
+        ),
+        species,
+        v
+      )
+      report("O3StomataSens", p)
+    }
+  }
+
+  ## Output sites (AssignOutputFiles.cs:80-129): placed by MapCoordinatesX and MapCoordinatesY when
+  ## both are columns, else by Row and Column, the headers matched in case; names are matched
+  ## ignoring case (Library-PnET-Cohort ParameterTableParser.cs:67). Each must be an active cell,
+  ## one site to a cell.
+  sites <- read(at("PNEToutputsites"))
+  if (!is.null(sites)) {
+    where <- paste("PNEToutputsites", given("PNEToutputsites"))
+    st <- sites$table
+    site <- as.character(st[[1L]])
+    has <- function(k) all(k %in% names(st))
+    colv <- function(k) suppressWarnings(as.numeric(st[[k]]))
+    twice <- unique(site[duplicated(tolower(site))])
+    p <- .landisProblems()
+    p$add(rep(TRUE, length(twice)), "site names listed twice, ignoring case", twice)
+    map <- has(c("MapCoordinatesX", "MapCoordinatesY"))
+    if (!has(if (map) c("MapCoordinatesMaxX", "MapCoordinatesMaxY") else c("Row", "Column"))) {
+      out <- c(
+        out,
+        paste0(
+          cfg,
+          " [",
+          where,
+          "]: needs columns Row and Column, or MapCoordinatesX, MapCoordinatesY, ",
+          "MapCoordinatesMaxX and MapCoordinatesMaxY, in matching case"
+        )
+      )
+    } else if (have(eco_map)) {
+      ev <- .landis_raw_values(eco_map)
+      d <- tryCatch(dim(terra::rast(as.character(eco_map))), error = function(e) NULL)
+      cell <- suppressWarnings(as.numeric(landis_directive(scenario, "CellLength")))
+      row <- column <- NULL
+      if (!map) {
+        row <- colv("Row")
+        column <- colv("Column")
+      } else if (!is.null(d) && !is.na(cell)) {
+        xy <- lapply(c(x = "X", y = "Y", mx = "MaxX", my = "MaxY"), function(k) {
+          colv(paste0("MapCoordinates", k))
+        })
+        p$add(
+          xy$x >= xy$mx | xy$y >= xy$my,
+          "MapCoordinatesX and MapCoordinatesY must be below their maxima",
+          site
+        )
+        column <- trunc(d[[2L]] + xy$x / cell - xy$mx / cell) + 1
+        row <- trunc(abs(xy$my - xy$y) / cell + 1)
+      }
+      if (!is.null(ev) && !is.null(d) && !is.null(row)) {
+        nr <- d[[1L]]
+        nc <- d[[2L]]
+        at_cell <- paste0("row ", row, ", column ", column)
+        inside <- !is.na(row) & !is.na(column) & row >= 1 & row <= nr & column >= 1 & column <= nc
+        idx <- ifelse(inside, (row - 1) * nc + column, NA)
+        on <- inside & ev[idx] %in% .landis_active_codes(eco_file)
+        groups <- split(site[on], at_cell[on])
+        groups <- groups[lengths(groups) > 1L]
+        p$add(!inside, sprintf("outside the %d x %d map", nr, nc), site, at_cell)
+        p$add(inside & !on, "not an active cell", site, at_cell)
+        p$add(
+          rep(TRUE, length(groups)),
+          "sites on one cell, which PnET-Succession refuses",
+          paste0(vapply(groups, paste, "", collapse = ", "), " (", names(groups), ")")
+        )
+      }
+    }
+    report(where, p)
+  }
+
+  ## litter and woody-debris maps
+  c(out, .landis_check_soil_maps(path, cfg, eco_file, eco_map, .PNET_MAP_RANGES, wp_at_fc = FALSE))
+}
+
+## Rows of a PnET-Succession climate file (ObservedClimate.cs:206-260) as the first and last year
+## each covers (a year or an `a-b` range), its month and its ozone (empty without an O3 column).
+## NULL without a Year or Month column.
+.landis_pnet_climate <- function(file) {
+  lines <- readLines(file, warn = FALSE)
+  tok <- strsplit(trimws(lines[nzchar(trimws(lines))]), "[[:space:]]+")
+  if (length(tok) < 2L) {
+    return(NULL)
+  }
+  hdr <- tolower(tok[[1L]])
+  rows <- tok[-1L]
+  get <- function(k) {
+    i <- match(k, hdr)
+    vapply(rows, function(r) if (!is.na(i) && length(r) >= i) r[[i]] else NA_character_, "")
+  }
+  if (!all(c("year", "month") %in% hdr)) {
+    return(NULL)
+  }
+  ends <- strsplit(get("year"), "-", fixed = TRUE)
+  list(
+    lo = suppressWarnings(as.numeric(vapply(ends, `[`, "", 1L))),
+    hi = suppressWarnings(as.numeric(vapply(ends, function(e) e[[length(e)]], ""))),
+    month = suppressWarnings(as.numeric(get("month"))),
+    o3 = if ("o3" %in% hdr) suppressWarnings(as.numeric(get("o3"))) else numeric(0)
+  )
+}
+
+## Age of the oldest initial cohort PnET-Succession spins up on the active sites of each ecoregion,
+## named by ecoregion: NA for every ecoregion when the communities or maps cannot be read or differ
+## in size, 0 for one with none. An age above the species' longevity in `species_file` is read as
+## that longevity less the succession time step `step` (Library-Initial-Community 5dc6dd2,
+## DatasetParser.cs:125-129). With `nospinup`, a community with a cohort of biomass above 0 is not
+## spun up (SiteCohorts.cs:379-405), so its cohorts are left out.
+.landis_pnet_oldest <- function(
+  ic_csv,
+  ic_map,
+  eco_file,
+  eco_map,
+  species_file = NA,
+  step = NA,
+  nospinup = FALSE
+) {
+  rows <- .landis_ecoregion_rows(eco_file)
+  name <- vapply(rows, `[[`, "", 3L)
+  code <- suppressWarnings(as.numeric(vapply(rows, `[[`, "", 2L)))
+  age <- stats::setNames(rep(NA_real_, length(name)), name)
+  ok <- function(f) !is.na(f) && fs::file_exists(f)
+  if (!ok(ic_csv) || !ok(ic_map) || !ok(eco_map)) {
+    return(age)
+  }
+  ic <- tryCatch(
+    {
+      hdr <- names(data.table::fread(ic_csv, nrows = 0L, showProgress = FALSE))
+      sel <- intersect(c("MapCode", "SpeciesName", "CohortAge", "CohortBiomass"), hdr)
+      data.table::fread(ic_csv, select = sel, showProgress = FALSE)
+    },
+    error = function(e) NULL
+  )
+  icv <- .landis_raw_values(ic_map)
+  ev <- .landis_raw_values(eco_map)
+  if (
+    is.null(ic) || !all(c("MapCode", "CohortAge") %in% names(ic)) || is.null(icv) || is.null(ev)
+  ) {
+    return(age)
+  }
+  if (length(icv) != length(ev)) {
+    return(age)
+  }
+  a_all <- suppressWarnings(as.numeric(ic$CohortAge))
+  if (!is.na(species_file) && fs::file_exists(species_file) && "SpeciesName" %in% names(ic)) {
+    lon <- unname(.landis_species_longevity(species_file)[as.character(ic$SpeciesName)])
+    cap <- !is.na(step) & !is.na(lon) & !is.na(a_all) & a_all > lon
+    a_all[cap] <- lon[cap] - step
+  }
+  keep <- rep(TRUE, nrow(ic))
+  if (isTRUE(nospinup) && "CohortBiomass" %in% names(ic)) {
+    b <- suppressWarnings(as.numeric(ic$CohortBiomass))
+    keep <- !ic$MapCode %in% unique(ic$MapCode[!is.na(b) & b > 0])
+  }
+  for (i in seq_along(name)) {
+    a <- a_all[keep & ic$MapCode %in% unique(icv[!is.na(ev) & ev == code[[i]]])]
+    a <- a[!is.na(a)]
+    age[[i]] <- if (length(a) > 0L) max(a) else 0
+  }
+  age
+}
+
+## Years whose climate PnET-Succession may read in a disturbance step between succession steps: one
+## at time t grows each site it disturbed from StartYear + t - Timestep, for t less the time of the
+## site's last step years (PlugIn.cs:544-545), most when that was the last succession step. `td`
+## holds the time steps of the extensions that may disturb; the core runs one at each multiple of
+## its time step (Library-Core 6da4194, src/Implementation/main/Model.cs:378-410, 637-640).
+.landis_pnet_disturbance_years <- function(start, step, duration, td) {
+  td <- td[!is.na(td) & td > 0 & td <= duration]
+  if (length(td) == 0L) {
+    return(numeric(0))
+  }
+  t <- unique(unlist(lapply(td, function(d) seq(d, duration, by = d))))
+  t <- t[t %% step != 0]
+  prev <- floor(t / step) * step
+  years <- unlist(Map(seq, start + t - step, start + 2 * t - step - prev - 1))
+  sort(unique(years[years >= 1]))
 }

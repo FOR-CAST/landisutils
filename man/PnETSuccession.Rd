@@ -129,7 +129,9 @@ One of \code{"WardSeedDispersal"}, \code{"NoDispersal"}, \code{"UniversalDispers
     \describe{
       \item{\code{path}}{Character. Directory path.}
       \item{\code{Timestep}}{Integer. Succession timestep in years (recommended <= 10).}
-      \item{\code{StartYear}}{Integer. Climate year in which the simulation begins.}
+      \item{\code{StartYear}}{Integer. Climate year in which the simulation begins, from 1
+to 9999. Spin-up starts \verb{StartYear - (oldest initial cohort age - 1)} years
+earlier, so it must be at least that age.}
       \item{\code{SeedingAlgorithm}}{Character. Dispersal algorithm to use.
 One of \code{"WardSeedDispersal"}, \code{"NoDispersal"}, \code{"UniversalDispersal"}.}
       \item{\code{Latitude}}{(Optional) Numeric. Global study-site latitude in degrees,
@@ -170,7 +172,12 @@ by an age cohort; must be \verb{>= Timestep}.}
 \if{latex}{\out{\hypertarget{method-PnETSuccession-write}{}}}
 \subsection{\code{PnETSuccession$write()}}{
   Write extension inputs to disk, then check the parameter
-files it names against each other with \code{\link[=check_pnet_parameters]{check_pnet_parameters()}}.
+files it names against each other with \code{\link[=check_pnet_parameters]{check_pnet_parameters()}}. Every
+file named must exist, and when no \code{ClimateConfigFile} is used, so must
+a \code{ClimateFileName} that applies to every ecoregion (set in the generic
+file or in a one-row ecoregion file). The climate files found are
+registered with the others; \code{\link[=validate_landis_scenario]{validate_landis_scenario()}} checks those of
+each active ecoregion.
   \subsection{Usage}{
     \if{html}{\out{<div class="r">}}
     \preformatted{PnETSuccession$write()}

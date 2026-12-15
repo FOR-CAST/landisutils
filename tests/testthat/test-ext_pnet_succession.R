@@ -15,7 +15,8 @@ testthat::test_that("PnET-Succession inputs are properly created", {
   generic_params <- file.path(tmp_pth, "GenericPnETParameters.txt")
   outsites <- file.path(tmp_pth, "PNEToutputsites.txt")
 
-  stub_files <- c(init_comm_csv, init_comm_map, outsites)
+  climate <- file.path(tmp_pth, "climate.txt") ## named by the fixture's EcoregionParameters
+  stub_files <- c(init_comm_csv, init_comm_map, outsites, climate)
   purrr::walk2(.x = rep("", length(stub_files)), .y = stub_files, .f = writeLines)
   file.copy(pnet_fixture(basename(c(spp_params, eco_params, generic_params))), tmp_pth)
 
@@ -36,6 +37,7 @@ testthat::test_that("PnET-Succession inputs are properly created", {
   ext_pnet$write()
 
   testthat::expect_true(all(file.exists(file.path(tmp_pth, ext_pnet$files))))
+  testthat::expect_contains(ext_pnet$files, "climate.txt")
   testthat::expect_equal(ext_pnet$type, "succession")
   testthat::expect_equal(ext_pnet$SeedingAlgorithm, "WardSeedDispersal")
 
@@ -247,16 +249,17 @@ testthat::test_that("PnET-Succession writes and registers its optional inputs", 
     writeLines("", f)
     f
   }
-  ## $write() checks the parameter files together; Latitude is set per ecoregion here
+  ## $write() checks the parameter files together; with a ClimateConfigFile, Latitude must be a
+  ## single value, so it is set here rather than per ecoregion
   file.copy(pnet_fixture("PnETSpeciesParameters.txt"), file.path(tmp_pth, "spp.txt"))
   eco <- read_pnet_parameters(pnet_fixture("EcoregionParameters.txt"))$table
-  eco$Latitude <- 42
   prepPnETEcoregionParameters(eco, path = tmp_pth, filename = "eco.txt")
 
   ext_pnet <- PnETSuccession$new(
     path = tmp_pth,
     Timestep = 10L,
     StartYear = 2000L,
+    Latitude = 42,
     InitialCommunities = stub("ic.csv"),
     InitialCommunitiesMap = stub("ic.tif"),
     LitterMap = stub("litter.tif"),
@@ -284,7 +287,7 @@ testthat::test_that("PnET-Succession writes and registers its optional inputs", 
       written
   ))
   ## no generic parameters or output sites given, none written
-  testthat::expect_false(any(grepl("^(PnETGenericParameters|PNEToutputsites|Latitude)", written)))
+  testthat::expect_false(any(grepl("^(PnETGenericParameters|PNEToutputsites)", written)))
   testthat::expect_setequal(
     ext_pnet$files,
     c(
@@ -490,6 +493,7 @@ testthat::test_that("PnETSuccession$write() runs the cross-file check", {
   fe <- file.path(tmp_pth, "EcoregionParameters.txt")
   file.copy(pnet_fixture("GenericPnETParameters.txt"), fg)
   file.copy(pnet_fixture("EcoregionParameters.txt"), fe)
+  stub("climate.txt")
 
   ext_pnet <- PnETSuccession$new(
     path = tmp_pth,
@@ -837,4 +841,111 @@ testthat::test_that("PnETSuccession refuses an initial communities file that is 
   testthat::expect_error(ext$InitialCommunities <- "initial-communities.CSV", "must end in .csv")
   ext$InitialCommunities <- file.path(tmp, "initial-communities.csv")
   testthat::expect_identical(ext$InitialCommunities, "initial-communities.csv")
+})
+
+testthat::test_that("PnETSuccession StartYear must be a whole year from 1 to 9999", {
+  tmp <- withr::local_tempdir("test_PnETSuccession_startyear_")
+
+  for (y in list(0, 10000, 2000.5, "2000.5", "abc", c(2000, 2001))) {
+    testthat::expect_error(
+      PnETSuccession$new(path = tmp, StartYear = y),
+      "StartYear must be a whole number from 1 to 9999"
+    )
+  }
+  testthat::expect_error(
+    PnETSuccession$new(path = tmp, StartYear = "abc"),
+    "StartYear must be a whole number from 1 to 9999; got 'abc'",
+    fixed = TRUE
+  )
+  testthat::expect_identical(PnETSuccession$new(path = tmp, StartYear = 2000)$StartYear, 2000L)
+  testthat::expect_identical(PnETSuccession$new(path = tmp, StartYear = "2000")$StartYear, 2000L)
+})
+
+testthat::test_that("PnETSuccession$write() registers the climate files and needs them", {
+  tmp <- withr::local_tempdir("test_PnETSuccession_climate_files_")
+  stub <- function(name) {
+    f <- file.path(tmp, name)
+    writeLines("", f)
+    f
+  }
+  file.copy(pnet_fixture(c("PnETSpeciesParameters.txt", "GenericPnETParameters.txt")), tmp)
+  eco <- read_pnet_parameters(pnet_fixture("EcoregionParameters.txt"))$table
+  eco$ClimateFileName <- c("clim1.txt", "clim2.txt")
+  fe <- prepPnETEcoregionParameters(eco, path = tmp)
+  new_ext <- function() {
+    PnETSuccession$new(
+      path = tmp,
+      StartYear = 2000L,
+      Latitude = 42,
+      InitialCommunities = stub("ic.csv"),
+      InitialCommunitiesMap = stub("ic.tif"),
+      PnETGenericParameters = file.path(tmp, "GenericPnETParameters.txt"),
+      PnETSpeciesParameters = file.path(tmp, "PnETSpeciesParameters.txt"),
+      EcoregionParameters = fe
+    )
+  }
+
+  ## a per-ecoregion file may be an inactive ecoregion's, which PnET-Succession never reads: the
+  ## validator, which knows the active ecoregions, checks those
+  stub("clim1.txt")
+  files <- new_ext()$write()$files
+  testthat::expect_contains(files, "clim1.txt")
+  testthat::expect_false("clim2.txt" %in% files)
+  stub("clim2.txt")
+  testthat::expect_contains(new_ext()$write()$files, c("clim1.txt", "clim2.txt"))
+
+  ## one file for every ecoregion must exist
+  eco$ClimateFileName <- "clim3.txt"
+  prepPnETEcoregionParameters(eco[1, ], path = tmp)
+  testthat::expect_error(new_ext()$write(), "climate files not found: clim3.txt", fixed = TRUE)
+})
+
+testthat::test_that("prepPnETClimateFile refuses negative ozone and reversed year ranges", {
+  tmp <- withr::local_tempdir("test_PnETClimate_o3_years_")
+  clim <- pnet_climate_rows()
+  clim$O3 <- c(0, -1)
+  testthat::expect_error(prepPnETClimateFile(clim, path = tmp), "O3 must be 0 or more")
+
+  clim <- pnet_climate_rows()
+  clim$Year <- c("1700-1979", "1979-1700")
+  testthat::expect_error(
+    prepPnETClimateFile(clim, path = tmp),
+    "Year ranges must run from the earlier year to the later: 1979-1700"
+  )
+})
+
+testthat::test_that("prepPNEToutputsites refuses sites PnET-Succession cannot place", {
+  tmp <- withr::local_tempdir("test_PNEToutputsites_checks_")
+  site <- function(...) prepPNEToutputsites(data.frame(...), path = tmp)
+
+  testthat::expect_error(
+    site(Site = c("a", "b"), Row = c(0, 1.5), Column = 1:2),
+    "Row must be a whole number of 1 or more: a (0), b (1.5)",
+    fixed = TRUE
+  )
+  testthat::expect_error(
+    site(Site = c("a", "A"), Row = 1:2, Column = 1),
+    "site names listed twice, ignoring case: A",
+    fixed = TRUE
+  )
+  testthat::expect_error(
+    site(Site = c("a", "b"), Row = 2, Column = 3),
+    "sites on one cell, which PnET-Succession refuses: a, b (row 2, column 3)",
+    fixed = TRUE
+  )
+  testthat::expect_error(
+    prepPNEToutputsites(
+      data.frame(
+        Site = "a",
+        MapCoordinatesX = 500,
+        MapCoordinatesY = 10,
+        MapCoordinatesMaxX = 500,
+        MapCoordinatesMaxY = 600
+      ),
+      path = tmp,
+      coords = "map"
+    ),
+    "MapCoordinatesX must be below MapCoordinatesMaxX: a (500, MaxX 500)",
+    fixed = TRUE
+  )
 })

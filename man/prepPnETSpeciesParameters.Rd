@@ -26,10 +26,15 @@ created as a side effect of the function.
 Writes the PnET species parameters file (§8 of the user guide). One
 row per species, keyed by \code{SpeciesCode}. Allowed columns, matched ignoring
 case and written in upstream casing: \code{AmaxA}, \code{AmaxB}, \code{AmaxFrac}, \code{BFolResp}, \code{CFracBiomass}, \code{CO2AMaxBEff}, \code{CO2HalfSatEff}, \code{ColdTol}, \code{DNSC}, \code{DVPD1}, \code{DVPD2}, \code{EstMoist}, \code{EstRad}, \code{FolLignin}, \code{FolN}, \code{FolNShape}, \code{FracBelowG}, \code{FracFol}, \code{FracFolShape}, \code{FrActWd}, \code{H1}, \code{H2}, \code{H3}, \code{H4}, \code{HalfSat}, \code{InitialNSC}, \code{K}, \code{KWdLit}, \code{LeafOnMinT}, \code{Lifeform}, \code{MaintResp}, \code{MaxFolN}, \code{MaxFracFol}, \code{MaxLAI}, \code{MaxPest}, \code{MossScalar}, \code{NSCReserve}, \code{O3GrowthSens}, \code{O3StomataSens}, \code{PreventEstablishment}, \code{PsnAgeRed}, \code{PsnTMax}, \code{PsnTMin}, \code{PsnTOpt}, \code{Q10}, \code{SLWDel}, \code{SLWmax}, \code{TOfol}, \code{TOroot}, \code{TOwood}.
-Unknown columns trigger an error, as do missing values and values containing
-whitespace. Columns may be left out when the generic parameters file sets
-them; \code{FolN}, \code{SLWmax}, \code{TOfol}, \code{AmaxA}, \code{AmaxB}, \code{HalfSat}, \code{PsnTMin}, \code{PsnTOpt}, \code{K} have no default and must be set in one
-of the two files.
+Unknown columns trigger an error, as do missing values, values containing
+whitespace and values the extension rejects or divides by: \code{HalfSat}, \code{DNSC},
+\code{CFracBiomass} and \code{FrActWd} must be above 0, \code{FracBelowG} below 1, \code{MaxLAI}
+above 0 or -9999, \code{Lifeform} must name at most one of \code{dark}, \code{light},
+\code{decid}, \code{ground} and \code{open}, and \code{O3StomataSens} must be one of
+\code{Sensitive}, \code{Sens}, \code{Tolerant}, \code{Tol}, \code{Intermediate}, \code{Int} or \code{NA}. Columns may be left out when the
+generic parameters file sets them; \code{FolN}, \code{SLWmax}, \code{TOfol}, \code{AmaxA}, \code{AmaxB}, \code{HalfSat}, \code{PsnTMin}, \code{PsnTOpt}, \code{K} have no
+default and must be set in one of the two files. \code{\link[=check_pnet_parameters]{check_pnet_parameters()}}
+checks values across the two files.
 }
 \seealso{
 Other PnET Succession helpers:
