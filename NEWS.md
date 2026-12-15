@@ -1,3 +1,30 @@
+# landisutils 0.0.199
+
+## Extension inputs
+
+* `DynamicFire` checks its inputs against the rules Dynamic Fire's parser applies. Its tables are written one value at a time, so a large whole number is no longer written in scientific notation, and an `NA` cell stops the writer. In the `FireSizesTable`, `EcoCode` must be a whole number from 0 to 65535 and `EcoName` one word, each listed once; `Mu` must not be 0, as Dynamic Fire divides by it; `Sigma`, `NumFires`, `Max` and the six FMC columns must be 0 or more; `Max`, the FMC columns and `OpenFuelIndex` must be whole numbers; and each `HiProp` must be from 0 to 1. The `FuelTypeTable` needs the 11 columns of `defaultFuelTypeTable()`, taken in order, with `Index` a whole number from 1 to 99 listed once, known base and surface fuel types (case matters), and each coefficient within its range. `SeasonTable` proportions must sum to more than 0. `FireDamageTable` ages must be above 0%, at most 100% and increasing, with severity minus tolerance a whole number from -4 to 4, increasing. `MapNames` must contain `{timestep}`. Dynamic tables need whole, increasing years of 1 or more and a file for each year. `EventSizeType` defaults to `size_based`; `WeatherRandomizer` is left out when unset, and otherwise must be a whole number from 0 to 4; `SeverityCalibrationFactor` must be 0 or more. `$write()` requires `Species_CSV_File` and copies it with the other inputs. It also requires `GroundSlopeFile` and `UphillSlopeAzimuthMap` together or neither, as Dynamic Fire reads the azimuth map only after a slope map.
+* `DynamicFuels` checks its tables against the rules Dynamic Fuels' parser applies:
+  - species coefficients: one-word species, each once, with a number;
+  - `HardwoodMaximum` and `DeadFirMaxAge`: whole numbers from 0 to 100 (a fractional `HardwoodMaximum` used to be truncated);
+  - `FuelTypes`: an index from 1 to 99, each once (100 stops the run at the first time step), a known base fuel, whole ages with `AgeMin` no more than `AgeMax`, and at least one species, each once;
+  - `EcoregionTable`: each fuel type once (Dynamic Fuels keeps only the last row of a repeated one), with at least one ecoregion, each once;
+  - `DisturbanceConversionTable`: a fuel type from 2 to 100, a duration of 1 or more, and at least one prescription.
+
+  `$write()` stops when an `EcoregionTable` fuel type is not in `FuelTypes`.
+* `prepInitialWeatherDatabase()` requires the columns Dynamic Fire reads (`Ecoregion`, `Season`, `WSV`, `FFMC`, `BUI`, `WindDir` and `FWIBin`, matched ignoring case). It stops on `NA` and requires whole numbers for `WindDir` and `FWIBin`. It writes `WSV`, `FFMC` and `BUI` with a decimal point: Dynamic Fire takes a column's type from its first 5 rows, so a fraction after whole numbers in those rows used to stop the run.
+* `prepSpeciesData(type = "fire")` stops on a missing or repeated `SpeciesCode`, a fractional `FireTolerance`, and a negative or missing `AgeDBH` or `MaximumBarkThickness`. It writes the latter two with a decimal point.
+* `validate_landis_scenario()` checks Dynamic Fire and Dynamic Fuels inputs against the core files, the maps and each other:
+  - The fire species table must name core species, each once, with the columns the fire extension reads. A core species with no row warns.
+  - Every fire-map code on an active cell, in the initial map and in each dynamic map the run reads, must have a `FireSizesTable` row.
+  - Dynamic Fire draws fire sizes until one falls at or below `Max`. A fire region that would draw fewer than one such size in 10^9 tries stops, since the run would hang at its first fire; fewer than one in a million warns.
+  - Slope maps must be 0 or more on active cells, and azimuth maps from 0 to 360.
+  - Dynamic files in years the run never reaches warn.
+  - A fuel type that Dynamic Fuels assigns, or an `OpenFuelIndex`, missing from the `FuelTypeTable` warns.
+  - In each weather database the run reads, the rows each fire region reads (its own, or else those for `All`) must be in range, with `FFMC` at most 100. A value its column cannot store stops wherever it is. A fire region with fires needs rows in each season with fire. A `BUI` that rounds to 0 warns where `BuildUpIndex` is yes.
+  - Dynamic Fuels species and ecoregions must be in the core files.
+  - A conversion token that is neither a fire or wind severity nor a harvest prescription warns, and so does a conversion to fuel type 100 when Dynamic Fire is in the scenario.
+  - A species listed only with a leading `-` in `FuelTypes` no longer counts as having no fuel type.
+
 # landisutils 0.0.198
 
 ## Extension inputs
