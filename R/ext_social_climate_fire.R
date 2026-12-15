@@ -182,6 +182,7 @@ SocialClimateFire <- R6Class(
         !is.null(self$AccidentalIgnitionsMap),
         !is.null(self$LightningIgnitionsMap),
         !is.null(self$RxIgnitionsMap),
+        !is.null(self$AccidentalSuppressionMap),
         !is.null(self$LightningSuppressionMap),
         !is.null(self$RxSuppressionMap),
         !is.null(self$GroundSlopeMap),
@@ -190,8 +191,6 @@ SocialClimateFire <- R6Class(
         !is.null(self$LightningIgnitionsCoeffs),
         !is.null(self$AccidentalIgnitionsCoeffs),
         !is.null(self$IgnitionDistribution),
-        !is.null(self$LightningIgnitionsBinomialCoeffs),
-        !is.null(self$AccidentalIgnitionsBinomialCoeffs),
         !is.null(self$MaximumFineFuels),
         !is.null(self$MaximumRxWindSpeed),
         !is.null(self$MaximumRxFireIntensity),
@@ -210,6 +209,43 @@ SocialClimateFire <- R6Class(
         !is.null(self$Suppression_CSV_File),
         !is.null(self$DeadWoodTable)
       )
+
+      ## the binomial lines are read only after `IgnitionDistribution ZeroInflatedPoisson`; after
+      ## Poisson the parser expects MaximumFineFuels next (InputParameterParser.cs:289-315)
+      zip <- identical(self$IgnitionDistribution, "ZeroInflatedPoisson")
+      binom <- c(self$LightningIgnitionsBinomialCoeffs, self$AccidentalIgnitionsBinomialCoeffs)
+      if (zip && !(length(binom) == 4L && all(is.finite(binom)))) {
+        stop(
+          "IgnitionDistribution ZeroInflatedPoisson needs LightningIgnitionsBinomialCoeffs and ",
+          "AccidentalIgnitionsBinomialCoeffs, 2 finite numbers each",
+          call. = FALSE
+        )
+      }
+      if (!zip && any(!is.na(binom))) {
+        warning(
+          "IgnitionDistribution is Poisson, so the binomial coefficients are not written: Social ",
+          "Climate Fire reads them only under ZeroInflatedPoisson",
+          call. = FALSE
+        )
+      }
+      ## prescribed fires start on days `RxFirstDayFire` to `RxLastDayFire - 1` of 0 to 363
+      ## (PlugIn.cs:47, 312-321); a window with no such day gives none, with no message
+      first <- self$FirstDayRxFires
+      last <- self$LastDayRxFires
+      if (self$NumberRxAnnualFires > 0 && max(first, 0) >= min(last, 364)) {
+        warning(
+          sprintf(
+            paste0(
+              "FirstDayRxFires (%s) and LastDayRxFires (%s) leave no day for prescribed fires: ",
+              "Social Climate Fire starts them on days FirstDayRxFires to LastDayRxFires - 1, of ",
+              "days 0 to 363"
+            ),
+            first,
+            last
+          ),
+          call. = FALSE
+        )
+      }
 
       writeLines(
         c(
@@ -262,26 +298,30 @@ SocialClimateFire <- R6Class(
 
           insertValue("IgnitionDistribution", self$IgnitionDistribution, blank_line = TRUE),
 
-          insertValue(
-            "LightningIgnitionsBinomialB0",
-            self$LightningIgnitionsBinomialCoeffs[1],
-            blank_line = FALSE
-          ),
-          insertValue(
-            "LightningIgnitionsBinomialB1",
-            self$LightningIgnitionsBinomialCoeffs[2],
-            blank_line = FALSE
-          ),
-          insertValue(
-            "AccidentalIgnitionsBinomialB0",
-            self$AccidentalIgnitionsBinomialCoeffs[1],
-            blank_line = FALSE
-          ),
-          insertValue(
-            "AccidentalIgnitionsBinomialB1",
-            self$AccidentalIgnitionsBinomialCoeffs[2],
-            blank_line = FALSE
-          ),
+          if (zip) {
+            c(
+              insertValue(
+                "LightningIgnitionsBinomialB0",
+                self$LightningIgnitionsBinomialCoeffs[1],
+                blank_line = FALSE
+              ),
+              insertValue(
+                "LightningIgnitionsBinomialB1",
+                self$LightningIgnitionsBinomialCoeffs[2],
+                blank_line = FALSE
+              ),
+              insertValue(
+                "AccidentalIgnitionsBinomialB0",
+                self$AccidentalIgnitionsBinomialCoeffs[1],
+                blank_line = FALSE
+              ),
+              insertValue(
+                "AccidentalIgnitionsBinomialB1",
+                self$AccidentalIgnitionsBinomialCoeffs[2],
+                blank_line = FALSE
+              )
+            )
+          },
 
           insertValue("MaximumFineFuels", self$MaximumFineFuels),
 
@@ -425,6 +465,9 @@ SocialClimateFire <- R6Class(
       if (missing(value)) {
         return(private$.TimeZeroPET)
       } else {
+        if (!identical(is.na(value), TRUE)) {
+          .checkValue(value, "TimeZeroPET")
+        }
         private$.TimeZeroPET <- value
       }
     },
@@ -434,6 +477,9 @@ SocialClimateFire <- R6Class(
       if (missing(value)) {
         return(private$.TimeZeroCWD)
       } else {
+        if (!identical(is.na(value), TRUE)) {
+          .checkValue(value, "TimeZeroCWD")
+        }
         private$.TimeZeroCWD <- value
       }
     },
@@ -605,7 +651,7 @@ SocialClimateFire <- R6Class(
       if (missing(value)) {
         return(private$.LightningIgnitionsCoeffs)
       } else {
-        stopifnot(length(value) == 2L)
+        .checkCoeffs(value, "LightningIgnitionsCoeffs", 2L)
 
         private$.LightningIgnitionsCoeffs <- value
       }
@@ -616,7 +662,7 @@ SocialClimateFire <- R6Class(
       if (missing(value)) {
         return(private$.AccidentalIgnitionsCoeffs)
       } else {
-        stopifnot(length(value) == 2L)
+        .checkCoeffs(value, "AccidentalIgnitionsCoeffs", 2L)
 
         private$.AccidentalIgnitionsCoeffs <- value
       }
@@ -641,7 +687,7 @@ SocialClimateFire <- R6Class(
       if (missing(value)) {
         return(private$.LightningIgnitionsBinomialCoeffs)
       } else {
-        stopifnot(length(value) == 2L)
+        .checkCoeffs(value, "LightningIgnitionsBinomialCoeffs", 2L, na_ok = TRUE)
 
         private$.LightningIgnitionsBinomialCoeffs <- value
       }
@@ -652,7 +698,7 @@ SocialClimateFire <- R6Class(
       if (missing(value)) {
         return(private$.AccidentalIgnitionsBinomialCoeffs)
       } else {
-        stopifnot(length(value) == 2L)
+        .checkCoeffs(value, "AccidentalIgnitionsBinomialCoeffs", 2L, na_ok = TRUE)
 
         private$.AccidentalIgnitionsBinomialCoeffs <- value
       }
@@ -663,6 +709,15 @@ SocialClimateFire <- R6Class(
       if (missing(value)) {
         return(private$.MaximumFineFuels)
       } else {
+        ## fine fuels are divided by it (FireEvent.cs:271-274), and 0 gives Inf or NaN
+        ok <- is.null(value) || (is.numeric(value) && length(value) == 1L && is.finite(value))
+        if (!ok || (!is.null(value) && value <= 0)) {
+          stop(
+            "MaximumFineFuels must be a number above 0 (fine fuels are divided by it); got ",
+            paste(format(value), collapse = ", "),
+            call. = FALSE
+          )
+        }
         private$.MaximumFineFuels <- value
       }
     },
@@ -672,6 +727,7 @@ SocialClimateFire <- R6Class(
       if (missing(value)) {
         return(private$.MaximumRxWindSpeed)
       } else {
+        .checkValue(value, "MaximumRxWindSpeed")
         private$.MaximumRxWindSpeed <- value
       }
     },
@@ -681,7 +737,11 @@ SocialClimateFire <- R6Class(
       if (missing(value)) {
         return(private$.MaximumRxFireWeatherIndex)
       } else {
-        private$.MaximumRxFireWeatherIndex <- value %||% NA_real_
+        value <- value %||% NA_real_
+        if (!identical(is.na(value), TRUE)) {
+          .checkValue(value, "MaximumRxFireWeatherIndex")
+        }
+        private$.MaximumRxFireWeatherIndex <- value
       }
     },
 
@@ -690,7 +750,11 @@ SocialClimateFire <- R6Class(
       if (missing(value)) {
         return(private$.MinimumRxFireWeatherIndex)
       } else {
-        private$.MinimumRxFireWeatherIndex <- value %||% NA_real_
+        value <- value %||% NA_real_
+        if (!identical(is.na(value), TRUE)) {
+          .checkValue(value, "MinimumRxFireWeatherIndex")
+        }
+        private$.MinimumRxFireWeatherIndex <- value
       }
     },
 
@@ -699,7 +763,11 @@ SocialClimateFire <- R6Class(
       if (missing(value)) {
         return(private$.MaximumRxTemperature)
       } else {
-        private$.MaximumRxTemperature <- value %||% NA_real_
+        value <- value %||% NA_real_
+        if (!identical(is.na(value), TRUE)) {
+          .checkValue(value, "MaximumRxTemperature")
+        }
+        private$.MaximumRxTemperature <- value
       }
     },
 
@@ -708,7 +776,11 @@ SocialClimateFire <- R6Class(
       if (missing(value)) {
         return(private$.MinimumRxRelativeHumidity)
       } else {
-        private$.MinimumRxRelativeHumidity <- value %||% NA_real_
+        value <- value %||% NA_real_
+        if (!identical(is.na(value), TRUE)) {
+          .checkValue(value, "MinimumRxRelativeHumidity")
+        }
+        private$.MinimumRxRelativeHumidity <- value
       }
     },
 
@@ -717,6 +789,22 @@ SocialClimateFire <- R6Class(
       if (missing(value)) {
         return(private$.MaximumRxFireIntensity)
       } else {
+        ## a prescribed fire's intensity, 1 to 10, is capped at `(byte) RxMaxFireIntensity`
+        ## (FireEvent.cs:350-353): the run goes on with any value, so one outside 1 to 10 warns
+        .checkValue(value, "MaximumRxFireIntensity", whole = TRUE)
+        if (!is.null(value) && (value < 1 || value > 10)) {
+          warning(
+            sprintf(
+              paste0(
+                "MaximumRxFireIntensity of %s is outside 1 to 10, the range of fire intensity: ",
+                "Social Climate Fire caps prescribed fires at %s (it keeps the value in a byte)"
+              ),
+              format(value),
+              format(value %% 256)
+            ),
+            call. = FALSE
+          )
+        }
         private$.MaximumRxFireIntensity <- value
       }
     },
@@ -726,6 +814,7 @@ SocialClimateFire <- R6Class(
       if (missing(value)) {
         return(private$.NumberRxAnnualFires)
       } else {
+        .checkValue(value, "NumberRxAnnualFires", whole = TRUE)
         private$.NumberRxAnnualFires <- value
       }
     },
@@ -735,6 +824,7 @@ SocialClimateFire <- R6Class(
       if (missing(value)) {
         return(private$.NumberRxDailyFires)
       } else {
+        .checkValue(value, "NumberRxDailyFires", whole = TRUE)
         private$.NumberRxDailyFires <- value
       }
     },
@@ -744,6 +834,7 @@ SocialClimateFire <- R6Class(
       if (missing(value)) {
         return(private$.FirstDayRxFires)
       } else {
+        .checkValue(value, "FirstDayRxFires", whole = TRUE)
         private$.FirstDayRxFires <- value
       }
     },
@@ -753,15 +844,17 @@ SocialClimateFire <- R6Class(
       if (missing(value)) {
         return(private$.LastDayRxFires)
       } else {
+        .checkValue(value, "LastDayRxFires", whole = TRUE)
         private$.LastDayRxFires <- value
       }
     },
 
-    #' @field TargetRxSize Real. Maximum size for prescribed fire ($ha$).
+    #' @field TargetRxSize Integer. Maximum size for prescribed fire ($ha$).
     TargetRxSize = function(value) {
       if (missing(value)) {
         return(private$.TargetRxSize)
       } else {
+        .checkValue(value, "TargetRxSize", whole = TRUE)
         private$.TargetRxSize <- value
       }
     },
@@ -784,7 +877,7 @@ SocialClimateFire <- R6Class(
       if (missing(value)) {
         return(private$.MaximumSpreadAreaCoeffs)
       } else {
-        stopifnot(length(value) == 3L)
+        .checkCoeffs(value, "MaximumSpreadAreaCoeffs", 3L)
 
         private$.MaximumSpreadAreaCoeffs <- value
       }
@@ -795,7 +888,7 @@ SocialClimateFire <- R6Class(
       if (missing(value)) {
         return(private$.SpreadProbabilityCoeffs)
       } else {
-        stopifnot(length(value) == 4L)
+        .checkCoeffs(value, "SpreadProbabilityCoeffs", 4L)
 
         private$.SpreadProbabilityCoeffs <- value
       }
@@ -806,7 +899,7 @@ SocialClimateFire <- R6Class(
       if (missing(value)) {
         return(private$.SiteMortalityCoeffs)
       } else {
-        stopifnot(length(value) == 7L)
+        .checkCoeffs(value, "SiteMortalityCoeffs", 7L)
 
         private$.SiteMortalityCoeffs <- value
       }
@@ -817,7 +910,7 @@ SocialClimateFire <- R6Class(
       if (missing(value)) {
         return(private$.CohortMortalityCoeffs)
       } else {
-        stopifnot(length(value) == 3L)
+        .checkCoeffs(value, "CohortMortalityCoeffs", 3L)
 
         private$.CohortMortalityCoeffs <- value
       }
@@ -828,6 +921,7 @@ SocialClimateFire <- R6Class(
       if (missing(value)) {
         return(private$.LadderFuelMaxAge)
       } else {
+        .checkValue(value, "LadderFuelMaxAge", whole = TRUE)
         private$.LadderFuelMaxAge <- value
       }
     },
@@ -841,11 +935,12 @@ SocialClimateFire <- R6Class(
       }
     },
 
-    #' @field SuppressionMaxWindSpeed Real. Maximum wind speed ($m/s$) for fire suppression.
+    #' @field SuppressionMaxWindSpeed Integer. Maximum wind speed ($m/s$) for fire suppression.
     SuppressionMaxWindSpeed = function(value) {
       if (missing(value)) {
         return(private$.SuppressionMaxWindSpeed)
       } else {
+        .checkValue(value, "SuppressionMaxWindSpeed", whole = TRUE)
         private$.SuppressionMaxWindSpeed <- value
       }
     },
@@ -940,4 +1035,24 @@ insertDeadWoodTable <- function(df = NULL) {
     }),
     glue::glue("") ## add blank line after each item group
   )
+}
+
+## `n` coefficients, each read as a double by ReadVar (InputParameterParser.cs:273-287, 375-441):
+## finite numbers, or with `na_ok`, all NA (the binomial pair, which Poisson does not read). NULL is
+## an unset field, which write() refuses where it is required.
+.checkCoeffs <- function(value, name, n, na_ok = FALSE) {
+  if (is.null(value) || (na_ok && length(value) == n && all(is.na(value)))) {
+    return(invisible(value))
+  }
+  if (!is.numeric(value) || length(value) != n || !all(is.finite(value))) {
+    stop(
+      name,
+      " must be ",
+      n,
+      " finite numbers; got ",
+      paste(format(value, trim = TRUE), collapse = ", "),
+      call. = FALSE
+    )
+  }
+  invisible(value)
 }

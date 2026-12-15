@@ -37,9 +37,7 @@
     ClayMap = inputs[[10L]],
     LightningIgnitionsCoeffs = c(-8.5, 0.03),
     AccidentalIgnitionsCoeffs = c(-8.5, 0.03),
-    IgnitionDistribution = "Poisson",
-    LightningIgnitionsBinomialCoeffs = c(-8.5, 0.03),
-    AccidentalIgnitionsBinomialCoeffs = c(-8.5, 0.03),
+    IgnitionDistribution = "Poisson", ## so no binomial coefficients, which only ZIP reads
     MaximumFineFuels = 500,
     MaximumRxWindSpeed = 80,
     MaximumRxFireIntensity = 1,

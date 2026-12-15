@@ -302,3 +302,156 @@ testthat::test_that("write() puts each Dynamic*Maps table where the parser reads
   ## every map a table names is registered, so it is staged with the scenario
   testthat::expect_true(all(maps %in% ext$files))
 })
+
+## NOTE: the tests below take their values from the Core8 input,
+## Testing/Core8-SocialClimateFire4.0/Social-Climate-Fire-Inputs.txt
+## <https://github.com/LANDIS-II-Foundation/Extension-Social-Climate-Fire/tree/master/Testing/Core8-SocialClimateFire4.0>
+
+testthat::test_that("SocialClimateFire refuses coefficients and scalars its parser cannot read", {
+  ext <- .scf_writable(withr::local_tempdir("test_SCF_scalars_"))
+  for (case in list(
+    list(
+      "LightningIgnitionsCoeffs",
+      c(-8.5, NA),
+      "LightningIgnitionsCoeffs must be 2 finite numbers; got -8.5, NA"
+    ),
+    list(
+      "AccidentalIgnitionsCoeffs",
+      -8.5,
+      "AccidentalIgnitionsCoeffs must be 2 finite numbers; got -8.5"
+    ),
+    list(
+      "MaximumSpreadAreaCoeffs",
+      c(100, 0.5, Inf),
+      "MaximumSpreadAreaCoeffs must be 3 finite numbers"
+    ),
+    list(
+      "SpreadProbabilityCoeffs",
+      c(-1.79, 0.06, -0.915),
+      "SpreadProbabilityCoeffs must be 4 finite numbers"
+    ),
+    list(
+      "SiteMortalityCoeffs",
+      c("0.0059", "0.0005", "-0.00001", "-0.00022", "-0.0000005", "0", "0"),
+      "SiteMortalityCoeffs must be 7 finite numbers"
+    ),
+    list(
+      "CohortMortalityCoeffs",
+      c(-0.703, -0.9908, NA),
+      "CohortMortalityCoeffs must be 3 finite numbers"
+    ),
+    list(
+      "LightningIgnitionsBinomialCoeffs",
+      c(-8.5, NA),
+      "LightningIgnitionsBinomialCoeffs must be 2 finite numbers"
+    ),
+    list(
+      "MaximumFineFuels",
+      0,
+      "MaximumFineFuels must be a number above 0 (fine fuels are divided by it); got 0"
+    ),
+    list("MaximumRxWindSpeed", "80.0", "MaximumRxWindSpeed must be a number; got 80.0"),
+    list("MaximumRxTemperature", "hot", "MaximumRxTemperature must be a number; got hot"),
+    list("TimeZeroPET", "high", "TimeZeroPET must be a number; got high"),
+    list("MaximumRxFireIntensity", 1.5, "MaximumRxFireIntensity must be a whole number; got 1.5"),
+    list("NumberRxAnnualFires", 10.5, "NumberRxAnnualFires must be a whole number; got 10.5"),
+    list("NumberRxDailyFires", 1.5, "NumberRxDailyFires must be a whole number; got 1.5"),
+    list("FirstDayRxFires", 2.5, "FirstDayRxFires must be a whole number; got 2.5"),
+    list("LastDayRxFires", 300.5, "LastDayRxFires must be a whole number; got 300.5"),
+    list("TargetRxSize", 40.5, "TargetRxSize must be a whole number; got 40.5"),
+    list("LadderFuelMaxAge", 40.5, "LadderFuelMaxAge must be a whole number; got 40.5"),
+    list(
+      "SuppressionMaxWindSpeed",
+      100.5,
+      "SuppressionMaxWindSpeed must be a whole number; got 100.5"
+    )
+  )) {
+    testthat::expect_error(ext[[case[[1L]]]] <- case[[2L]], case[[3L]], fixed = TRUE)
+  }
+
+  ## unset optional values stay unset, and the binomial pair may be left as NA under Poisson
+  ext$MaximumRxTemperature <- NULL
+  testthat::expect_identical(ext$MaximumRxTemperature, NA_real_)
+  ext$LightningIgnitionsBinomialCoeffs <- c(NA, NA)
+  testthat::expect_identical(ext$LightningIgnitionsBinomialCoeffs, c(NA, NA))
+})
+
+testthat::test_that("a MaximumRxFireIntensity outside 1 to 10 warns", {
+  ext <- .scf_writable(withr::local_tempdir("test_SCF_rx_intensity_"))
+  ext$MaximumRxFireIntensity <- 1 ## the Core8 value
+  testthat::expect_warning(
+    ext$MaximumRxFireIntensity <- 0,
+    paste0(
+      "MaximumRxFireIntensity of 0 is outside 1 to 10, the range of fire intensity: Social Climate ",
+      "Fire caps prescribed fires at 0 (it keeps the value in a byte)"
+    ),
+    fixed = TRUE
+  )
+  testthat::expect_warning(
+    ext$MaximumRxFireIntensity <- -1,
+    "caps prescribed fires at 255",
+    fixed = TRUE
+  )
+})
+
+testthat::test_that("SocialClimateFire write() needs AccidentalSuppressionMap and an Rx window with days", {
+  ext <- .scf_writable(withr::local_tempdir("test_SCF_write_"))
+  ext$AccidentalSuppressionMap <- NULL
+  testthat::expect_error(ext$write(), "AccidentalSuppressionMap", fixed = TRUE)
+
+  ext <- .scf_writable(withr::local_tempdir("test_SCF_rx_window_"))
+  ext$NumberRxAnnualFires <- 10
+  ext$FirstDayRxFires <- 300
+  ext$LastDayRxFires <- 2
+  testthat::expect_warning(
+    ext$write(),
+    paste0(
+      "FirstDayRxFires (300) and LastDayRxFires (2) leave no day for prescribed fires: Social ",
+      "Climate Fire starts them on days FirstDayRxFires to LastDayRxFires - 1, of days 0 to 363"
+    ),
+    fixed = TRUE
+  )
+  ext$NumberRxAnnualFires <- 0
+  testthat::expect_no_warning(ext$write())
+})
+
+testthat::test_that("the binomial coefficients are written under ZeroInflatedPoisson only", {
+  tmp_pth <- withr::local_tempdir("test_SCF_binomial_")
+  conf <- file.path(tmp_pth, "social-climate-fire.txt")
+  ext <- .scf_writable(tmp_pth)
+  ext$write()
+  testthat::expect_no_match(readLines(conf), "Binomial")
+
+  ext$LightningIgnitionsBinomialCoeffs <- c(-8.5, 0.03)
+  testthat::expect_warning(
+    ext$write(),
+    paste0(
+      "IgnitionDistribution is Poisson, so the binomial coefficients are not written: Social ",
+      "Climate Fire reads them only under ZeroInflatedPoisson"
+    ),
+    fixed = TRUE
+  )
+  testthat::expect_no_match(readLines(conf), "Binomial")
+
+  ext$IgnitionDistribution <- "ZeroInflatedPoisson"
+  testthat::expect_error(
+    ext$write(),
+    paste0(
+      "IgnitionDistribution ZeroInflatedPoisson needs LightningIgnitionsBinomialCoeffs and ",
+      "AccidentalIgnitionsBinomialCoeffs, 2 finite numbers each"
+    ),
+    fixed = TRUE
+  )
+  ext$AccidentalIgnitionsBinomialCoeffs <- c(-8.5, 0.03)
+  ext$write()
+  x <- readLines(conf)
+  testthat::expect_identical(
+    grep("Binomial", x, value = TRUE),
+    c(
+      "LightningIgnitionsBinomialB0    -8.5",
+      "LightningIgnitionsBinomialB1    0.03",
+      "AccidentalIgnitionsBinomialB0    -8.5",
+      "AccidentalIgnitionsBinomialB1    0.03"
+    )
+  )
+})
