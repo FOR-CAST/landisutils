@@ -357,6 +357,7 @@ testthat::test_that("SocialClimateFire refuses coefficients and scalars its pars
     list("MaximumRxWindSpeed", "80.0", "MaximumRxWindSpeed must be a number; got 80.0"),
     list("MaximumRxTemperature", "hot", "MaximumRxTemperature must be a number; got hot"),
     list("TimeZeroPET", "high", "TimeZeroPET must be a number; got high"),
+    list("TimeZeroCWD", "low", "TimeZeroCWD must be a number; got low"),
     list("MaximumRxFireIntensity", 1.5, "MaximumRxFireIntensity must be a whole number; got 1.5"),
     list("NumberRxAnnualFires", 10.5, "NumberRxAnnualFires must be a whole number; got 10.5"),
     list("NumberRxDailyFires", 1.5, "NumberRxDailyFires must be a whole number; got 1.5"),
@@ -477,6 +478,11 @@ testthat::test_that("prepSuppression_CSV_File refuses rows Social Climate Fire w
   testthat::expect_no_condition(prepSuppression_CSV_File(ok, tmp_pth))
 
   testthat::expect_error(
+    prepSuppression_CSV_File(as.matrix(core8), tmp_pth),
+    "Suppression table must be a data.frame",
+    fixed = TRUE
+  )
+  testthat::expect_error(
     prepSuppression_CSV_File(core8[, -6L], tmp_pth),
     paste0(
       "Suppression table must have each of the columns IgnitionType, MapCode, FWI_Break_1, ",
@@ -534,6 +540,8 @@ testthat::test_that("LadderFuelSpeciesList and DeadWoodTable refuse rows the par
     scf$LadderFuelSpeciesList,
     c("AbieConc", "AbieMagn", "PinuJeff", "PinuCont")
   )
+  scf$LadderFuelSpeciesList <- NULL
+  testthat::expect_null(scf$LadderFuelSpeciesList)
   testthat::expect_error(
     scf$LadderFuelSpeciesList <- c("AbieConc", NA),
     "LadderFuelSpeciesList that LANDIS-II would reject:\n  species must not be NA: item 2",

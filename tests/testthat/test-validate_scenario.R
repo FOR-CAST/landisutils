@@ -462,6 +462,8 @@ test_that("slope and azimuth values Dynamic Fire rejects on active cells are cau
   ## a negative slope and an azimuth above 360, on active cells only; inactive cells are not read
   slope <- ifelse(active, 5L, -9L)
   slope[which(active)[[2L]]] <- -3L
+  ## LANDIS-II ignores the NoData flag, so it reads a NoData cell as its stored -32768
+  slope[which(active)[[4L]]] <- NA
   .landis_write_map(fs::path(dir, "ground_slope.tif"), slope, nr, nc, datatype = "INT2S")
   azimuth <- ifelse(active, 90L, 999L)
   azimuth[which(active)[[3L]]] <- 400L
@@ -473,7 +475,7 @@ test_that("slope and azimuth values Dynamic Fire rejects on active cells are cau
     problems,
     paste0(
       "dynamic-fire.txt [GroundSlopeFile]: values below 0 on active cells (Dynamic Fire stops ",
-      "with \"Ground Slope invalid map code\"): -3"
+      "with \"Ground Slope invalid map code\"): -32768, -3"
     ),
     all = FALSE,
     fixed = TRUE
@@ -639,6 +641,23 @@ test_that("an Original Fire scenario laid out as Core8 validates", {
   dir <- .add_original_fire(local_landis_scenario())
   expect_no_warning(problems <- validate_landis_scenario(dir, error = FALSE))
   expect_identical(problems, character(0))
+})
+
+test_that("Original Fire's Species_CSV_File and InitialFireRegionsMap must be given a value", {
+  skip_if_not_installed("terra")
+  for (d in c("Species_CSV_File", "InitialFireRegionsMap")) {
+    dir <- .add_original_fire(local_landis_scenario())
+    f <- fs::path(dir, "original-fire.txt")
+    writeLines(sub(paste0("^", d, " .*"), d, readLines(f)), f)
+    problems <- validate_landis_scenario(dir, error = FALSE)
+    expect_match(
+      problems,
+      paste0("original-fire.txt [", d, "]: no value given, which Original Fire stops on"),
+      all = FALSE,
+      fixed = TRUE
+    )
+    expect_no_match(problems, "MapCode", fixed = TRUE)
+  }
 })
 
 test_that("an Original Fire species table must list core species once, with whole tolerances", {
@@ -2250,6 +2269,31 @@ test_that("a Social Climate Fire suppression table is checked as the parser read
   )) {
     expect_match(problems, paste0(at, p), all = FALSE, fixed = TRUE)
   }
+
+  ## without a column the rows cannot be keyed, so the maps' codes are not matched to them
+  writeLines(vapply(strsplit(core8, ","), \(x) paste(x[-6L], collapse = ","), ""), csv)
+  expect_no_warning(problems <- validate_landis_scenario(dir, error = FALSE))
+  expect_identical(problems, paste0(at, "columns missing: FWI_Break_2"))
+})
+
+test_that("a Social Climate Fire map of another size is reported once", {
+  skip_if_not_installed("terra")
+  dir <- .add_scf(local_landis_scenario())
+  .landis_write_map(fs::path(dir, "ltg-ign.tif"), rep(0.5, 35L), 7L, 5L, datatype = "FLT4S")
+  expect_no_warning(problems <- validate_landis_scenario(dir, error = FALSE))
+  expect_match(problems, "map is 7x5 but the ecoregions map is 6x5", all = FALSE, fixed = TRUE)
+  expect_no_match(problems, "weights", fixed = TRUE)
+})
+
+test_that("without the core species file, Social Climate Fire species are not checked", {
+  skip_if_not_installed("terra")
+  dir <- .add_scf(local_landis_scenario(), function(ext) {
+    ext$LadderFuelSpeciesList <- "acerrubr"
+  })
+  fs::file_delete(fs::path(dir, "species.txt"))
+  problems <- validate_landis_scenario(dir, error = FALSE)
+  expect_match(problems, "species.txt", all = FALSE, fixed = TRUE)
+  expect_no_match(problems, "LadderFuelSpeciesList", fixed = TRUE)
 })
 
 test_that("Social Climate Fire suppression codes with no row for their ignition type warn", {

@@ -1067,8 +1067,7 @@ validate_landis_scenario <- function(
   ## code". align_fire_to_core() is what guarantees this; the check is that it was applied. Code 0
   ## is a fire region too where the FireSizesTable lists it (FireRegions.cs:36-52).
   fire_map <- refs[refs$directive == "InitialFireEcoregionsMap", ]
-  eco_map <- refs[refs$directive == "EcoregionsMap", ]
-  em <- if (nrow(eco_map) > 0L) masks[[eco_map$abs[[1L]]]] else NULL
+  em <- .landis_eco_mask(refs, masks)
   sizes <- .landis_dynamic_fire_sizes(file)
   gap_reported <- FALSE
   if (nrow(fire_map) > 0L && !is.null(em) && !(is.data.frame(sizes) && 0 %in% sizes$EcoCode)) {
@@ -1190,14 +1189,15 @@ validate_landis_scenario <- function(
 .landis_check_original_fire <- function(path, cfg, refs, masks, species_file, scenario) {
   problems <- .landis_check_fire_species(path, cfg, "Original Fire", species_file)
   file <- fs::path(path, cfg)
-  rows <- .landis_config_section(file, "Species_CSV_File", "InitialFireRegionsMap")
-  init <- landis_directive(file, "InitialFireRegionsMap", default = "")
-  if (is.null(rows) || !nzchar(init)) {
-    return(problems)
+  ## the parser reads both with ReadVar (InputParameterParser.cs:55-56, 148-149)
+  for (d in c("Species_CSV_File", "InitialFireRegionsMap")) {
+    if (!nzchar(landis_directive(file, d, default = ""))) {
+      return(c(problems, sprintf("%s [%s]: no value given, which Original Fire stops on", cfg, d)))
+    }
   }
+  rows <- .landis_config_section(file, "Species_CSV_File", "InitialFireRegionsMap")
   mapcodes <- suppressWarnings(as.numeric(vapply(rows, function(x) x[2L], "")))
-  eco_map <- refs[refs$directive == "EcoregionsMap", ]
-  em <- if (nrow(eco_map) > 0L) masks[[eco_map$abs[[1L]]]] else NULL
+  em <- .landis_eco_mask(refs, masks)
   check <- function(f, where, prefix = "") {
     codes <- .landis_fire_codes(fs::path(path, f), em)
     p <- .landisProblems()
@@ -1211,6 +1211,7 @@ validate_landis_scenario <- function(
     )
     paste0(cfg, " [", where, "]: ", prefix, p$messages(), recycle0 = TRUE)
   }
+  init <- landis_directive(file, "InitialFireRegionsMap")
   problems <- c(problems, check(init, "InitialFireRegionsMap"))
   dyn <- .landis_dynamic_files(file, "DynamicFireRegionTable", "FuelCurveTable")
   header <- "DynamicFireRegionTable"
@@ -1229,8 +1230,7 @@ validate_landis_scenario <- function(
 .landis_check_social_climate_fire <- function(path, cfg, refs, masks, species_file, scenario) {
   ext <- "Social Climate Fire"
   file <- fs::path(path, cfg)
-  eco_map <- refs[refs$directive == "EcoregionsMap", ]
-  em <- if (nrow(eco_map) > 0L) masks[[eco_map$abs[[1L]]]] else NULL
+  em <- .landis_eco_mask(refs, masks)
   problems <- c(
     .landis_check_fire_species(path, cfg, ext, species_file),
     .landis_check_topography(path, cfg, em, .LANDIS_SCF_TOPOGRAPHY, ext),
@@ -3425,6 +3425,13 @@ InitialDeadCoarseRootsMapName  0       50000   FALSE  FALSE
   ),
   nan = c(NA, NA, "makes its site mortality NaN")
 )
+
+## The mask of the scenario's EcoregionsMap among `masks` (from .landis_cell_mask()), by the
+## references `refs`; NULL without one.
+.landis_eco_mask <- function(refs, masks) {
+  f <- refs$abs[refs$directive == "EcoregionsMap"]
+  if (length(f) > 0L) masks[[f[[1L]]]] else NULL
+}
 
 ## The values of map `m` (a path relative to `path`) on the cells active in ecoregion mask `em`, as
 ## LANDIS-II reads them, NaN dropped. NULL when the map is not there, cannot be read, or does not
