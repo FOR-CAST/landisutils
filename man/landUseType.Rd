@@ -14,10 +14,11 @@ landUseType(
 )
 }
 \arguments{
-\item{name}{Character. Land-use name (no internal whitespace; quoted
-automatically when written).}
+\item{name}{Character. Land-use name. Written quoted, so it may contain
+spaces; it may not contain \verb{<<}, which LANDIS-II reads as a comment.}
 
-\item{mapCode}{Integer. Numeric code matching the input raster.}
+\item{mapCode}{Integer. Code of this land use in the input maps, a whole
+number from 0 to 65535.}
 
 \item{allowHarvest}{Logical (or \code{"yes"}/\code{"no"}). Whether harvesting is
 permitted. Defaults to \code{TRUE} to match the LU+ v4 user-guide default.}
@@ -25,9 +26,13 @@ permitted. Defaults to \code{TRUE} to match the LU+ v4 user-guide default.}
 \item{preventEstablishment}{Logical. When \code{TRUE}, the keyword
 \code{PreventEstablishment} is emitted (which blocks tree establishment).}
 
-\item{changes}{List of \code{LandCoverChange} objects (see \code{\link[=landCoverChange]{landCoverChange()}}).}
+\item{changes}{List of \code{LandCoverChange} objects (see \code{\link[=landCoverChange]{landCoverChange()}}),
+each type at most once.}
 
-\item{plant}{(Optional) Character. Species code planted after change.}
+\item{plant}{(Optional) Character vector of species codes to plant. Kept for
+compatibility: it is given to the last change, which must be a
+\code{"RemoveTrees"} or \code{"InsectDefoliation"} change without a \code{plant} of its
+own. Prefer \code{plant} in \code{\link[=landCoverChange]{landCoverChange()}}.}
 }
 \value{
 A list of class \code{"LandUseType"}.
