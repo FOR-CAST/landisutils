@@ -252,3 +252,53 @@ MapNames <- function(type, ext_type, path = ".") {
   probs$stop_if_any(subject)
   unname(do.call(paste, c(cells, sep = sep)))
 }
+
+## A FireDamageTable as Dynamic Fire and Original Fire read it, by position (Dynamic-Fire-System
+## InputParameterParser.cs:436-504): at least one row; the cohort age, a percent of longevity, above
+## 0, at most 100 and increasing; then severity minus tolerance, a whole number from `lowest` to 4
+## and increasing.
+.checkFireDamageTable <- function(df, lowest) {
+  if (!is.data.frame(df) || ncol(df) != 2L) {
+    stop(
+      "FireDamageTable must have 2 columns: cohort age as a percent of longevity, then fire ",
+      "severity minus fire tolerance",
+      call. = FALSE
+    )
+  }
+  n <- nrow(df)
+  if (n == 0L) {
+    stop("FireDamageTable needs at least one row", call. = FALSE)
+  }
+  rows <- paste("row", seq_len(n))
+  nm <- names(df)
+  age <- suppressWarnings(as.numeric(as.character(df[[1L]])))
+  sev <- suppressWarnings(as.numeric(as.character(df[[2L]])))
+  after <- function(x) c(FALSE, x[-1L] <= x[-n])
+  probs <- .landisProblems()
+  probs$add(
+    is.na(age) | age <= 0 | age > 100,
+    paste(nm[[1L]], "must be a number above 0 and at most 100"),
+    rows,
+    as.character(df[[1L]])
+  )
+  probs$add(
+    after(age),
+    paste(nm[[1L]], "must be greater than the row before it"),
+    rows,
+    paste(age, "after", c(NA, age[-n]))
+  )
+  probs$add(
+    is.na(sev) | sev != round(sev) | sev < lowest | sev > 4,
+    paste0(nm[[2L]], " must be a whole number", .rangeText(lowest, 4)),
+    rows,
+    as.character(df[[2L]])
+  )
+  probs$add(
+    after(sev),
+    paste(nm[[2L]], "must be greater than the row before it"),
+    rows,
+    paste(sev, "after", c(NA, sev[-n]))
+  )
+  probs$stop_if_any("FireDamageTable")
+  df
+}

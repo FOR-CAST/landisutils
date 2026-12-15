@@ -369,15 +369,26 @@ DynamicFire <- R6Class(
       if (missing(value)) {
         return(private$.FireDamageTable)
       } else {
+        ## the parser starts from -5, so -4 is the lowest class (InputParameterParser.cs:446)
+        if (!is.null(value)) {
+          value <- .checkFireDamageTable(value, lowest = -4)
+        }
         private$.FireDamageTable <- value
       }
     },
 
-    #' @field MapNames Character. File pattern for writing outputs to disk.
+    #' @field MapNames Character. File pattern for writing outputs to disk; must
+    #'   contain the literal `{timestep}` placeholder, which the upstream parser
+    #'   requires (`MapNames.cs`).
     MapNames = function(value) {
       if (missing(value)) {
         return(private$.MapNames)
       } else {
+        stopifnot(
+          "MapNames must contain the literal `{timestep}` placeholder." = is.character(value) &&
+            length(value) == 1L &&
+            grepl("{timestep}", value, fixed = TRUE)
+        )
         private$.MapNames <- value
       }
     },

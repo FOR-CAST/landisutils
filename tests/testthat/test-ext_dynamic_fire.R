@@ -472,6 +472,58 @@ test_that("DynamicFire refuses scalars LANDIS-II would read differently or not a
   )
 })
 
+test_that("DynamicFire takes the Core8 FireDamageTable and refuses one the parser rejects", {
+  tmp <- withr::local_tempdir("test_DynamicFire_damage_")
+  ext <- .writable_dynamic_fire(tmp)
+  ## NOTE: defaultFireDamageTable() is the FireDamageTable of the Core8 Dynamic Fire test input,
+  ## <https://github.com/LANDIS-II-Foundation/Extension-Dynamic-Fire-System/blob/master/testings/Core8-DynamicFire4.0/dynamic-fire_SetUpFire.txt>.
+  ext$FireDamageTable <- defaultFireDamageTable()
+  testthat::expect_identical(ext$FireDamageTable, defaultFireDamageTable())
+
+  age <- data.frame(Age = c(0, 50, 50, 120), Diff = -2:1)
+  testthat::expect_error(
+    ext$FireDamageTable <- age,
+    "Age must be a number above 0 and at most 100: row 1 (0), row 4 (120)",
+    fixed = TRUE
+  )
+  testthat::expect_error(
+    ext$FireDamageTable <- age,
+    "Age must be greater than the row before it: row 3 (50 after 50)",
+    fixed = TRUE
+  )
+  diff <- data.frame(Age = c(20, 50, 85, 100), Diff = c(-5, -1.5, -2, 5))
+  testthat::expect_error(
+    ext$FireDamageTable <- diff,
+    "Diff must be a whole number from -4 to 4: row 1 (-5), row 2 (-1.5), row 4 (5)",
+    fixed = TRUE
+  )
+  testthat::expect_error(
+    ext$FireDamageTable <- diff,
+    "Diff must be greater than the row before it: row 3 (-2 after -1.5)",
+    fixed = TRUE
+  )
+  testthat::expect_error(
+    ext$FireDamageTable <- defaultFireDamageTable()[0, ],
+    "FireDamageTable needs at least one row"
+  )
+  testthat::expect_error(
+    ext$FireDamageTable <- data.frame(Age = 20),
+    "FireDamageTable must have 2 columns"
+  )
+})
+
+test_that("DynamicFire MapNames must hold the {timestep} placeholder", {
+  tmp <- withr::local_tempdir("test_DynamicFire_mapnames_")
+  ext <- .writable_dynamic_fire(tmp)
+  testthat::expect_error(
+    ext$MapNames <- "fire/severity.tif",
+    "MapNames must contain the literal `{timestep}` placeholder.",
+    fixed = TRUE
+  )
+  ext$MapNames <- "fire/severity-{timestep}.tif"
+  testthat::expect_identical(ext$MapNames, "fire/severity-{timestep}.tif")
+})
+
 ## NOTE: the FireSizes table of the Core8 Dynamic Fire test input,
 ## <https://github.com/LANDIS-II-Foundation/Extension-Dynamic-Fire-System/blob/master/testings/Core8-DynamicFire4.0/dynamic-fire_SetUpFire.txt>.
 .core8_fire_sizes <- function() {
