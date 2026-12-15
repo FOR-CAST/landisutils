@@ -975,9 +975,8 @@ build_pnet_all_extension <- function(scen_dir, allowed_classes) {
   ## file directly rather than regenerating via prepSpeciesData().
   of_species_file <- file.path(scen_dir, "OriginalFire_Spp_Table.csv")
   ## Original Fire's parser reads exactly 7 positional columns:
-  ## Region, MapCode, Mean, Min, Max, IgnitionProb, k. The package's
-  ## insertFireRegionParametersTable() writes every column it's given, so
-  ## include only the seven the parser expects, in that exact order.
+  ## Region, MapCode, Mean, Min, Max, IgnitionProb, k, in that order; the
+  ## FireRegionParametersTable binding refuses any other number.
   of_frp <- data.frame(
     FireRegionName = "fire1",
     MapCode = 1L,
