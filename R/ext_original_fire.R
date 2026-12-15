@@ -25,7 +25,8 @@ OriginalFire <- R6Class(
     #' @param DynamicFireRegionTable `data.frame`.
     #' @param FuelCurveTable `data.frame`. Required before `write()`;
     #'   see [defaultFuelCurveTable()].
-    #' @param WindCurveTable `data.frame`.
+    #' @param WindCurveTable `data.frame`, or `NULL` to write -1 for every
+    #'   severity of every fire region, so wind never sets the fire severity.
     #' @param FireDamageTable `data.frame`.
     #' @param MapNames Character. File pattern for writing outputs to disk.
     #' @param LogFile Character. Relative file path.
@@ -83,6 +84,45 @@ OriginalFire <- R6Class(
         !is.null(self$SummaryLogFile)
       )
 
+      ## the curves name fire regions (InputParameterParser.cs:379-396); a region without a fuel
+      ## curve keeps severities of 0, so CalcSeverity gives 5 to every fire there (FireRegion.cs:201,
+      ## FireEvent.cs:369-378). Without a wind curve, each region gets -1 throughout, so wind never
+      ## sets the severity, rather than the zeros it would keep (FireEvent.cs:380-398).
+      frp <- self$FireRegionParametersTable
+      wind <- self$WindCurveTable %||%
+        data.frame(
+          FireRegionName = frp$FireRegionName,
+          S5 = -1,
+          S4 = -1,
+          S3 = -1,
+          S2 = -1,
+          S1 = -1
+        )[seq_len(nrow(frp)), , drop = FALSE]
+      probs <- .landisProblems()
+      for (tbl in c("FuelCurveTable", "WindCurveTable")) {
+        nm <- (if (tbl == "FuelCurveTable") self$FuelCurveTable else wind)$FireRegionName
+        probs$add(
+          !nm %in% frp$FireRegionName,
+          paste(
+            tbl,
+            "names not in FireRegionParametersTable (Original Fire stops with",
+            "\"is not an ecoregion name\")"
+          ),
+          nm
+        )
+      }
+      probs$stop_if_any("OriginalFire")
+      ## a NULL FuelCurveTable stops in insertFuelCurveTable() below
+      bare <- frp$IgnitionProb > 0 & !frp$FireRegionName %in% self$FuelCurveTable$FireRegionName
+      if (!is.null(self$FuelCurveTable) && any(bare)) {
+        warning(
+          "fire regions with an IgnitionProb above 0 but no FuelCurveTable row, so every fire ",
+          "there is severity 5: ",
+          paste(frp$FireRegionName[bare], collapse = ", "),
+          call. = FALSE
+        )
+      }
+
       writeLines(
         c(
           insertLandisData(private$.LandisData),
@@ -92,7 +132,7 @@ OriginalFire <- R6Class(
           insertFile("InitialFireRegionsMap", self$InitialFireRegionsMap),
           insertDynamicTable("DynamicFireRegionTable", self$DynamicFireRegionTable),
           insertFuelCurveTable(self$FuelCurveTable),
-          insertWindCurveTable(self$WindCurveTable),
+          insertWindCurveTable(wind),
           insertFireDamageTable(self$FireDamageTable),
           insertFile("MapNames", self$MapNames),
           insertFile("LogFile", self$LogFile),
@@ -103,6 +143,7 @@ OriginalFire <- R6Class(
 
       self$add_file(self$InitialFireRegionsMap)
       self$add_file(self$Species_CSV_File)
+      self$add_file(self$DynamicFireRegionTable$FileName)
 
       return(invisible(self))
     }

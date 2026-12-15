@@ -220,9 +220,13 @@ testthat::test_that("Original Fire inputs are properly created", {
     c("FRT_3", "-1", "-1", "-1", "-1", "15")
   )
 
-  ## an empty WindCurveTable: its two comment lines, then the blank line closing the group
-  testthat::expect_identical(contents[wct_at + 3], "")
-  testthat::expect_identical(contents[wct_at + 4], "FireDamageTable")
+  ## a NULL WindCurveTable: -1 throughout for each region, so wind never sets the severity
+  fdt_at <- grep("^FireDamageTable$", contents)
+  wct_rows <- grep("^FRT_", contents[(wct_at + 1):(fdt_at - 1)], value = TRUE)
+  testthat::expect_equal(
+    strsplit(wct_rows, "\\s+"),
+    lapply(c("FRT_3", "FRT_5", "FRT_0"), function(x) c(x, rep("-1", 5)))
+  )
 })
 
 testthat::test_that("Original Fire refuses to write without its required inputs", {
@@ -421,6 +425,54 @@ testthat::test_that("OriginalFire checks its damage table, map names and dynamic
   testthat::expect_error(
     ext$DynamicFireRegionTable <- data.frame(Year = c(20, 10), FileName = c("a.tif", "b.tif")),
     "Year must be greater than the Year before it: 10 (after 20)",
+    fixed = TRUE
+  )
+})
+
+testthat::test_that("Original Fire write() checks the curves against the fire regions", {
+  tmp_pth <- withr::local_tempdir("test_Original_Fire_write_")
+  file.create(file.path(tmp_pth, c("ecoregions.tif", "species-fire.csv", "ecoregions-20.tif")))
+  ext <- OriginalFire$new(
+    path = tmp_pth,
+    Timestep = 5,
+    Species_CSV_File = file.path(tmp_pth, "species-fire.csv"),
+    FireRegionParametersTable = .core8_fire_regions(),
+    InitialFireRegionsMap = file.path(tmp_pth, "ecoregions.tif"),
+    DynamicFireRegionTable = data.frame(
+      Year = 20,
+      FileName = file.path(tmp_pth, "ecoregions-20.tif")
+    ),
+    FuelCurveTable = .core8_fuel_curve(),
+    FireDamageTable = defaultFireDamageTable()
+  )
+  ext$write()
+  testthat::expect_true("ecoregions-20.tif" %in% ext$files)
+
+  fct <- .core8_fuel_curve()
+  fct$FireRegionName[[2L]] <- "eco9"
+  ext$FuelCurveTable <- fct
+  wct <- .core8_wind_curve()
+  wct$FireRegionName[[2L]] <- "eco8"
+  ext$WindCurveTable <- wct
+  for (msg in c(
+    paste0(
+      "FuelCurveTable names not in FireRegionParametersTable (Original Fire stops with \"is not ",
+      "an ecoregion name\"): eco9"
+    ),
+    "WindCurveTable names not in FireRegionParametersTable"
+  )) {
+    testthat::expect_error(ext$write(), msg, fixed = TRUE)
+  }
+
+  ## a fire region left out of the fuel curve keeps severities of 0, so its fires are all severity 5
+  ext$FuelCurveTable <- .core8_fuel_curve()[1L, ]
+  ext$WindCurveTable <- NULL
+  testthat::expect_warning(
+    ext$write(),
+    paste0(
+      "fire regions with an IgnitionProb above 0 but no FuelCurveTable row, so every fire there is ",
+      "severity 5: eco2"
+    ),
     fixed = TRUE
   )
 })
