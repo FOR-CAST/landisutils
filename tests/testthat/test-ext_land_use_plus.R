@@ -335,3 +335,74 @@ testthat::test_that("cohortSelector() ages are ones the age reader takes", {
   testthat::expect_error(.lu_sel(percent = NA), "percent must be from 0 to 100", fixed = TRUE)
   testthat::expect_no_error(.lu_sel(low = c(71, 1), high = c(200, 70), percent = c(25, 20)))
 })
+
+testthat::test_that("LandUsePlus settings are ones Land Use Plus reads", {
+  tmp_pth <- withr::local_tempdir("test_LandUsePlus_")
+  new <- function(...) LandUsePlus$new(path = tmp_pth, Timestep = 5L, ...)
+
+  ## UT 1293ebe src/OutputPath.cs:39-54 refuses an unknown template variable
+  testthat::expect_error(
+    new(InputMaps = "lu-{year}-{timestep}.tif"),
+    "unknown template variable {year}",
+    fixed = TRUE
+  )
+  testthat::expect_error(
+    new(InputMaps = 1),
+    "InputMaps must be one file-name template",
+    fixed = TRUE
+  )
+
+  ## LUP 48bd05c src/Parameters.cs:73-75, 91-93, 109-111 refuse empty values
+  testthat::expect_error(new(SiteLog = "  "), "SiteLog must be a non-blank file path", fixed = TRUE)
+  testthat::expect_error(
+    new(ExternalScript = ""),
+    "ExternalScript must be a non-blank",
+    fixed = TRUE
+  )
+  testthat::expect_error(
+    new(ExternalExecutable = NA_character_),
+    "ExternalExecutable must be a non-blank",
+    fixed = TRUE
+  )
+
+  ## LUP src/Pause.cs:24-40 runs the pause only with both
+  nc <- landCoverChange("NoChange")
+  lu <- landUseType("forest", 1L, changes = nc)
+  testthat::expect_warning(
+    new(ExternalScript = "a.R", LandUses = lu)$write(),
+    "ExternalScript without ExternalExecutable: Land Use Plus runs no external script",
+    fixed = TRUE
+  )
+  testthat::expect_warning(
+    new(ExternalExecutable = "Rscript", LandUses = lu)$write(),
+    "ExternalExecutable without ExternalScript: Land Use Plus runs no external script",
+    fixed = TRUE
+  )
+
+  ## LUP src/ParameterParser.cs:107-125
+  testthat::expect_error(
+    new(LandUses = list(lu, landUseType("forest", 2L, changes = nc)))$write(),
+    "Land use names must be unique; repeated: forest",
+    fixed = TRUE
+  )
+  testthat::expect_error(
+    new(LandUses = list(lu, landUseType("urban", 1L, changes = nc)))$write(),
+    "Land use map codes must be unique; repeated: 1",
+    fixed = TRUE
+  )
+})
+
+testthat::test_that("LandUsePlus registers the land-use maps it finds", {
+  ## LUP src/Main.cs:152-158 reads the map for each year it runs
+  tmp_pth <- withr::local_tempdir("test_LandUsePlus_")
+  dir.create(file.path(tmp_pth, "lu"))
+  file.create(file.path(tmp_pth, "lu", c("landuse-0.tif", "landuse-5.tif", "landuse-x.tif")))
+  ext <- LandUsePlus$new(
+    path = tmp_pth,
+    Timestep = 5L,
+    InputMaps = "lu/landuse-{timestep}.tif",
+    LandUses = landUseType("forest", 1L, changes = landCoverChange("NoChange"))
+  )
+  ext$write()
+  testthat::expect_setequal(ext$files[-1], c("lu/landuse-0.tif", "lu/landuse-5.tif"))
+})

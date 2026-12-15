@@ -15,12 +15,14 @@ LandUsePlus <- R6Class(
     #' @param path Character. Directory path.
     #' @param Timestep Integer. Years between land-use evaluations.
     #' @param InputMaps Character. Template path for the per-timestep land-use
-    #'   rasters (e.g. `"landuse-{timestep}.tif"`).
+    #'   rasters (e.g. `"landuse-{timestep}.tif"`), relative to `path`. `$write()`
+    #'   registers the maps it finds.
     #' @param SiteLog (Optional) Character. Relative path to the per-site CSV
     #'   change log.
     #' @param ExternalScript,ExternalExecutable (Optional) Character. Used to
     #'   enable the LANDIS-Pause hook for an external script (user guide
-    #'   sections 3.2.5 and 3.2.6).
+    #'   sections 3.2.5 and 3.2.6). Give both: with only one, Land Use Plus
+    #'   runs no script.
     #' @param LandUses List of `LandUseType` objects (see [landUseType()]).
     initialize = function(
       path,
@@ -67,10 +69,38 @@ LandUsePlus <- R6Class(
     write = function() {
       stopifnot(!is.null(self$InputMaps), length(self$LandUses) >= 1L)
 
-      ## ensure unique LandUse names and MapCodes
+      ## LUP 48bd05c src/ParameterParser.cs:107-125 refuses a name or map code used twice
       nms <- vapply(self$LandUses, function(lu) lu$name, character(1))
       codes <- vapply(self$LandUses, function(lu) lu$mapCode, integer(1))
-      stopifnot(!anyDuplicated(nms), !anyDuplicated(codes))
+      if (anyDuplicated(nms) > 0L) {
+        stop(
+          "Land use names must be unique; repeated: ",
+          toString(unique(nms[duplicated(nms)])),
+          call. = FALSE
+        )
+      }
+      if (anyDuplicated(codes) > 0L) {
+        stop(
+          "Land use map codes must be unique; repeated: ",
+          toString(unique(codes[duplicated(codes)])),
+          call. = FALSE
+        )
+      }
+
+      ## LUP src/Pause.cs:24-40 runs the external script only when both are given
+      pause <- c(
+        ExternalScript = !is.null(self$ExternalScript),
+        ExternalExecutable = !is.null(self$ExternalExecutable)
+      )
+      if (sum(pause) == 1L) {
+        warning(
+          names(pause)[pause],
+          " without ",
+          names(pause)[!pause],
+          ": Land Use Plus runs no external script",
+          call. = FALSE
+        )
+      }
 
       writeLines(
         c(
@@ -88,6 +118,12 @@ LandUsePlus <- R6Class(
         ),
         file.path(self$path, self$files[1])
       )
+
+      ## LUP src/Main.cs:152-158 reads the map for each year it runs; the years depend on the
+      ## scenario's Duration, so register the maps present (validate_landis_scenario() checks them)
+      for (f in .timestepFiles(self$InputMaps, self$path)) {
+        self$add_file(f)
+      }
 
       return(invisible(self))
     }
@@ -110,9 +146,8 @@ LandUsePlus <- R6Class(
         return(private$.InputMaps)
       } else {
         if (!is.null(value)) {
-          if (!grepl("{timestep}", value, fixed = TRUE)) {
-            stop("`InputMaps` must contain the literal placeholder `{timestep}`.")
-          }
+          ## UT 1293ebe src/OutputPath.cs:39-54; LUP src/MapNames.cs:22-35 knows only {timestep}
+          .checkTemplate(value, "InputMaps")
           if (!grepl("\\.tif$", value, ignore.case = TRUE)) {
             stop("`InputMaps` must end in `.tif` (LU+ v4 only accepts GeoTIFF).")
           }
@@ -127,6 +162,8 @@ LandUsePlus <- R6Class(
         return(private$.SiteLog)
       } else {
         if (!is.null(value)) {
+          ## LUP src/Parameters.cs:73-75, 91-93, 109-111 refuse an empty value
+          .checkLogPath(value, "SiteLog")
           private$.SiteLog <- .relPath(value, self$path)
         } else {
           private$.SiteLog <- NULL
@@ -139,7 +176,7 @@ LandUsePlus <- R6Class(
       if (missing(value)) {
         private$.ExternalScript
       } else {
-        private$.ExternalScript <- value
+        private$.ExternalScript <- .checkLogPath(value, "ExternalScript")
       }
     },
 
@@ -148,7 +185,7 @@ LandUsePlus <- R6Class(
       if (missing(value)) {
         private$.ExternalExecutable
       } else {
-        private$.ExternalExecutable <- value
+        private$.ExternalExecutable <- .checkLogPath(value, "ExternalExecutable")
       }
     },
 
@@ -509,4 +546,17 @@ insertCohortSelector <- function(sel) {
     )
   }
   spp
+}
+
+## The files present for a `{timestep}` file-name template, relative to `dir`: each name with a
+## whole number in place of `{timestep}`. A template with `{timestep}` in its directory finds none.
+.timestepFiles <- function(template, dir) {
+  sub <- if (is.null(template)) "{timestep}" else dirname(template)
+  if (grepl("{timestep}", sub, fixed = TRUE)) {
+    return(character(0))
+  }
+  esc <- gsub("([][{}()+*^$|\\\\?.])", "\\\\\\1", basename(template))
+  rx <- paste0("^", gsub("\\{timestep\\}", "[0-9]+", esc, fixed = TRUE), "$")
+  found <- list.files(file.path(dir, sub), pattern = rx)
+  if (sub == ".") found else file.path(sub, found)
 }

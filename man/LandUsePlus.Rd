@@ -88,12 +88,14 @@ are NOT included here; they are discovered by \code{\link[=tar_landis]{tar_landi
       \item{\code{path}}{Character. Directory path.}
       \item{\code{Timestep}}{Integer. Years between land-use evaluations.}
       \item{\code{InputMaps}}{Character. Template path for the per-timestep land-use
-rasters (e.g. \code{"landuse-{timestep}.tif"}).}
+rasters (e.g. \code{"landuse-{timestep}.tif"}), relative to \code{path}. \verb{$write()}
+registers the maps it finds.}
       \item{\code{SiteLog}}{(Optional) Character. Relative path to the per-site CSV
 change log.}
       \item{\code{ExternalScript, ExternalExecutable}}{(Optional) Character. Used to
 enable the LANDIS-Pause hook for an external script (user guide
-sections 3.2.5 and 3.2.6).}
+sections 3.2.5 and 3.2.6). Give both: with only one, Land Use Plus
+runs no script.}
       \item{\code{LandUses}}{List of \code{LandUseType} objects (see \code{\link[=landUseType]{landUseType()}}).}
     }
     \if{html}{\out{</div>}}
