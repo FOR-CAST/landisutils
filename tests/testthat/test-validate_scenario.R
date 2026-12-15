@@ -2534,3 +2534,85 @@ test_that("PnET output sites are placed as PnET-Succession places them", {
     )
   )
 })
+
+test_that("PnET checks stop at the parameter files when a core file is missing", {
+  skip_if_not_installed("terra")
+  dir <- .add_pnet(local_landis_scenario())
+  scen <- fs::path(dir, "scenario.txt")
+  expect_identical(
+    .landis_check_pnet_succession(dir, "pnet-succession.txt", scen, NA, NA, NA),
+    character(0)
+  )
+})
+
+test_that("a PnET ClimateFileName in the generic file applies to every ecoregion", {
+  skip_if_not_installed("terra")
+  dir <- .add_pnet(local_landis_scenario(), climate = function(x) transform(x, Year = "1960-2100"))
+  .pnet_rewrite(dir, "pnet-ecoregions.txt", "EcoregionParameters", function(x) {
+    x[names(x) != "ClimateFileName"]
+  })
+  writeLines(
+    c(
+      readLines(fs::path(dir, "pnet-generic.txt"), warn = FALSE),
+      "ClimateFileName  pnet-climate.txt"
+    ),
+    fs::path(dir, "pnet-generic.txt")
+  )
+  expect_match(
+    validate_landis_scenario(dir, error = FALSE),
+    "[ClimateFileName pnet-climate.txt]: months with no climate row (spin-up from 1951",
+    fixed = TRUE,
+    all = FALSE
+  )
+})
+
+test_that("PnET ozone is checked in every row when the years read are not known", {
+  skip_if_not_installed("terra")
+  ## StartYear below the oldest cohort leaves the years read unknown; a one-row species table
+  ## applies to every species
+  dir <- .add_pnet(
+    local_landis_scenario(),
+    start_year = 40L,
+    climate = function(x) transform(x, Year = "0001-2100", O3 = 10),
+    species = function(x) x[1, ]
+  )
+  p <- suppressWarnings(validate_landis_scenario(dir, error = FALSE))
+  expect_contains(
+    p,
+    paste0(
+      "pnet-succession.txt [O3StomataSens]: pnet-climate.txt has ozone, so each species needs ",
+      "Sensitive, Sens, Tolerant, Tol, Intermediate or Int: abiebals (NA), picemari (NA), ",
+      "pinubank (NA)"
+    )
+  )
+})
+
+test_that("PnET climate and cohort readers give up on files they cannot use", {
+  skip_if_not_installed("terra")
+  tmp <- withr::local_tempdir()
+  f <- fs::path(tmp, "climate.txt")
+  writeLines("Year Month TMax", f)
+  expect_null(.landis_pnet_climate(f))
+  writeLines(c("Month TMax", "1 20"), f)
+  expect_null(.landis_pnet_climate(f))
+
+  dir <- local_landis_scenario()
+  ic <- fs::path(dir, "initial-communities.csv")
+  args <- list(ic, fs::path(dir, "initial-communities.tif"), fs::path(dir, "ecoregions.txt"))
+  oldest <- function(eco_map = fs::path(dir, "ecoregions.tif")) {
+    unname(do.call(.landis_pnet_oldest, c(args, eco_map)))
+  }
+  expect_equal(oldest(fs::path(dir, "none.tif")), c(NA_real_, NA_real_))
+  .landis_write_map(fs::path(dir, "small.tif"), rep(1L, 4L), 2L, 2L)
+  expect_equal(oldest(fs::path(dir, "small.tif")), c(NA_real_, NA_real_))
+  .edit_csv(ic, function(x) x[names(x) != "CohortAge"])
+  expect_equal(oldest(), c(NA_real_, NA_real_))
+})
+
+test_that("PnET disturbance steps read the years PnET-Succession grows a site over", {
+  expect_identical(.landis_pnet_disturbance_years(2000, 10, 10, numeric(0)), numeric(0))
+  expect_identical(.landis_pnet_disturbance_years(2000, 10, 10, 20), numeric(0))
+  ## a fire in year 3 grows its sites over 1993 to 1995, one in year 18 over 2008 to 2015
+  expect_equal(.landis_pnet_disturbance_years(2000, 10, 3, 3), 1993:1995)
+  expect_equal(range(.landis_pnet_disturbance_years(2000, 10, 18, 1)), c(1991, 2015))
+})

@@ -597,3 +597,8 @@ testthat::test_that("check_pnet_parameters needs whole numbers written without a
     fixed = TRUE
   )
 })
+
+testthat::test_that(".pnetOr lists values for a message", {
+  testthat::expect_identical(.pnetOr("a"), "a")
+  testthat::expect_identical(.pnetOr(c("a", "b", "c")), "a, b or c")
+})

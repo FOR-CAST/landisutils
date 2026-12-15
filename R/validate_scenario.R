@@ -2611,12 +2611,10 @@ InitialDeadCoarseRootsMapName  0       50000   FALSE  FALSE
       others <- exts[!is.na(exts) & names(exts) != cfg & !grepl("output", exts, ignore.case = TRUE)]
       td <- vapply(
         names(others),
-        function(f) {
-          v <- suppressWarnings(as.numeric(landis_directive(fs::path(path, f), "Timestep")))
-          if (is.na(v)) 1 else v
-        },
+        function(f) suppressWarnings(as.numeric(landis_directive(fs::path(path, f), "Timestep"))),
         numeric(1)
       )
+      td[is.na(td)] <- 1 ## an extension with no Timestep line: assume every year
       maybe <- .landis_pnet_disturbance_years(start, step, duration, td)
       for (x in names(clim)) {
         cl <- clim[[x]]
