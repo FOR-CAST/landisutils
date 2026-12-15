@@ -239,7 +239,11 @@ testthat::test_that("DeadWoodTable and RxZonesMap fall back to empty values when
   scf$DeadWoodTable <- NA
   testthat::expect_identical(scf$DeadWoodTable, none)
   testthat::expect_error(scf$DeadWoodTable <- "deadwood.csv", "data.frame")
-  testthat::expect_error(scf$DeadWoodTable <- data.frame(a = 1, b = 2, c = 3), "ncol")
+  testthat::expect_error(
+    scf$DeadWoodTable <- data.frame(a = 1, b = 2, c = 3),
+    "DeadWoodTable must have 2 columns: species and minimum age",
+    fixed = TRUE
+  )
 
   deadwood <- data.frame(Species = c("PinuJeff", "CaloDecu"), Age = c(22L, 33L))
   scf$DeadWoodTable <- deadwood
@@ -454,4 +458,150 @@ testthat::test_that("the binomial coefficients are written under ZeroInflatedPoi
       "AccidentalIgnitionsBinomialB1    0.03"
     )
   )
+})
+
+testthat::test_that("prepSuppression_CSV_File refuses rows Social Climate Fire would reject", {
+  tmp_pth <- withr::local_tempdir("test_SCF_suppression_")
+  core8 <- .core8_suppression()
+  testthat::expect_no_condition(prepSuppression_CSV_File(core8, tmp_pth))
+  ## the parser lowers each ignition type, and reads Prescribed as Rx
+  ok <- core8
+  ok$IgnitionType <- rep(c("accidental", "LIGHTNING", "Prescribed"), each = 3L)
+  testthat::expect_no_condition(prepSuppression_CSV_File(ok, tmp_pth))
+
+  testthat::expect_error(
+    prepSuppression_CSV_File(core8[, -6L], tmp_pth),
+    paste0(
+      "Suppression table must have each of the columns IgnitionType, MapCode, FWI_Break_1, ",
+      "FWI_Break_2, Suppress_Category_0, Suppress_Category_1, Suppress_Category_2 once, in any ",
+      "case (Social Climate Fire reads them by name); missing: FWI_Break_2"
+    ),
+    fixed = TRUE
+  )
+  testthat::expect_error(
+    prepSuppression_CSV_File(cbind(core8, MapCode = 1L), tmp_pth),
+    "given more than once: MapCode",
+    fixed = TRUE
+  )
+
+  bad <- core8
+  bad$IgnitionType[4L] <- "Lightening"
+  bad$Mapcode[1:2] <- c(4, 1.5)
+  bad$FWI_Break_1[3L] <- -1
+  bad$Suppress_Category_0[5L] <- 101
+  bad$Suppress_Category_2[6L] <- 50.5
+  bad$IgnitionType[9L] <- "Prescribed"
+  bad$Mapcode[9L] <- 2L ## row 8 is Rx 2
+  err <- testthat::expect_error(prepSuppression_CSV_File(bad, tmp_pth))
+  testthat::expect_identical(
+    conditionMessage(err),
+    paste0(
+      "Suppression table that LANDIS-II would reject:\n",
+      "  IgnitionType must be Accidental, Lightning, Rx or Prescribed, in any case: row 4 ",
+      "(Lightening)\n",
+      "  MapCode must be a whole number from 0 to 3: row 1 (4), row 2 (1.5)\n",
+      "  FWI_Break_1 must be a number of 0 or more: row 3 (-1)\n",
+      "  Suppress_Category_0 must be a whole number from 0 to 100: row 5 (101)\n",
+      "  Suppress_Category_2 must be a whole number from 0 to 100: row 6 (50.5)\n",
+      "  each IgnitionType and MapCode pair must be listed once: row 9 (Prescribed 2)"
+    )
+  )
+
+  flip <- core8
+  flip[1L, c("FWI_Break_1", "FWI_Break_2")] <- c(30, 20)
+  testthat::expect_warning(
+    prepSuppression_CSV_File(flip, tmp_pth),
+    paste0(
+      "FWI_Break_1 above FWI_Break_2, so Social Climate Fire never uses Suppress_Category_1: ",
+      "row 1 (30 > 20)"
+    ),
+    fixed = TRUE
+  )
+})
+
+testthat::test_that("LadderFuelSpeciesList and DeadWoodTable refuse rows the parser cannot read", {
+  scf <- .bare_scf()
+  ## the parser splits the list on white space, as Core8 writes it on one line
+  scf$LadderFuelSpeciesList <- c("AbieConc AbieMagn", "PinuJeff", "PinuCont")
+  testthat::expect_identical(
+    scf$LadderFuelSpeciesList,
+    c("AbieConc", "AbieMagn", "PinuJeff", "PinuCont")
+  )
+  testthat::expect_error(
+    scf$LadderFuelSpeciesList <- c("AbieConc", NA),
+    "LadderFuelSpeciesList that LANDIS-II would reject:\n  species must not be NA: item 2",
+    fixed = TRUE
+  )
+  testthat::expect_error(
+    scf$LadderFuelSpeciesList <- c("AbieConc PinuJeff", "AbieConc"),
+    paste0(
+      "  species listed more than once (Social Climate Fire stops with \"appears more than ",
+      "once\"): AbieConc"
+    ),
+    fixed = TRUE
+  )
+
+  core8 <- .core8_dead_wood()
+  scf$DeadWoodTable <- core8
+  testthat::expect_identical(
+    as.character(insertDeadWoodTable(scf$DeadWoodTable))[2:3],
+    c("PinuJeff    22", "CaloDecu    33")
+  )
+  bad <- core8
+  bad$Species[2L] <- "Calo Decu"
+  bad$Age[3:4] <- c(38.5, NA)
+  testthat::expect_error(
+    scf$DeadWoodTable <- bad,
+    paste0(
+      "DeadWoodTable that LANDIS-II would reject:\n",
+      "  species must be one word: 'Calo Decu'\n",
+      "  Age must be a whole number: PinuCont (38.5), PinuLamb (NA)"
+    ),
+    fixed = TRUE
+  )
+  testthat::expect_warning(
+    scf$DeadWoodTable <- rbind(core8, data.frame(Species = "PinuJeff", Age = 40L)),
+    paste0(
+      "DeadWoodTable lists a species more than once, so Social Climate Fire counts each killed ",
+      "cohort as dead wood once per row it matches: PinuJeff"
+    ),
+    fixed = TRUE
+  )
+  neg <- core8
+  neg$Age[1L] <- -5L
+  testthat::expect_warning(
+    scf$DeadWoodTable <- neg,
+    "DeadWoodTable ages below 0 count every cohort of the species, as 0 does: PinuJeff (-5)",
+    fixed = TRUE
+  )
+})
+
+testthat::test_that("the Dynamic*Maps tables refuse years the parser would reject", {
+  scf <- .bare_scf()
+  for (f in c(
+    "DynamicAccidentalIgnitionMaps",
+    "DynamicLightningIgnitionMaps",
+    "DynamicRxIgnitionMaps",
+    "DynamicAccidentalSuppressionMaps"
+  )) {
+    testthat::expect_error(
+      scf[[f]] <- data.frame(Year = 0L, FileName = file.path(scf$path, "a.tif")),
+      "Year must be a whole number of 1 or more: 0",
+      fixed = TRUE,
+      info = f
+    )
+    ## Core8 lists DynamicRxIgnitionMaps years 3, 5 and 13
+    testthat::expect_error(
+      scf[[f]] <- data.frame(Year = c(5L, 3L), FileName = file.path(scf$path, c("a.tif", "b.tif"))),
+      "Year must be greater than the Year before it: 3 (after 5)",
+      fixed = TRUE,
+      info = f
+    )
+    testthat::expect_error(
+      scf[[f]] <- data.frame(Year = 3L, FileName = file.path(dirname(scf$path), "a.tif")),
+      "every FileName must be under `path`",
+      fixed = TRUE,
+      info = f
+    )
+  }
 })

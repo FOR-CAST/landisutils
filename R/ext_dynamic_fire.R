@@ -515,8 +515,9 @@ insertFireSizesTable <- function(df = NULL) {
   )
 }
 
-## A Dynamic Fire `Year`/`FileName` table with its file names relative to `path`, as every other
-## file field stores them. `write()` stages each file, so one outside `path` is refused here.
+## A Dynamic Fire, Original Fire or Social Climate Fire `Year`/`FileName` table with its file names
+## relative to `path`, as every other file field stores them. `write()` stages each file, so one
+## outside `path` is refused here.
 .dynamicFileTable <- function(value, path, field) {
   if (is.null(value)) {
     return(NULL)

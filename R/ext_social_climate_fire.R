@@ -508,15 +508,11 @@ SocialClimateFire <- R6Class(
       if (missing(value)) {
         return(private$.DynamicAccidentalIgnitionMaps)
       } else {
-        ## is.na() of a data.frame is a matrix, which `||` refuses, so test it only on a non-table
-        if (is.null(value) || (!is.data.frame(value) && is.na(value))) {
-          value <- data.frame(Year = integer(0), FileName = character(0))
-        } else {
-          stopifnot(inherits(value, "data.frame"))
-        }
-        value$FileName <- .relPath(value$FileName, self$path)
-
-        private$.DynamicAccidentalIgnitionMaps <- value
+        private$.DynamicAccidentalIgnitionMaps <- .scfDynamicMaps(
+          value,
+          self$path,
+          "DynamicAccidentalIgnitionMaps"
+        )
       }
     },
 
@@ -535,15 +531,11 @@ SocialClimateFire <- R6Class(
       if (missing(value)) {
         return(private$.DynamicLightningIgnitionMaps)
       } else {
-        ## is.na() of a data.frame is a matrix, which `||` refuses, so test it only on a non-table
-        if (is.null(value) || (!is.data.frame(value) && is.na(value))) {
-          value <- data.frame(Year = integer(0), FileName = character(0))
-        } else {
-          stopifnot(inherits(value, "data.frame"))
-        }
-        value$FileName <- .relPath(value$FileName, self$path)
-
-        private$.DynamicLightningIgnitionMaps <- value
+        private$.DynamicLightningIgnitionMaps <- .scfDynamicMaps(
+          value,
+          self$path,
+          "DynamicLightningIgnitionMaps"
+        )
       }
     },
 
@@ -562,15 +554,7 @@ SocialClimateFire <- R6Class(
       if (missing(value)) {
         return(private$.DynamicRxIgnitionMaps)
       } else {
-        ## is.na() of a data.frame is a matrix, which `||` refuses, so test it only on a non-table
-        if (is.null(value) || (!is.data.frame(value) && is.na(value))) {
-          value <- data.frame(Year = integer(0), FileName = character(0))
-        } else {
-          stopifnot(inherits(value, "data.frame"))
-        }
-        value$FileName <- .relPath(value$FileName, self$path)
-
-        private$.DynamicRxIgnitionMaps <- value
+        private$.DynamicRxIgnitionMaps <- .scfDynamicMaps(value, self$path, "DynamicRxIgnitionMaps")
       }
     },
 
@@ -607,15 +591,11 @@ SocialClimateFire <- R6Class(
       if (missing(value)) {
         return(private$.DynamicAccidentalSuppressionMaps)
       } else {
-        ## is.na() of a data.frame is a matrix, which `||` refuses, so test it only on a non-table
-        if (is.null(value) || (!is.data.frame(value) && is.na(value))) {
-          value <- data.frame(Year = integer(0), FileName = character(0))
-        } else {
-          stopifnot(inherits(value, "data.frame"))
-        }
-        value$FileName <- .relPath(value$FileName, self$path)
-
-        private$.DynamicAccidentalSuppressionMaps <- value
+        private$.DynamicAccidentalSuppressionMaps <- .scfDynamicMaps(
+          value,
+          self$path,
+          "DynamicAccidentalSuppressionMaps"
+        )
       }
     },
 
@@ -931,7 +911,7 @@ SocialClimateFire <- R6Class(
       if (missing(value)) {
         return(private$.LadderFuelSpeciesList)
       } else {
-        private$.LadderFuelSpeciesList <- value
+        private$.LadderFuelSpeciesList <- .checkLadderFuelSpecies(value)
       }
     },
 
@@ -960,7 +940,7 @@ SocialClimateFire <- R6Class(
         return(private$.DeadWoodTable)
       } else {
         if (is.data.frame(value)) {
-          stopifnot(ncol(value) == 2L)
+          value <- .checkDeadWoodTable(value)
         } else if (is.null(value) || is.na(value)) {
           value <- data.frame(Species = character(0), Age = integer(0))
         } else {
@@ -975,7 +955,11 @@ SocialClimateFire <- R6Class(
 
 #' Prepare `Suppression_CSV_File` for Social-Climate-Fire extension
 #'
-#' @param df data.frame corresponding to `Suppression_CSV_File` table
+#' @param df data.frame corresponding to `Suppression_CSV_File` table, with the columns
+#'   `IgnitionType` (`Accidental`, `Lightning`, `Rx` or `Prescribed`), `MapCode` (0 to 3),
+#'   `FWI_Break_1`, `FWI_Break_2`, `Suppress_Category_0`, `Suppress_Category_1` and
+#'   `Suppress_Category_2` (percent, 0 to 100), in any order and any case. Each ignition type and
+#'   map code pair is listed once.
 #'
 #' @template param_path
 #'
@@ -987,7 +971,7 @@ SocialClimateFire <- R6Class(
 #'
 #' @export
 prepSuppression_CSV_File <- function(df, path, filename = "suppression.csv") {
-  stopifnot(ncol(df) == 7L, all(dplyr::pull(df, 1) %in% c("Accidental", "Lightning", "Rx")))
+  .checkSuppressionTable(df)
 
   file <- file.path(path, filename)
   write.csv(df, file, row.names = FALSE)
@@ -1030,9 +1014,7 @@ insertDeadWoodTable <- function(df = NULL) {
 
   c(
     glue::glue("DeadWoodTable"),
-    apply(df, 1, function(x) {
-      glue::glue_collapse(x, sep = "    ")
-    }),
+    .landisTableLines(df, ints = names(df)[2L], subject = "DeadWoodTable"),
     glue::glue("") ## add blank line after each item group
   )
 }
@@ -1055,4 +1037,150 @@ insertDeadWoodTable <- function(df = NULL) {
     )
   }
   invisible(value)
+}
+
+## A Social Climate Fire map table, which the parser reads as Dynamic Fire reads its own
+## (InputParameterParser.cs:84, 127, 170, 221): each Year above the one before it, from 0. NULL or
+## NA is an empty table.
+.scfDynamicMaps <- function(value, path, field) {
+  if (is.null(value) || (!is.data.frame(value) && length(value) == 1L && is.na(value))) {
+    value <- data.frame(Year = integer(0), FileName = character(0))
+  }
+  .dynamicFileTable(value, path, field)
+}
+
+## LadderFuelSpeciesList as the parser reads it (InputParameterParser.cs:447-472): names split on
+## white space, each once. Returns the split names; NULL is an unset field.
+.checkLadderFuelSpecies <- function(x) {
+  if (is.null(x)) {
+    return(NULL)
+  }
+  x <- as.character(x)
+  probs <- .landisProblems()
+  probs$add(is.na(x), "species must not be NA", paste("item", seq_along(x)))
+  probs$stop_if_any("LadderFuelSpeciesList")
+  sp <- unlist(strsplit(trimws(x), "[[:space:]]+"))
+  probs$add(
+    duplicated(sp),
+    "species listed more than once (Social Climate Fire stops with \"appears more than once\")",
+    sp
+  )
+  probs$stop_if_any("LadderFuelSpeciesList")
+  sp
+}
+
+## DeadWoodTable rows as the parser reads them, by position (InputParameterParser.cs:516-540): a
+## one-word species, then a whole minimum age. Every row is kept, and a killed cohort counts as dead
+## wood once for each row it matches (FireEvent.cs:426-433), so a repeated species warns; so does an
+## age below 0, which counts every cohort, as 0 does. Each age must also be below the species'
+## longevity (DeadWood.cs:61-72), which needs the species file: validate_landis_scenario() checks it.
+.checkDeadWoodTable <- function(df) {
+  if (!is.data.frame(df) || ncol(df) != 2L) {
+    stop("DeadWoodTable must have 2 columns: species and minimum age", call. = FALSE)
+  }
+  sp <- as.character(df[[1L]])
+  raw <- as.character(df[[2L]])
+  age <- suppressWarnings(as.numeric(raw))
+  probs <- .landisProblems()
+  probs$add(
+    is.na(sp) | !grepl("^[^[:space:]]+$", sp),
+    "species must be one word",
+    paste0("'", sp, "'")
+  )
+  probs$add(!is.finite(age) | age != round(age), "Age must be a whole number", sp, raw)
+  probs$stop_if_any("DeadWoodTable")
+  warn <- .landisProblems()
+  warn$add(
+    duplicated(sp),
+    paste(
+      "DeadWoodTable lists a species more than once, so Social Climate Fire counts each killed",
+      "cohort as dead wood once per row it matches"
+    ),
+    sp
+  )
+  warn$add(
+    age < 0,
+    "DeadWoodTable ages below 0 count every cohort of the species, as 0 does",
+    sp,
+    raw
+  )
+  for (m in warn$messages()) {
+    warning(m, call. = FALSE)
+  }
+  df
+}
+
+## The suppression CSV as Social Climate Fire reads it (InputParameterParser.cs:480-501): by column
+## name, ignoring case, so other columns are ignored. IgnitionType is Accidental, Lightning, Rx or
+## Prescribed, in any case (IgnitionTypeParse(), :675-685); MapCode is a whole number from 0 to 3,
+## the FWI breaks 0 or more, and the categories whole numbers from 0 to 100 (SuppressionTable.cs:
+## 55-131). Rows are keyed by ignition type and map code, so a repeated pair stops the run. A first
+## break above the second leaves Suppress_Category_1 unused (FireEvent.cs:504-512), which warns.
+.checkSuppressionTable <- function(df) {
+  cols <- c(
+    "IgnitionType",
+    "MapCode",
+    "FWI_Break_1",
+    "FWI_Break_2",
+    paste0("Suppress_Category_", 0:2)
+  )
+  if (!is.data.frame(df)) {
+    stop("Suppression table must be a data.frame", call. = FALSE)
+  }
+  given <- tolower(names(df))
+  n <- vapply(tolower(cols), function(x) sum(given == x), 1L)
+  if (any(n != 1L)) {
+    stop(
+      "Suppression table must have each of the columns ",
+      paste(cols, collapse = ", "),
+      " once, in any case (Social Climate Fire reads them by name)",
+      if (any(n == 0L)) paste0("; missing: ", paste(cols[n == 0L], collapse = ", ")),
+      if (any(n > 1L)) paste0("; given more than once: ", paste(cols[n > 1L], collapse = ", ")),
+      call. = FALSE
+    )
+  }
+  col <- function(x) as.character(df[[match(tolower(x), given)]])
+  id <- paste("row", seq_len(nrow(df)))
+  probs <- .landisProblems()
+  range <- function(x, lo, hi = Inf, whole = FALSE) {
+    v <- suppressWarnings(as.numeric(col(x)))
+    ok <- is.finite(v) & v >= lo & v <= hi & (!whole | v == round(v))
+    what <- paste0(" must be ", if (whole) "a whole number" else "a number", .rangeText(lo, hi))
+    probs$add(!ok, paste0(x, what), id, col(x))
+    ifelse(ok, v, NA)
+  }
+  type <- tolower(col("IgnitionType"))
+  type[type %in% "prescribed"] <- "rx"
+  type[!type %in% c("accidental", "lightning", "rx")] <- NA
+  probs$add(
+    is.na(type),
+    "IgnitionType must be Accidental, Lightning, Rx or Prescribed, in any case",
+    id,
+    col("IgnitionType")
+  )
+  code <- range("MapCode", 0, 3, whole = TRUE)
+  b1 <- range("FWI_Break_1", 0)
+  b2 <- range("FWI_Break_2", 0)
+  for (x in cols[5:7]) {
+    range(x, 0, 100, whole = TRUE)
+  }
+  key <- ifelse(is.na(type) | is.na(code), NA, paste(type, code))
+  probs$add(
+    !is.na(key) & duplicated(key),
+    "each IgnitionType and MapCode pair must be listed once",
+    id,
+    paste(col("IgnitionType"), col("MapCode"))
+  )
+  probs$stop_if_any("Suppression table")
+  warn <- .landisProblems()
+  warn$add(
+    b1 > b2,
+    "FWI_Break_1 above FWI_Break_2, so Social Climate Fire never uses Suppress_Category_1",
+    id,
+    paste(b1, ">", b2)
+  )
+  for (m in warn$messages()) {
+    warning(m, call. = FALSE)
+  }
+  invisible(df)
 }
