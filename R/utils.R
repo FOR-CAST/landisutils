@@ -183,6 +183,9 @@ insertLandisData <- function(x) {
 #' @param type Character, specifying the parameter type (i.e., the LANDIS-II name for the input).
 #'
 #' @param value A single parameter value of integer, numeric, or character type.
+#'   A character value is written in double quotes, with inner `"` escaped, when
+#'   it is empty, contains whitespace or starts with a quote. A value containing
+#'   `<<` (a LANDIS-II comment) is refused.
 #'
 #' @param blank_line Logical. Should a blank line be added after the line?
 #'
@@ -194,10 +197,24 @@ insertValue <- function(type, value, blank_line = TRUE) {
 
   if (!is.na(value)) {
     if (is.character(value)) {
-      ## LANDIS-II's parser only accepts double-quoted strings when the value contains whitespace;
-      ## bare tokens (yes/no, enum values, paths without spaces) must be emitted unquoted.
-      if (grepl("[[:space:]]", value)) {
-        out <- glue::glue("{type}    \"{value}\"")
+      ## The Landis.Utilities reader (Library-Utilities 1293ebe): `<<` starts a comment anywhere in
+      ## a line (Library-Core src/Core/Data.cs:58-70); a value starting with a quote is read to the
+      ## next same quote, with only \" and \' as escapes; any other value is one word, quotes and
+      ## all; an empty value fails as "Missing value" (src/String.cs:50-96, src/input/InputLine.cs).
+      if (grepl("<<", value, fixed = TRUE)) {
+        stop(type, ": `<<` starts a comment in LANDIS-II files; got ", value, call. = FALSE)
+      }
+      if (!nzchar(value) || grepl("[[:space:]]", value) || grepl("^['\"]", value)) {
+        if (grepl("\\\\('|$)", value)) {
+          stop(
+            type,
+            ": a backslash before ' or at the end of a quoted value is dropped by LANDIS-II; got ",
+            value,
+            call. = FALSE
+          )
+        }
+        quoted <- gsub("\"", "\\\"", value, fixed = TRUE)
+        out <- glue::glue("{type}    \"{quoted}\"")
       } else {
         out <- glue::glue("{type}    {value}")
       }

@@ -9,7 +9,10 @@ insertValue(type, value, blank_line = TRUE)
 \arguments{
 \item{type}{Character, specifying the parameter type (i.e., the LANDIS-II name for the input).}
 
-\item{value}{A single parameter value of integer, numeric, or character type.}
+\item{value}{A single parameter value of integer, numeric, or character type.
+A character value is written in double quotes, with inner \verb{"} escaped, when
+it is empty, contains whitespace or starts with a quote. A value containing
+\verb{<<} (a LANDIS-II comment) is refused.}
 
 \item{blank_line}{Logical. Should a blank line be added after the line?}
 }
