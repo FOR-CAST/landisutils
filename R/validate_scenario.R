@@ -924,7 +924,17 @@ validate_landis_scenario <- function(
       next
     }
     if (ext == "Dynamic Fire System") {
-      problems <- c(problems, .landis_check_dynamic_fire(path, cfg, refs, masks, core("Species")))
+      problems <- c(
+        problems,
+        .landis_check_dynamic_fire(
+          path,
+          cfg,
+          refs,
+          masks,
+          core("Species"),
+          fs::path(path, scenario_file)
+        )
+      )
     } else if (ext == "Dynamic Fuel System") {
       problems <- c(problems, .landis_check_dynamic_fuels(path, cfg))
     } else if (ext == "Biomass Succession") {
@@ -983,7 +993,14 @@ validate_landis_scenario <- function(
 }
 
 #' @keywords internal
-.landis_check_dynamic_fire <- function(path, cfg, refs, masks, species_file = NA_character_) {
+.landis_check_dynamic_fire <- function(
+  path,
+  cfg,
+  refs,
+  masks,
+  species_file = NA_character_,
+  scenario = NA_character_
+) {
   problems <- .landis_check_fire_species(path, cfg, "Dynamic Fire System", species_file)
   file <- fs::path(path, cfg)
 
@@ -1046,6 +1063,7 @@ validate_landis_scenario <- function(
     }
   }
 
+  problems <- c(problems, .landis_check_topography(path, cfg, em))
   sizes <- .landis_dynamic_fire_sizes(file)
   if (is.null(sizes)) {
     return(problems)
@@ -1063,6 +1081,22 @@ validate_landis_scenario <- function(
     problems,
     paste0(cfg, " [InitialFireEcoregionsMap]: ", p$messages(), recycle0 = TRUE)
   )
+
+  ## each dynamic fire map, read in its year (PlugIn.cs:178-189), must hold only listed codes too
+  eco <- .landis_dynamic_files(file, "DynamicEcoregionTable", c("GroundSlopeFile", "SeasonTable"))
+  for (f in .landis_dynamic_reached(eco, cfg, file, scenario, "DynamicEcoregionTable")) {
+    codes_f <- .landis_fire_codes(fs::path(path, f), em)
+    p <- .landisProblems()
+    p$add(
+      !codes_f %in% sizes$EcoCode,
+      "codes on active cells with no FireSizesTable row (LANDIS-II stops with \"Unknown map code\")",
+      codes_f
+    )
+    problems <- c(
+      problems,
+      paste0(cfg, " [DynamicEcoregionTable]: ", f, ": ", p$messages(), recycle0 = TRUE)
+    )
+  }
 
   ## A fire's size is redrawn from the lognormal until it is Max or less (Event.cs:466-479), which
   ## takes 1 / plnorm(Max, Mu, Sigma) draws: with Max 0, forever. Below one draw in 1e9 (a minute or
@@ -3023,4 +3057,85 @@ InitialDeadCoarseRootsMapName  0       50000   FALSE  FALSE
     return(NULL)
   }
   sort(unique(v[active & v != 0]))
+}
+
+## The Year and FileName rows of dynamic table `header` in config `file`, which runs to the first
+## keyword in `until`, as a data.frame (zero rows without the table).
+.landis_dynamic_files <- function(file, header, until) {
+  rows <- Filter(function(x) length(x) >= 2L, .landis_config_section(file, header, until))
+  data.frame(
+    Year = suppressWarnings(as.numeric(vapply(rows, `[[`, "", 1L))),
+    FileName = vapply(rows, `[[`, "", 2L)
+  )
+}
+
+## The files of dynamic table `tbl` (from .landis_dynamic_files()) that the extension in `file`
+## reads. Each is swapped in only when its Year equals the current time at one of the extension's
+## time steps (Dynamic-Fire-System PlugIn.cs:178-199), so a Year that is not a multiple of Timestep,
+## or beyond the scenario's Duration, is never read; that warns.
+.landis_dynamic_reached <- function(tbl, cfg, file, scenario, header) {
+  if (nrow(tbl) == 0L) {
+    return(character(0))
+  }
+  step <- suppressWarnings(as.numeric(landis_directive(file, "Timestep")))
+  duration <- suppressWarnings(as.numeric(landis_directive(scenario, "Duration")))
+  never <- (!is.na(step) & step > 0 & tbl$Year %% step != 0) |
+    (!is.na(duration) & tbl$Year > duration)
+  never <- !is.na(never) & never
+  if (any(never)) {
+    warning(
+      cfg,
+      " [",
+      header,
+      "]: years Dynamic Fire never reaches (Timestep ",
+      step,
+      ", Duration ",
+      duration,
+      "), so their files are never read: ",
+      paste(tbl$Year[never], collapse = ", "),
+      call. = FALSE
+    )
+  }
+  tbl$FileName[!never]
+}
+
+## The slope and azimuth maps of a fire extension, on the cells active in ecoregion mask `em`.
+## Dynamic Fire reads both as short integers and stops on a slope below 0 or an azimuth outside 0 to
+## 360 (Topography.cs:15-86).
+.landis_check_topography <- function(path, cfg, em) {
+  file <- fs::path(path, cfg)
+  out <- character(0)
+  maps <- list(
+    GroundSlopeFile = c(0, Inf, "values below 0", "Ground Slope invalid map code"),
+    UphillSlopeAzimuthMap = c(
+      0,
+      360,
+      "values outside 0 to 360",
+      "Uphill slope azimuth invalid map code"
+    )
+  )
+  for (directive in names(maps)) {
+    m <- landis_directive(file, directive)
+    if (is.na(m) || !fs::file_exists(fs::path(path, m))) {
+      next
+    }
+    r <- tryCatch(read_landis_raster(as.character(fs::path(path, m))), error = function(e) NULL)
+    if (is.null(r)) {
+      next
+    }
+    v <- terra::values(r, mat = FALSE)
+    if (!is.null(em) && length(em$mask) == length(v)) {
+      v <- v[em$mask]
+    }
+    lim <- maps[[directive]]
+    bad <- sort(unique(v[!is.na(v) & (v < as.numeric(lim[[1L]]) | v > as.numeric(lim[[2L]]))]))
+    p <- .landisProblems()
+    p$add(
+      rep(TRUE, length(bad)),
+      sprintf("%s on active cells (Dynamic Fire stops with \"%s\")", lim[[3L]], lim[[4L]]),
+      bad
+    )
+    out <- c(out, paste0(cfg, " [", directive, "]: ", p$messages(), recycle0 = TRUE))
+  }
+  out
 }

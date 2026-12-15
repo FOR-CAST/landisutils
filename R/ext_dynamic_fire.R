@@ -125,6 +125,16 @@ DynamicFire <- R6Class(
         !is.null(self$SummaryLogFile)
       )
 
+      ## the azimuth map is read only after a slope file, and must follow it
+      ## (InputParameterParser.cs:249-264)
+      if (is.null(self$GroundSlopeFile) != is.null(self$UphillSlopeAzimuthMap)) {
+        stop(
+          "GroundSlopeFile and UphillSlopeAzimuthMap go together: Dynamic Fire reads the azimuth ",
+          "map only after a slope file, and requires it there",
+          call. = FALSE
+        )
+      }
+
       writeLines(
         c(
           insertLandisData(private$.LandisData),
@@ -153,9 +163,9 @@ DynamicFire <- R6Class(
         file.path(self$path, self$files[1])
       )
 
-      self$add_file(self$GroundSlopeFile)
       self$add_file(self$InitialFireEcoregionsMap)
-      if (!is.null(self$UphillSlopeAzimuthMap)) {
+      if (!is.null(self$GroundSlopeFile)) {
+        self$add_file(self$GroundSlopeFile)
         self$add_file(self$UphillSlopeAzimuthMap)
       }
       self$add_file(self$InitialWeatherDatabase)
@@ -500,6 +510,21 @@ insertFireSizesTable <- function(df = NULL) {
   if (!is.data.frame(value) || !all(c("Year", "FileName") %in% names(value))) {
     stop(sprintf("`%s` must be a data.frame with columns Year and FileName", field), call. = FALSE)
   }
+  ## each Year above the one before it, from previousYear = 0; a blank FileName is refused
+  ## (InputParameterParser.cs:215-235,331-350; DynamicFireRegion.cs:44-46; DynamicWeather.cs:30-47)
+  year <- suppressWarnings(as.numeric(value$Year))
+  ok <- !is.na(year) & year >= 1 & year == round(year)
+  fn <- as.character(value$FileName)
+  probs <- .landisProblems()
+  probs$add(!ok, "Year must be a whole number of 1 or more", as.character(value$Year))
+  probs$add(
+    ok & c(FALSE, diff(year) <= 0),
+    "Year must be greater than the Year before it",
+    year,
+    paste("after", c(NA, utils::head(year, -1L)))
+  )
+  probs$add(is.na(fn) | !nzchar(trimws(fn)), "FileName must name a file", paste("Year", value$Year))
+  probs$stop_if_any(sprintf("`%s`", field))
   value$FileName <- .relPath(as.character(value$FileName), path)
   outside <- value$FileName[which(startsWith(value$FileName, ".."))]
   if (length(outside) > 0L) {

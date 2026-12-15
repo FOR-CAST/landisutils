@@ -492,3 +492,42 @@ test_that("DynamicFire refuses FireSizes values Dynamic Fire rejects or divides 
   bad$EcoName[3] <- "fire1"
   testthat::expect_error(ext$FireSizesTable <- bad, "EcoName listed twice: fire1", fixed = TRUE)
 })
+
+test_that("dynamic tables need increasing whole years from 1 and a file name", {
+  tmp <- withr::local_tempdir("test_DynamicFire_dyn_years_")
+  maps <- file.path(tmp, c("eco-a.tif", "eco-b.tif"))
+  purrr::walk(maps, \(f) writeLines("", f))
+  ext <- .writable_dynamic_fire(tmp)
+
+  testthat::expect_error(
+    ext$DynamicEcoregionTable <- prepDynamicEcoregionTable(year = c(16L, 2L), filename = maps),
+    "Year must be greater than the Year before it: 2 (after 16)",
+    fixed = TRUE
+  )
+  testthat::expect_error(
+    ext$DynamicEcoregionTable <- prepDynamicEcoregionTable(year = c(0, 2.5), filename = maps),
+    "Year must be a whole number of 1 or more: 0, 2.5",
+    fixed = TRUE
+  )
+  testthat::expect_error(
+    ext$DynamicWeatherTable <- data.frame(Year = 2L, FileName = NA_character_),
+    "FileName must name a file: Year 2",
+    fixed = TRUE
+  )
+})
+
+test_that("DynamicFire writes the slope and azimuth maps together or not at all", {
+  tmp <- withr::local_tempdir("test_DynamicFire_topo_pair_")
+  ext <- .writable_dynamic_fire(tmp)
+  ext$UphillSlopeAzimuthMap <- NULL
+  testthat::expect_error(ext$write(), "GroundSlopeFile and UphillSlopeAzimuthMap", fixed = TRUE)
+
+  ext <- .writable_dynamic_fire(tmp)
+  ext$GroundSlopeFile <- NULL
+  testthat::expect_error(ext$write(), "GroundSlopeFile and UphillSlopeAzimuthMap", fixed = TRUE)
+
+  ext$UphillSlopeAzimuthMap <- NULL
+  ext$write()
+  txt <- readLines(file.path(tmp, ext$files[1]))
+  testthat::expect_false(any(grepl("GroundSlopeFile|UphillSlopeAzimuthMap", txt)))
+})

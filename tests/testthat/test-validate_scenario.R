@@ -338,6 +338,94 @@ test_that("fire-map codes with no FireSizes row are caught", {
   )
 })
 
+## Insert `lines` into the fixture's dynamic-fire.txt before the line matching `before`.
+.add_fire_lines <- function(dir, lines, before = "^GroundSlopeFile") {
+  f <- fs::path(dir, "dynamic-fire.txt")
+  x <- readLines(f)
+  writeLines(append(x, lines, after = grep(before, x)[[1L]] - 1L), f)
+}
+
+test_that("slope and azimuth values Dynamic Fire rejects on active cells are caught", {
+  skip_if_not_installed("terra")
+  dir <- local_landis_scenario()
+  nr <- 6L
+  nc <- 5L
+  active <- as.vector(t(.landis_test_mask(nr, nc)))
+  ## a negative slope and an azimuth above 360, on active cells only; inactive cells are not read
+  slope <- ifelse(active, 5L, -9L)
+  slope[which(active)[[2L]]] <- -3L
+  .landis_write_map(fs::path(dir, "ground_slope.tif"), slope, nr, nc, datatype = "INT2S")
+  azimuth <- ifelse(active, 90L, 999L)
+  azimuth[which(active)[[3L]]] <- 400L
+  .landis_write_map(fs::path(dir, "azimuth.tif"), azimuth, nr, nc, datatype = "INT2S")
+  .add_fire_lines(dir, "UphillSlopeAzimuthMap    azimuth.tif", before = "^SeasonTable")
+
+  problems <- validate_landis_scenario(dir, error = FALSE)
+  expect_match(
+    problems,
+    paste0(
+      "dynamic-fire.txt [GroundSlopeFile]: values below 0 on active cells (Dynamic Fire stops ",
+      "with \"Ground Slope invalid map code\"): -3"
+    ),
+    all = FALSE,
+    fixed = TRUE
+  )
+  expect_match(
+    problems,
+    "dynamic-fire.txt [UphillSlopeAzimuthMap]: values outside 0 to 360 on active cells",
+    all = FALSE,
+    fixed = TRUE
+  )
+  expect_no_match(problems, "999", fixed = TRUE)
+})
+
+test_that("a dynamic fire map with codes outside the FireSizes table is caught", {
+  skip_if_not_installed("terra")
+  dir <- local_landis_scenario()
+  nr <- 6L
+  nc <- 5L
+  fire <- ifelse(as.vector(t(.landis_test_mask(nr, nc))), 5L, 0L)
+  .landis_write_map(fs::path(dir, "fire-eco-2.tif"), fire, nr, nc)
+  .add_fire_lines(dir, c("DynamicEcoregionTable", "2    fire-eco-2.tif", ""))
+
+  expect_match(
+    validate_landis_scenario(dir, error = FALSE),
+    paste0(
+      "dynamic-fire.txt [DynamicEcoregionTable]: fire-eco-2.tif: codes on active cells with no ",
+      "FireSizesTable row (LANDIS-II stops with \"Unknown map code\"): 5"
+    ),
+    all = FALSE,
+    fixed = TRUE
+  )
+})
+
+test_that("dynamic files in years Dynamic Fire never reaches warn and are not read", {
+  skip_if_not_installed("terra")
+  dir <- local_landis_scenario()
+  nr <- 6L
+  nc <- 5L
+  ## code 5 has no FireSizes row, but neither year is reached, so the map is never read
+  fire <- ifelse(as.vector(t(.landis_test_mask(nr, nc))), 5L, 0L)
+  .landis_write_map(fs::path(dir, "fire-eco-3.tif"), fire, nr, nc)
+  .landis_write_map(fs::path(dir, "fire-eco-12.tif"), fire, nr, nc)
+  f <- fs::path(dir, "dynamic-fire.txt")
+  writeLines(sub("^Timestep    1$", "Timestep    2", readLines(f)), f)
+  .add_fire_lines(
+    dir,
+    c("DynamicEcoregionTable", "3    fire-eco-3.tif", "12    fire-eco-12.tif", "")
+  )
+
+  expect_warning(
+    problems <- validate_landis_scenario(dir, error = FALSE),
+    paste0(
+      "dynamic-fire.txt [DynamicEcoregionTable]: years Dynamic Fire never reaches (Timestep 2, ",
+      "Duration 10), so their files are never read: 3, 12"
+    ),
+    fixed = TRUE
+  )
+  expect_identical(problems, character(0))
+})
+
 test_that("a Dynamic Fire species table must list core species once, with whole tolerances", {
   skip_if_not_installed("terra")
   dir <- local_landis_scenario()
