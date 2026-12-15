@@ -116,3 +116,10 @@ testthat::test_that("insertValue() refuses strings LANDIS-II cannot read back", 
   ## a word needs no quotes, so its backslashes are read as written
   testthat::expect_identical(as.character(insertValue("X", "a\\", blank_line = FALSE)), "X    a\\")
 })
+
+testthat::test_that(".checkTemplate() takes one template", {
+  chk <- landisutils:::.checkTemplate
+  testthat::expect_null(chk(NULL, "X"))
+  testthat::expect_error(chk(1, "X"), "X must be one file-name template", fixed = TRUE)
+  testthat::expect_error(chk(c("a", "b"), "X"), "X must be one file-name template", fixed = TRUE)
+})

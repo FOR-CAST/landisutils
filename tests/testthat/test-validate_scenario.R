@@ -4149,3 +4149,23 @@ test_that("Magic Harvest needs a Biomass Harvest to run and to re-read", {
   mh("dynamic-fuels.txt", reinit = "true")
   expect_equal(validate_landis_scenario(dir, error = FALSE), character(0))
 })
+
+test_that("a time since the last fire with no fire extension warns", {
+  skip_if_not_installed("terra")
+  ## HM src/stand-ranking/TimeSinceLastFire.cs:24-46 returns false without `Fire.TimeOfLastEvent`
+  dir <- .add_biomass_harvest(
+    local_landis_scenario(),
+    prescriptions = c(
+      "Prescription    Fire",
+      "StandRanking    TimeSinceDisturbance",
+      "TimeSinceLastFire    10",
+      "SiteSelection    Complete",
+      "CohortsRemoved    ClearCut"
+    ),
+    impl = "1    Fire    10%"
+  )
+  scen <- fs::path(dir, "scenario.txt")
+  writeLines(grep("Dynamic Fire System", readLines(scen), value = TRUE, invert = TRUE), scen)
+  v <- .validate_with_warnings(dir)
+  expect_match(v$warnings, "TimeSinceLastFire but no fire extension.*: Fire$", all = FALSE)
+})
