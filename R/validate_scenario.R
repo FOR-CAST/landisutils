@@ -937,7 +937,7 @@ validate_landis_scenario <- function(
         )
       )
     } else if (ext == "Dynamic Fuel System") {
-      problems <- c(problems, .landis_check_dynamic_fuels(path, cfg))
+      problems <- c(problems, .landis_check_dynamic_fuels(path, cfg, exts))
     } else if (ext == "Biomass Succession") {
       problems <- c(
         problems,
@@ -1132,41 +1132,117 @@ validate_landis_scenario <- function(
   problems
 }
 
+## Dynamic Fuels' tables against the core species and ecoregions files, and against the scenario's
+## harvest prescriptions (Extension-Dynamic-Biomass-Fuels@3a45afa, InputParametersParser.cs and
+## PlugIn.cs). `exts` names the scenario's extensions by config file.
 #' @keywords internal
-.landis_check_dynamic_fuels <- function(path, cfg) {
+.landis_check_dynamic_fuels <- function(path, cfg, exts = character(0)) {
+  file <- fs::path(path, cfg)
+  scen <- fs::path(path, "scenario.txt")
+  core <- function(directive, read) {
+    f <- landis_directive(scen, directive)
+    if (is.na(f) || !fs::file_exists(fs::path(path, f))) character(0) else read(fs::path(path, f))
+  }
+  species <- core("Species", .landis_species_codes)
+  ecoregions <- core("Ecoregions", function(f) names(.landis_ecoregion_table(f)))
+  kw <- vapply(strsplit(trimws(.landis_config_lines(file)), "[[:space:]]+"), `[[`, "", 1L)
+  ## the rows of a table that the parser ends at `until`; without `until` in the file (`need`) the
+  ## table's end is unknown, so it is not read
+  table <- function(header, until, need = TRUE) {
+    if (need && !any(kw %in% until)) {
+      return(list())
+    }
+    .landis_config_section(file, header, until) %||% list()
+  }
+  ## a row with a `<<` comment is left out of the name checks
+  commented <- function(rows) vapply(rows, function(x) any(startsWith(x, "<<")), logical(1))
+  problems <- character(0)
+  out <- function(table, what, bad) {
+    bad <- unique(bad)
+    if (length(bad) > 0L) {
+      problems <<- c(
+        problems,
+        paste0(cfg, " [", table, "]: ", what, ": ", paste(bad, collapse = ", "))
+      )
+    }
+  }
+  not_species <- "not in the core species file (Dynamic Fuels stops with \"is not a species name\")"
+
+  ## species coefficients, before HardwoodMaximum (:45-65)
+  coef <- table("Timestep", "HardwoodMaximum")
+  coef <- vapply(coef[!commented(coef)], `[[`, "", 1L)
+  if (length(species) > 0L) {
+    out("species fuel coefficients", not_species, setdiff(coef, species))
+  }
+
+  ## FuelTypes: `<index> <base type> <min> to <max> <species>...` (:87-159), a leading `-` on a
+  ## species marking a negative multiplier; an index of 100 overruns `new double[100]` (PlugIn.cs:160)
+  types <- table("FuelTypes", c("EcoregionTable", "DisturbanceConversionTable"), need = FALSE)
+  type_species <- lapply(types, function(tok) {
+    at <- match("to", tok)
+    if (is.na(at) || length(tok) < at + 2L) {
+      return(character(0))
+    }
+    sub("^-", "", tok[seq(at + 2L, length(tok))])
+  })
+  if (length(species) > 0L) {
+    out("FuelTypes", not_species, setdiff(unlist(type_species[!commented(types)]), species))
+  }
+  index <- suppressWarnings(as.numeric(vapply(types, `[[`, "", 1L)))
+  out(
+    "FuelTypes",
+    "fuel types above 99, which Dynamic Fuels stops on at its first time step (it holds 0 to 99)",
+    sort(index[!is.na(index) & index > 99])
+  )
+
+  ## EcoregionTable: `<index> <ecoregion>...` (:163-206)
+  eco <- table("EcoregionTable", "DisturbanceConversionTable")
+  if (length(ecoregions) > 0L) {
+    out(
+      "EcoregionTable",
+      "not in the core ecoregions file (Dynamic Fuels stops with \"is not an ecoregion name\")",
+      setdiff(unlist(lapply(eco[!commented(eco)], `[`, -1L)), ecoregions)
+    )
+  }
+
+  ## A token of a conversion row matches a site's harvest prescription by name, or a fire or wind
+  ## severity by its last character (PlugIn.cs:368-422). One that does neither never converts a site,
+  ## and nothing says so, so it warns.
+  conv <- table("DisturbanceConversionTable", "MapFileNames")
+  tokens <- unlist(lapply(conv[!commented(conv)], `[`, -(1:2)))
+  rx <- unlist(lapply(names(exts)[exts %in% c("Biomass Harvest", "Base Harvest")], function(h) {
+    .landis_prescriptions(fs::path(path, h))
+  }))
+  never <- unique(tokens[!grepl("^(Fire|Wind)Severity.*[1-9]$", tokens) & !tokens %in% rx])
+  if (length(never) > 0L) {
+    warning(
+      cfg,
+      " [DisturbanceConversionTable]: neither a fire or wind severity nor a prescription of a ",
+      "harvest extension in the scenario, so they never convert a site: ",
+      paste(never, collapse = ", "),
+      call. = FALSE
+    )
+  }
+
   ## Every modelled species needs a row in the FuelTypes table. The table is keyed by species, and a
   ## species that appears in none of its rows is simply absent from the fuels model -- silently, with
   ## nothing in the logs. The same defect put red alder in a fir fuel group in a sibling project.
-  species_file <- landis_directive(fs::path(path, "scenario.txt"), "Species")
-  if (is.na(species_file)) {
-    return(character(0))
+  missing <- setdiff(species, unique(unlist(type_species)))
+  if (length(types) > 0L && length(missing) > 0L) {
+    problems <- c(
+      problems,
+      sprintf(
+        paste0(
+          "%s [FuelTypes]: %d modelled species have no fuel type (%s). They are absent from the ",
+          "fuels model, with nothing in the logs to say so."
+        ),
+        cfg,
+        length(missing),
+        paste(sort(missing), collapse = ", ")
+      )
+    )
   }
-  modelled <- .landis_species_codes(fs::path(path, species_file))
-  rows <- .landis_config_block(fs::path(path, cfg), "FuelTypes")
-  if (length(modelled) == 0L || length(rows) == 0L) {
-    return(character(0))
-  }
-  covered <- unique(unlist(lapply(rows, function(tok) {
-    ## `<index> <base type> <min> to <max> <species>...`
-    at <- which(tok == "to")
-    if (length(at) == 0L || length(tok) < at[[1L]] + 2L) {
-      return(character(0))
-    }
-    tok[seq(at[[1L]] + 2L, length(tok))]
-  })))
-  missing <- setdiff(modelled, covered)
-  if (length(missing) == 0L) {
-    return(character(0))
-  }
-  sprintf(
-    paste0(
-      "%s [FuelTypes]: %d modelled species have no fuel type (%s). They are absent from the fuels ",
-      "model, with nothing in the logs to say so."
-    ),
-    cfg,
-    length(missing),
-    paste(sort(missing), collapse = ", ")
-  )
+  problems
 }
 
 ## Species codes from a core `LandisData "Species"` file: the first token of each data row.
@@ -3158,17 +3234,32 @@ InitialDeadCoarseRootsMapName  0       50000   FALSE  FALSE
 .landis_check_fire_fuels <- function(path, cfg, sizes, exts) {
   file <- fs::path(path, cfg)
   rows <- .landis_config_section(file, "FuelTypeTable", "SeverityCalibrationFactor")
-  if (length(rows) == 0L) {
-    return(invisible(NULL))
-  }
-  have <- suppressWarnings(as.numeric(vapply(rows, `[[`, "", 1L)))
+  have <- suppressWarnings(as.numeric(vapply(rows %||% list(), `[[`, "", 1L)))
   first <- function(f, header) {
     suppressWarnings(as.numeric(vapply(.landis_config_block(f, header), `[[`, "", 1L)))
   }
   for (fuels in names(exts)[exts == "Dynamic Fuel System"]) {
     f <- fs::path(path, fuels)
-    assigned <- unique(c(first(f, "FuelTypes"), first(f, "DisturbanceConversionTable")))
-    lacks <- sort(setdiff(assigned[!is.na(assigned)], have))
+    conv <- first(f, "DisturbanceConversionTable")
+    ## Dynamic Fire holds fuel types 0 to 99 (InputParameters.cs:141) and looks up every site's at
+    ## each time step (PlugIn.cs:203-213); a conversion to 100 needs a disturbance first, so it warns
+    big <- sort(unique(conv[!is.na(conv) & conv > 99]))
+    if (length(big) > 0L) {
+      warning(
+        cfg,
+        " [FuelTypeTable]: fuel types ",
+        fuels,
+        " converts sites to that Dynamic Fire cannot hold (it holds 0 to 99), so the run stops at ",
+        "its next time step after such a conversion: ",
+        paste(big, collapse = ", "),
+        call. = FALSE
+      )
+    }
+    if (length(rows) == 0L) {
+      next
+    }
+    assigned <- unique(c(first(f, "FuelTypes"), conv))
+    lacks <- sort(setdiff(assigned[!is.na(assigned) & assigned <= 99], have))
     if (length(lacks) > 0L) {
       warning(
         cfg,
@@ -3180,6 +3271,9 @@ InitialDeadCoarseRootsMapName  0       50000   FALSE  FALSE
         call. = FALSE
       )
     }
+  }
+  if (length(rows) == 0L) {
+    return(invisible(NULL))
   }
   open <- sort(unique(setdiff(sizes$OpenFuelIndex[!is.na(sizes$OpenFuelIndex)], have)))
   if (length(open) > 0L) {

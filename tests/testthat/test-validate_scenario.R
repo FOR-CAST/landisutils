@@ -1082,6 +1082,125 @@ test_that("the fuel-type check needs the scenario's species file", {
   expect_identical(.landis_check_dynamic_fuels(dir, "dynamic-fuels.txt"), character(0))
 })
 
+## A full Dynamic Fuels config for the fixture, with `rows` as its tables.
+.write_dynamic_fuels <- function(dir, coefficients, types, ecoregions, conversion) {
+  writeLines(
+    c(
+      'LandisData  "Dynamic Fuel System"',
+      "Timestep    1",
+      coefficients,
+      "HardwoodMaximum    15",
+      "DeadFirMaxAge    15",
+      "FuelTypes",
+      types,
+      "EcoregionTable",
+      ecoregions,
+      "DisturbanceConversionTable",
+      conversion,
+      "MapFileNames    fire/FuelType-{timestep}.tif",
+      "PctConiferFileName    fire/PctConifer-{timestep}.tif",
+      "PctDeadFirFileName    fire/PctDeadFir-{timestep}.tif"
+    ),
+    fs::path(dir, "dynamic-fuels.txt")
+  )
+}
+
+test_that("Dynamic Fuels names must be core species and ecoregions", {
+  skip_if_not_installed("terra")
+  dir <- local_landis_scenario()
+  .write_dynamic_fuels(
+    dir,
+    c("abiebals    1.0", "acerrubr    0.5"),
+    ## a species listed only with a leading `-` is still in the fuels model
+    c(
+      "2    Conifer    0 to 500    abiebals  -picemari  querrubr",
+      "3    Conifer    0 to 900    pinubank"
+    ),
+    "2    eco1    eco9",
+    "4    20    FireSeverity5"
+  )
+
+  problems <- validate_landis_scenario(dir, error = FALSE)
+  expect_match(
+    problems,
+    paste0(
+      "dynamic-fuels.txt [species fuel coefficients]: not in the core species file (Dynamic Fuels ",
+      "stops with \"is not a species name\"): acerrubr"
+    ),
+    all = FALSE,
+    fixed = TRUE
+  )
+  expect_match(
+    problems,
+    paste0(
+      "dynamic-fuels.txt [FuelTypes]: not in the core species file (Dynamic Fuels stops with ",
+      "\"is not a species name\"): querrubr"
+    ),
+    all = FALSE,
+    fixed = TRUE
+  )
+  expect_match(
+    problems,
+    paste0(
+      "dynamic-fuels.txt [EcoregionTable]: not in the core ecoregions file (Dynamic Fuels stops ",
+      "with \"is not an ecoregion name\"): eco9"
+    ),
+    all = FALSE,
+    fixed = TRUE
+  )
+  expect_no_match(problems, "modelled species have no fuel type")
+})
+
+test_that("Dynamic Fuels conversions that can never happen, or crash the fire step, warn", {
+  skip_if_not_installed("terra")
+  dir <- local_landis_scenario()
+  .write_dynamic_fuels(
+    dir,
+    character(0),
+    c("2    Conifer    0 to 500    abiebals  picemari", "100    Conifer    0 to 900    pinubank"),
+    character(0),
+    c("4    20    FireSeverity5  AspenClearcut  WindSeverity3", "100    20    FireSeverity4")
+  )
+
+  w <- character(0)
+  problems <- withCallingHandlers(
+    validate_landis_scenario(dir, error = FALSE),
+    warning = function(cnd) {
+      w <<- c(w, conditionMessage(cnd))
+      invokeRestart("muffleWarning")
+    }
+  )
+  expect_match(
+    problems,
+    paste0(
+      "dynamic-fuels.txt [FuelTypes]: fuel types above 99, which Dynamic Fuels stops on at its ",
+      "first time step (it holds 0 to 99): 100"
+    ),
+    all = FALSE,
+    fixed = TRUE
+  )
+  expect_match(
+    w,
+    paste0(
+      "dynamic-fuels.txt [DisturbanceConversionTable]: neither a fire or wind severity nor a ",
+      "prescription of a harvest extension in the scenario, so they never convert a site: ",
+      "AspenClearcut"
+    ),
+    all = FALSE,
+    fixed = TRUE
+  )
+  expect_match(
+    w,
+    paste0(
+      "dynamic-fire.txt [FuelTypeTable]: fuel types dynamic-fuels.txt converts sites to that ",
+      "Dynamic Fire cannot hold (it holds 0 to 99), so the run stops at its next time step after ",
+      "such a conversion: 100"
+    ),
+    all = FALSE,
+    fixed = TRUE
+  )
+})
+
 test_that(".landis_config_block() is empty without the file, the header, or a row after it", {
   f <- withr::local_tempfile(fileext = ".txt")
   expect_identical(.landis_config_block(f, "SeasonTable"), list())

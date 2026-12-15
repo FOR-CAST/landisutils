@@ -20,8 +20,9 @@ DynamicFuels <- R6Class(
     #' @param path Character. Directory path.
     #' @param Timestep Integer.
     #' @param SpeciesFuelCoefficients `data.frame`. `NULL` (the default) writes no coefficients.
-    #' @param HardwoodMaximum Integer.
-    #' @param DeadFirMaxAge Integer. The duration of influence for the BDA extension's dead conifer index.
+    #' @param HardwoodMaximum Integer, from 0 to 100.
+    #' @param DeadFirMaxAge Integer, from 0 to 100. The duration of influence for the BDA
+    #'   extension's dead conifer index.
     #' @param FuelTypes `data.frame`. See [prepFuelTypesTable()]. `NULL` (the default) writes an
     #'   empty table.
     #' @param EcoregionTable `data.frame`.
@@ -77,6 +78,15 @@ DynamicFuels <- R6Class(
 
     #' @description Write extension inputs to disk
     write = function() {
+      lacks <- setdiff(self$EcoregionTable$FuelType, self$FuelTypes$FuelType)
+      if (length(lacks) > 0L) {
+        stop(
+          "EcoregionTable fuel types not in FuelTypes (Dynamic Fuels stops with \"was not ",
+          "previously listed\"): ",
+          paste(lacks, collapse = ", "),
+          call. = FALSE
+        )
+      }
       writeLines(
         c(
           insertLandisData(private$.LandisData),
@@ -112,29 +122,29 @@ DynamicFuels <- R6Class(
       if (missing(value)) {
         return(private$.SpeciesFuelCoefficients)
       } else {
-        stopifnot(is.data.frame(value))
-        private$.SpeciesFuelCoefficients <- value
+        private$.SpeciesFuelCoefficients <- .checkFuelCoefficients(value)
       }
     },
 
-    #' @field HardwoodMaximum Integer.
+    #' @field HardwoodMaximum Integer, from 0 to 100.
     HardwoodMaximum = function(value) {
       if (missing(value)) {
         return(private$.HardwoodMaximum)
       } else {
-        value <- as.integer(value)
-        stopifnot(dplyr::between(value, 0L, 100L))
-
-        private$.HardwoodMaximum <- value
+        ## InputParameters.cs:51-60
+        .checkValue(value, "HardwoodMaximum", 0, 100, whole = TRUE)
+        private$.HardwoodMaximum <- as.integer(value)
       }
     },
 
-    #' @field DeadFirMaxAge Integer. The duration of influence for the BDA extension's dead conifer index.
+    #' @field DeadFirMaxAge Integer, from 0 to 100. The duration of influence for the BDA
+    #'   extension's dead conifer index.
     DeadFirMaxAge = function(value) {
       if (missing(value)) {
         return(private$.DeadFirMaxAge)
       } else {
-        stopifnot(value >= 0L)
+        ## InputParameters.cs:63-73
+        .checkValue(value, "DeadFirMaxAge", 0, 100, whole = TRUE)
         private$.DeadFirMaxAge <- value
       }
     },
@@ -149,18 +159,19 @@ DynamicFuels <- R6Class(
           ncol(value) == 5,
           identical(colnames(value), c("FuelType", "BaseFuel", "AgeMin", "AgeMax", "Species"))
         )
-
+        .checkFuelTypes(value)
         private$.FuelTypes <- value
       }
     },
 
-    #' @field EcoregionTable `data.frame`.
+    #' @field EcoregionTable `data.frame` of a fuel type and its ecoregion names,
+    #'   separated by spaces, one row per fuel type; the columns are read by
+    #'   position and named `FuelType` and `Ecoregion`.
     EcoregionTable = function(value) {
       if (missing(value)) {
         return(private$.EcoregionTable)
       } else {
-        stopifnot(is.data.frame(value))
-        private$.EcoregionTable <- value
+        private$.EcoregionTable <- .checkFuelEcoregions(value)
       }
     },
 
@@ -179,6 +190,7 @@ DynamicFuels <- R6Class(
           ncol(value) == 3,
           identical(colnames(value), c("Fuel", "Duration", "Prescription"))
         )
+        .checkConversionTable(value)
         private$.DisturbanceConversionTable <- value
       }
     },
@@ -363,4 +375,145 @@ insertDisturbanceConversionTable <- function(df) {
     .landisTableLines(df, ints = c("Fuel", "Duration"), subject = "DisturbanceConversionTable"),
     glue::glue("") ## add blank line after each item group
   )
+}
+
+## The checks below follow Extension-Dynamic-Biomass-Fuels@3a45afa: InputParametersParser.cs,
+## FuelType.cs and DisturbanceType.cs. Each stops with every problem in its table at once.
+
+## The whitespace-separated names in each cell of `x`, a character column or a list column of
+## character vectors.
+.fuelTokens <- function(x) {
+  lapply(x, function(v) {
+    v <- unlist(strsplit(as.character(unlist(v)), "[[:space:]]+"))
+    v[!is.na(v) & nzchar(v)]
+  })
+}
+
+## Species fuel coefficients (InputParametersParser.cs:45-65): a species, one word as ReadValue
+## reads it and once each, then a number.
+.checkFuelCoefficients <- function(df) {
+  stopifnot(is.data.frame(df))
+  if (ncol(df) != 2L) {
+    stop(
+      "SpeciesFuelCoefficients must have 2 columns: species, then fuel coefficient",
+      call. = FALSE
+    )
+  }
+  nm <- names(df)
+  rows <- paste("row", seq_len(nrow(df)))
+  sp <- trimws(as.character(df[[1L]]))
+  coef <- suppressWarnings(as.numeric(as.character(df[[2L]])))
+  probs <- .landisProblems()
+  probs$add(is.na(sp) | !nzchar(sp), paste(nm[[1L]], "must name a species"), rows)
+  probs$add(grepl("[[:space:]]", sp), paste(nm[[1L]], "must be one word"), rows, sp)
+  probs$add(!is.na(sp) & duplicated(sp), paste(nm[[1L]], "listed twice"), sp)
+  probs$add(is.na(coef), paste(nm[[2L]], "must be a number"), rows, as.character(df[[2L]]))
+  probs$stop_if_any("SpeciesFuelCoefficients")
+  df
+}
+
+## FuelTypes rows (InputParametersParser.cs:87-159; FuelType.cs:37-82): the index once each and
+## from 1 to 99, since CalcFuelType sums into `new double[100]` by index and 100 stops the run at the
+## first time step (PlugIn.cs:160-192); a base fuel, case-sensitive (:324-340); whole ages with
+## 0 <= AgeMin <= AgeMax; and one or more species, each once, a leading `-` marking a negative
+## multiplier.
+.checkFuelTypes <- function(df) {
+  rows <- paste("row", seq_len(nrow(df)))
+  id <- paste("FuelType", df$FuelType)
+  num <- function(x) suppressWarnings(as.numeric(as.character(x)))
+  ft <- num(df$FuelType)
+  lo <- num(df$AgeMin)
+  hi <- num(df$AgeMax)
+  probs <- .landisProblems()
+  ok <- !is.na(ft) & ft == round(ft) & ft >= 1 & ft <= 99
+  probs$add(!ok, "FuelType must be a whole number from 1 to 99", rows, as.character(df$FuelType))
+  probs$add(ok & duplicated(ft), "FuelType listed twice", ft)
+  base <- c("Conifer", "ConiferPlantation", "Deciduous", "Open", "NoFuel", "Slash")
+  probs$add(
+    !df$BaseFuel %in% base,
+    paste("BaseFuel must be one of", paste(base, collapse = ", ")),
+    id,
+    as.character(df$BaseFuel)
+  )
+  okLo <- !is.na(lo) & lo == round(lo) & lo >= 0
+  probs$add(!okLo, "AgeMin must be a whole number of 0 or more", id, as.character(df$AgeMin))
+  probs$add(
+    is.na(hi) | hi != round(hi) | hi < 0 | (okLo & hi < lo),
+    "AgeMax must be a whole number no less than AgeMin",
+    id,
+    paste(df$AgeMin, "to", df$AgeMax)
+  )
+  sp <- .fuelTokens(df$Species)
+  name <- lapply(sp, function(x) sub("^-", "", x))
+  probs$add(lengths(sp) == 0L, "Species must list at least one species", id)
+  probs$add(
+    vapply(name, function(x) any(!nzchar(x)), logical(1)),
+    "Species must name a species after \"-\"",
+    id
+  )
+  dup <- vapply(name, function(x) paste(unique(x[nzchar(x) & duplicated(x)]), collapse = " "), "")
+  probs$add(nzchar(dup), "Species listed twice in a row", id, dup)
+  probs$stop_if_any("FuelTypes")
+  invisible(df)
+}
+
+## EcoregionTable rows (InputParametersParser.cs:163-206): a fuel type, then its ecoregions, each
+## once. A fuel type in a second row replaces the first, since GetFuelType returns before its check
+## for repeats (:358-381), so that stops here. The columns are read by position and renamed, and
+## the ecoregions are written as one space-separated string.
+.checkFuelEcoregions <- function(df) {
+  stopifnot(is.data.frame(df))
+  if (ncol(df) != 2L) {
+    stop("EcoregionTable must have 2 columns: fuel type, then ecoregion names", call. = FALSE)
+  }
+  names(df) <- c("FuelType", "Ecoregion")
+  rows <- paste("row", seq_len(nrow(df)))
+  id <- paste("FuelType", df$FuelType)
+  ft <- suppressWarnings(as.numeric(as.character(df$FuelType)))
+  eco <- .fuelTokens(df$Ecoregion)
+  probs <- .landisProblems()
+  ok <- !is.na(ft) & ft == round(ft) & ft >= 1 & ft <= 99
+  probs$add(!ok, "FuelType must be a whole number from 1 to 99", rows, as.character(df$FuelType))
+  probs$add(
+    ok & duplicated(ft),
+    paste0(
+      "FuelType listed twice (Dynamic Fuels keeps only the last row; list its ecoregions in one ",
+      "row, separated by spaces)"
+    ),
+    ft
+  )
+  probs$add(lengths(eco) == 0L, "Ecoregion must name at least one ecoregion", id)
+  dup <- vapply(eco, function(x) paste(unique(x[duplicated(x)]), collapse = " "), "")
+  probs$add(nzchar(dup), "Ecoregion listed twice in a row", id, dup)
+  probs$stop_if_any("EcoregionTable")
+  df$Ecoregion <- vapply(eco, paste, "", collapse = " ")
+  df
+}
+
+## DisturbanceConversionTable rows (InputParametersParser.cs:212-253; DisturbanceType.cs:37-55): a
+## fuel type from 2 to 100, a duration of 1 or more years, and one or more prescriptions.
+.checkConversionTable <- function(df) {
+  rows <- paste("row", seq_len(nrow(df)))
+  fuel <- suppressWarnings(as.numeric(as.character(df$Fuel)))
+  dur <- suppressWarnings(as.numeric(as.character(df$Duration)))
+  probs <- .landisProblems()
+  probs$add(
+    is.na(fuel) | fuel != round(fuel) | fuel < 2 | fuel > 100,
+    "Fuel must be a whole number from 2 to 100",
+    rows,
+    as.character(df$Fuel)
+  )
+  probs$add(
+    is.na(dur) | dur != round(dur) | dur < 1,
+    "Duration must be a whole number of 1 or more",
+    rows,
+    as.character(df$Duration)
+  )
+  probs$add(
+    lengths(.fuelTokens(df$Prescription)) == 0L,
+    "Prescription must name a prescription or severity",
+    rows
+  )
+  probs$stop_if_any("DisturbanceConversionTable")
+  invisible(df)
 }
