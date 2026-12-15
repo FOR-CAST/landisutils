@@ -973,8 +973,13 @@ SocialClimateFire <- R6Class(
 prepSuppression_CSV_File <- function(df, path, filename = "suppression.csv") {
   .checkSuppressionTable(df)
 
+  ## the FWI breaks are doubles, so each is written with a decimal point (see .as_landis_double());
+  ## only the other text columns are quoted
+  brk <- match(c("fwi_break_1", "fwi_break_2"), tolower(names(df)))
+  quote <- which(vapply(df, function(x) is.character(x) || is.factor(x), logical(1)))
+  df[brk] <- lapply(df[brk], function(x) .as_landis_double(as.numeric(as.character(x))))
   file <- file.path(path, filename)
-  write.csv(df, file, row.names = FALSE)
+  write.csv(df, file, row.names = FALSE, quote = setdiff(quote, brk))
 
   return(file)
 }

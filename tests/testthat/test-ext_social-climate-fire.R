@@ -463,7 +463,14 @@ testthat::test_that("the binomial coefficients are written under ZeroInflatedPoi
 testthat::test_that("prepSuppression_CSV_File refuses rows Social Climate Fire would reject", {
   tmp_pth <- withr::local_tempdir("test_SCF_suppression_")
   core8 <- .core8_suppression()
-  testthat::expect_no_condition(prepSuppression_CSV_File(core8, tmp_pth))
+  f <- testthat::expect_no_condition(prepSuppression_CSV_File(core8, tmp_pth))
+  ## the FWI breaks are doubles, written with a decimal point so the CSVParser does not type them
+  ## Int32 from the first 5 rows and then stop at a later fraction (see .as_landis_double())
+  testthat::expect_identical(readLines(f)[2L], "\"Accidental\",1,10,20.0,20,30.0,0")
+  frac <- core8
+  frac$FWI_Break_1[9L] <- 20.5
+  f <- prepSuppression_CSV_File(frac, tmp_pth)
+  testthat::expect_identical(readLines(f)[10L], "\"Rx\",3,95,20.5,95,30.0,75")
   ## the parser lowers each ignition type, and reads Prescribed as Rx
   ok <- core8
   ok$IgnitionType <- rep(c("accidental", "LIGHTNING", "Prescribed"), each = 3L)
