@@ -88,13 +88,15 @@ LandisExtension <- R6Class(
       private$.scenarioName %||% private$.LandisData
     },
 
-    #' @field Timestep Integer.
+    #' @field Timestep Integer. A whole number of years, 1 or more.
     Timestep = function(value) {
       if (missing(value)) {
         return(private$.Timestep)
       } else {
-        stopifnot(as.integer(value) > 0L)
-        private$.Timestep <- as.integer(value)
+        ## every extension reads Timestep as InputVar<int>, which refuses a fraction; as.integer()
+        ## used to truncate one instead
+        .checkValue(value, "Timestep", 1, .Machine$integer.max, whole = TRUE)
+        private$.Timestep <- if (is.null(value)) NULL else as.integer(value)
       }
     },
 

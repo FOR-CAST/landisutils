@@ -18,7 +18,9 @@ BiomassHarvest <- R6Class(
     #' @param Stands Character. Relative file path to the stands raster.
     #' @param Prescriptions List of `HarvestPrescription` objects (see [harvestPrescription()]).
     #' @param HarvestImplementations `data.frame` with columns `MgmtArea`, `Prescription`,
-    #'   `HarvestArea`, and optionally `BeginTime` and `EndTime`.
+    #'   `HarvestArea`, and optionally `BeginTime` and `EndTime` (`EndTime` only with
+    #'   `BeginTime`). `HarvestArea` is a percentage of the management area, as a number
+    #'   (`10` is 10%) or text such as `"10%"`; `"10%Stands"` is a share of its stands.
     #' @param PrescriptionMaps (Optional) Character. Filename pattern for prescription output
     #'   maps; must contain the literal `{timestep}`.
     #' @param BiomassMaps (Optional) Character. Filename pattern for biomass-removed output
@@ -70,18 +72,24 @@ BiomassHarvest <- R6Class(
     #' @param value `HarvestPrescription` object to append to `$Prescriptions`.
     add_prescription = function(value) {
       stopifnot(inherits(value, "HarvestPrescription"))
-      private$.Prescriptions <- c(private$.Prescriptions, list(value))
+      self$Prescriptions <- c(private$.Prescriptions, list(value))
     },
 
     #' @description Write extension inputs to disk
     write = function() {
       stopifnot(
+        !is.null(self$Timestep),
         !is.null(self$ManagementAreas),
         !is.null(self$Stands),
         length(self$Prescriptions) >= 1L,
         !is.null(self$HarvestImplementations),
         !is.null(self$EventLog),
         !is.null(self$SummaryLog)
+      )
+      rx <- .harvestRepeats(self$Prescriptions, self$Timestep)
+      impl <- .checkHarvestImplementations(
+        self$HarvestImplementations,
+        vapply(rx, `[[`, "", "name")
       )
 
       writeLines(
@@ -90,11 +98,9 @@ BiomassHarvest <- R6Class(
           insertValue("Timestep", self$Timestep),
           insertFile("ManagementAreas", self$ManagementAreas),
           insertFile("Stands", self$Stands),
-          unlist(lapply(self$Prescriptions, insertPrescription)),
-          insertHarvestImplementations(self$HarvestImplementations),
-          if (!is.null(self$PrescriptionMaps)) {
-            insertValue("PrescriptionMaps", self$PrescriptionMaps)
-          },
+          unlist(lapply(rx, insertPrescription)),
+          insertHarvestImplementations(impl),
+          insertValue("PrescriptionMaps", self$PrescriptionMaps),
           if (!is.null(self$BiomassMaps)) {
             insertValue("BiomassMaps", self$BiomassMaps)
           },
@@ -152,6 +158,15 @@ BiomassHarvest <- R6Class(
           value <- list(value)
         }
         stopifnot(is.list(value), all(vapply(value, inherits, logical(1), "HarvestPrescription")))
+        ## HM src/InputParametersParser.cs:217-220: "The name {0} was previously used on line {1}"
+        nm <- vapply(value, `[[`, "", "name")
+        if (anyDuplicated(nm) > 0L) {
+          stop(
+            "Prescription names must be unique; repeated: ",
+            paste(unique(nm[duplicated(nm)]), collapse = ", "),
+            call. = FALSE
+          )
+        }
         private$.Prescriptions <- value
       }
     },
@@ -172,21 +187,27 @@ BiomassHarvest <- R6Class(
       }
     },
 
-    #' @field PrescriptionMaps (Optional) Character. File pattern with literal `{timestep}`.
+    #' @field PrescriptionMaps Character. File pattern with literal `{timestep}`
+    #'   and no other variable. Required.
     PrescriptionMaps = function(value) {
       if (missing(value)) {
         return(private$.PrescriptionMaps)
       } else {
-        private$.PrescriptionMaps <- value
+        ## HM src/InputParametersParser.cs:149-151 requires it; MapNames.cs:14-34 its template
+        if (is.null(value)) {
+          stop("PrescriptionMaps is required: Biomass Harvest has no default", call. = FALSE)
+        }
+        private$.PrescriptionMaps <- .checkTemplate(value, "PrescriptionMaps")
       }
     },
 
-    #' @field BiomassMaps (Optional) Character. File pattern with literal `{timestep}`.
+    #' @field BiomassMaps (Optional) Character. File pattern with literal
+    #'   `{timestep}` and no other variable.
     BiomassMaps = function(value) {
       if (missing(value)) {
         return(private$.BiomassMaps)
       } else {
-        private$.BiomassMaps <- value
+        private$.BiomassMaps <- .checkTemplate(value, "BiomassMaps")
       }
     },
 
@@ -195,7 +216,7 @@ BiomassHarvest <- R6Class(
       if (missing(value)) {
         return(private$.EventLog)
       } else {
-        private$.EventLog <- .relPath(value, self$path)
+        private$.EventLog <- .relPath(.checkLogPath(value, "EventLog"), self$path)
       }
     },
 
@@ -204,7 +225,7 @@ BiomassHarvest <- R6Class(
       if (missing(value)) {
         return(private$.SummaryLog)
       } else {
-        private$.SummaryLog <- .relPath(value, self$path)
+        private$.SummaryLog <- .relPath(.checkLogPath(value, "SummaryLog"), self$path)
       }
     },
 
@@ -844,6 +865,10 @@ insertMultipleRepeat <- function(rx) {
 
   lines <- glue::glue("MultipleRepeat    {as.integer(rx$MultipleRepeat)}")
   if (!is.null(rx$TimesToRepeat)) {
+    if (rx$TimesToRepeat < 0) {
+      ## written by BiomassHarvest$write(), see .harvestRepeats()
+      lines <- c(lines, ">> -1: no limit, not the TimesToRepeat of an earlier prescription")
+    }
     lines <- c(lines, glue::glue("TimesToRepeat    {as.integer(rx$TimesToRepeat)}"))
   }
   ## Read only here, after MultipleRepeat and TimesToRepeat.
@@ -1037,4 +1062,118 @@ insertHarvestImplementations <- function(df) {
   }
 
   p$stop_if_any(paste0("Prescription ", name, " tables"))
+}
+
+## A Biomass Harvest log path: HM src/InputParameters.cs:129-175 refuses an empty or blank one
+## ("Path is empty string", "Path is just whitespace"). NULL passes.
+.checkLogPath <- function(value, name) {
+  ok <- is.character(value) && length(value) == 1L && !is.na(value) && nzchar(trimws(value))
+  if (!is.null(value) && !ok) {
+    stop(name, " must be a non-blank file path", call. = FALSE)
+  }
+  value
+}
+
+## The prescriptions `rx` as Biomass Harvest should read them with harvest timestep `ts`. HM
+## src/InputParametersParser.cs:874-891 rounds a repeat interval up to the next multiple of the
+## timestep and logs a note; this warns the same. :209-213 and :277-306 keep TimesToRepeat and
+## RepeatExactCells from one MultipleRepeat prescription for the next ones that leave them out, so
+## those get them written: TimesToRepeat -1 means no limit, as leaving it out does
+## (src/repeat-harvest/RepeatHarvest.cs:93-99), and RepeatExactCells yes is the default.
+.harvestRepeats <- function(rx, ts) {
+  times <- FALSE
+  exact <- TRUE
+  for (i in seq_along(rx)) {
+    r <- rx[[i]]
+    for (f in c("SingleRepeat", "MultipleRepeat")) {
+      iv <- r[[f]]
+      if (!is.null(iv) && iv %% ts != 0) {
+        warning(
+          sprintf(
+            "Prescription %s: %s %s is not a multiple of Timestep %s; LANDIS-II rounds it up to %s",
+            r$name,
+            f,
+            iv,
+            ts,
+            (iv %/% ts + 1) * ts
+          ),
+          call. = FALSE
+        )
+      }
+    }
+    if (is.null(r$MultipleRepeat)) {
+      next
+    }
+    if (is.null(r$TimesToRepeat) && times) {
+      r$TimesToRepeat <- -1L
+    }
+    if (is.null(r$RepeatExactCells) && !exact) {
+      r$RepeatExactCells <- TRUE
+    }
+    times <- times || !is.null(r$TimesToRepeat)
+    exact <- r$RepeatExactCells %||% exact
+    rx[[i]] <- r
+  }
+  rx
+}
+
+## The HarvestImplementations rows as HM src/InputParametersParser.cs:904-1030 reads them: MgmtArea a
+## ushort (:916-923), a defined prescription (:926-931), HarvestArea a percentage above 0 and at most
+## 100, `%Stands` for a share of stands (:934-965; Library-Utilities src/Percentage.cs:105-118), and
+## BeginTime and EndTime whole years read by position (:967-1030). A HarvestArea given as a number
+## is a percentage. Returns the rows to write; stops with every problem found.
+.checkHarvestImplementations <- function(df, prescriptions) {
+  if ("EndTime" %in% colnames(df) && !"BeginTime" %in% colnames(df)) {
+    stop(
+      "HarvestImplementations: an EndTime column needs a BeginTime column ",
+      "(the parser reads them by position)",
+      call. = FALSE
+    )
+  }
+  p <- .landisProblems()
+  row <- paste("row", seq_len(nrow(df)))
+  int <- .Machine$integer.max
+  p$add(
+    !.wholeIn(df$MgmtArea, 0, 65535),
+    "MgmtArea must be a whole number from 0 to 65535",
+    row,
+    df$MgmtArea
+  )
+  p$add(
+    !as.character(df$Prescription) %in% prescriptions,
+    "Prescription not defined",
+    row,
+    df$Prescription
+  )
+  ha <- trimws(as.character(df$HarvestArea))
+  ha <- ifelse(grepl("^[0-9]*\\.?[0-9]+$", ha), paste0(ha, "%"), ha)
+  re <- "^([0-9]*\\.?[0-9]+)%(Stands)?$"
+  pct <- suppressWarnings(as.numeric(sub(re, "\\1", ha)))
+  p$add(
+    !(grepl(re, ha) & pct > 0 & pct <= 100),
+    "HarvestArea must be a percentage above 0 and at most 100, as a number or text such as 10% or 10%Stands",
+    row,
+    ha
+  )
+  if ("BeginTime" %in% colnames(df)) {
+    p$add(
+      !.wholeIn(df$BeginTime, 0, int),
+      "BeginTime must be a whole number of years, 0 or more",
+      row,
+      df$BeginTime
+    )
+  }
+  if ("EndTime" %in% colnames(df)) {
+    b <- suppressWarnings(as.numeric(as.character(df$BeginTime)))
+    e <- suppressWarnings(as.numeric(as.character(df$EndTime)))
+    p$add(
+      !.wholeIn(df$EndTime, 0, int) | (!is.na(b) & e < b),
+      "EndTime must be a whole number, BeginTime or more",
+      row,
+      df$EndTime
+    )
+  }
+  p$stop_if_any("HarvestImplementations")
+  df$HarvestArea <- ha
+  df
 }

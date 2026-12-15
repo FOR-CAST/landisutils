@@ -42,9 +42,11 @@ Other Biomass Harvest helpers:
     \item{\code{HarvestImplementations}}{\code{data.frame} with required columns \code{MgmtArea},
 \code{Prescription}, \code{HarvestArea}, and optional columns \code{BeginTime}, \code{EndTime}.}
 
-    \item{\code{PrescriptionMaps}}{(Optional) Character. File pattern with literal \code{{timestep}}.}
+    \item{\code{PrescriptionMaps}}{Character. File pattern with literal \code{{timestep}}
+and no other variable. Required.}
 
-    \item{\code{BiomassMaps}}{(Optional) Character. File pattern with literal \code{{timestep}}.}
+    \item{\code{BiomassMaps}}{(Optional) Character. File pattern with literal
+\code{{timestep}} and no other variable.}
 
     \item{\code{EventLog}}{Character. Relative file path.}
 
@@ -106,7 +108,9 @@ are NOT included here; they are discovered by \code{\link[=tar_landis]{tar_landi
       \item{\code{Stands}}{Character. Relative file path to the stands raster.}
       \item{\code{Prescriptions}}{List of \code{HarvestPrescription} objects (see \code{\link[=harvestPrescription]{harvestPrescription()}}).}
       \item{\code{HarvestImplementations}}{\code{data.frame} with columns \code{MgmtArea}, \code{Prescription},
-\code{HarvestArea}, and optionally \code{BeginTime} and \code{EndTime}.}
+\code{HarvestArea}, and optionally \code{BeginTime} and \code{EndTime} (\code{EndTime} only with
+\code{BeginTime}). \code{HarvestArea} is a percentage of the management area, as a number
+(\code{10} is 10\%) or text such as \code{"10\%"}; \code{"10\%Stands"} is a share of its stands.}
       \item{\code{PrescriptionMaps}}{(Optional) Character. Filename pattern for prescription output
 maps; must contain the literal \code{{timestep}}.}
       \item{\code{BiomassMaps}}{(Optional) Character. Filename pattern for biomass-removed output

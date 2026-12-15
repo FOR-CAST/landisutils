@@ -132,6 +132,44 @@
   !is.na(v) & v >= lo & v <= hi & v == round(v)
 }
 
+## A `{variable}` file-name template, checked as Library-Utilities 1293ebe checks it
+## (src/OutputPath.cs:34-123): a variable is the text from `{` to the next `}`, `{LEFT-BRACE}`
+## stands for a brace, every other variable must be in `known`, and each in `required` must appear.
+## NULL passes. Stops naming the parameter `name`.
+.checkTemplate <- function(x, name, known = "timestep", required = "timestep") {
+  if (is.null(x)) {
+    return(invisible(NULL))
+  }
+  if (!is.character(x) || length(x) != 1L || is.na(x)) {
+    stop(name, " must be one file-name template", call. = FALSE)
+  }
+  vars <- regmatches(x, gregexpr("\\{[^}]*\\}", x))[[1L]]
+  vars <- setdiff(substring(vars, 2L, nchar(vars) - 1L), "LEFT-BRACE")
+  unknown <- setdiff(vars, known)
+  if (length(unknown) > 0L) {
+    stop(
+      name,
+      ": unknown template variable ",
+      paste0("{", unknown, "}", collapse = ", "),
+      "; got ",
+      x,
+      call. = FALSE
+    )
+  }
+  missing <- setdiff(required, vars)
+  if (length(missing) > 0L) {
+    stop(
+      name,
+      ": the template must include ",
+      paste0("{", missing, "}", collapse = ", "),
+      "; got ",
+      x,
+      call. = FALSE
+    )
+  }
+  invisible(x)
+}
+
 #' @keywords internal
 .checkPath <- function(path) {
   path <- fs::path_norm(path) |> fs::dir_create()

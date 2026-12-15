@@ -791,3 +791,143 @@ testthat::test_that("species-list cohorts are checked as the parser reads them",
     fixed = TRUE
   )
 })
+
+## A BiomassHarvest in `dir`, with placeholder management-area and stand maps.
+.bh_ext <- function(dir, rx = list(do.call(harvestPrescription, .rx_args)), impl = NULL, ...) {
+  maps <- file.path(dir, c("mgmt.tif", "stands.tif"))
+  for (f in maps) {
+    writeLines("", f)
+  }
+  BiomassHarvest$new(
+    path = dir,
+    Timestep = 5L,
+    ManagementAreas = maps[[1L]],
+    Stands = maps[[2L]],
+    Prescriptions = rx,
+    HarvestImplementations = impl %||%
+      data.frame(MgmtArea = 1L, Prescription = rx[[1L]]$name, HarvestArea = "10%"),
+    ...
+  )
+}
+
+## Library-Utilities 1293ebe src/OutputPath.cs:34-123 with HM src/MapNames.cs:14-34.
+testthat::test_that("map templates need {timestep} and no other variable", {
+  dir <- withr::local_tempdir("test_BiomassHarvest_maps_")
+  testthat::expect_error(
+    .bh_ext(dir, PrescriptionMaps = "harvest/rx.tif"),
+    "PrescriptionMaps: the template must include {timestep}; got harvest/rx.tif",
+    fixed = TRUE
+  )
+  testthat::expect_error(
+    .bh_ext(dir, BiomassMaps = "harvest/{year}-{timestep}.tif"),
+    "BiomassMaps: unknown template variable {year}",
+    fixed = TRUE
+  )
+  ext <- .bh_ext(dir, PrescriptionMaps = "harvest/{LEFT-BRACE}rx-{timestep}.tif")
+  testthat::expect_identical(ext$PrescriptionMaps, "harvest/{LEFT-BRACE}rx-{timestep}.tif")
+  ## the parser requires PrescriptionMaps (InputParametersParser.cs:149-151); BiomassMaps is optional
+  testthat::expect_error(ext$PrescriptionMaps <- NULL, "PrescriptionMaps is required", fixed = TRUE)
+  ext$BiomassMaps <- NULL
+  testthat::expect_null(ext$BiomassMaps)
+})
+
+testthat::test_that("logs need a path, and prescription names must be unique", {
+  dir <- withr::local_tempdir("test_BiomassHarvest_names_")
+  testthat::expect_error(
+    .bh_ext(dir, EventLog = "  "),
+    "EventLog must be a non-blank file path",
+    fixed = TRUE
+  )
+  rx <- do.call(harvestPrescription, .rx_args)
+  ## InputParametersParser.cs:217-220: "The name {0} was previously used on line {1}"
+  testthat::expect_error(.bh_ext(dir, rx = list(rx, rx)), "repeated: R", fixed = TRUE)
+  ext <- .bh_ext(dir)
+  testthat::expect_error(ext$add_prescription(rx), "repeated: R", fixed = TRUE)
+})
+
+## InputParametersParser.cs:904-1030; UT src/Percentage.cs:105-118.
+testthat::test_that("harvest implementations are checked as the parser reads them", {
+  dir <- withr::local_tempdir("test_BiomassHarvest_impl_")
+  impl <- data.frame(
+    MgmtArea = c(70000, 1, 1, 2),
+    Prescription = c("R", "Nope", "R", "R"),
+    HarvestArea = c("0%", "150%", "10%", "20%Stands"),
+    BeginTime = c(-1, 0, NA, 10),
+    EndTime = c(10, 10, 20, 5)
+  )
+  err <- tryCatch(.bh_ext(dir, impl = impl)$write(), error = conditionMessage)
+  testthat::expect_match(err, "HarvestImplementations that LANDIS-II would reject", fixed = TRUE)
+  testthat::expect_match(
+    err,
+    "MgmtArea must be a whole number from 0 to 65535: row 1 (70000)",
+    fixed = TRUE
+  )
+  testthat::expect_match(err, "Prescription not defined: row 2 (Nope)", fixed = TRUE)
+  testthat::expect_match(err, "row 1 (0%), row 2 (150%)", fixed = TRUE)
+  testthat::expect_match(
+    err,
+    "BeginTime must be a whole number of years, 0 or more: row 1 (-1), row 3 (NA)",
+    fixed = TRUE
+  )
+  testthat::expect_match(
+    err,
+    "EndTime must be a whole number, BeginTime or more: row 4 (5)",
+    fixed = TRUE
+  )
+
+  testthat::expect_error(
+    .bh_ext(dir, impl = impl[3, c(1:3, 5)])$write(),
+    "HarvestImplementations: an EndTime column needs a BeginTime column",
+    fixed = TRUE
+  )
+
+  ok <- data.frame(MgmtArea = 1:2, Prescription = "R", HarvestArea = c(10, "20%Stands"))
+  ext <- .bh_ext(dir, impl = ok)
+  ext$write()
+  lines <- readLines(file.path(dir, ext$files[1]))
+  testthat::expect_true(all(c("1    R    10%", "2    R    20%Stands") %in% lines))
+})
+
+testthat::test_that("repeat intervals off the harvest timestep warn with the rounded interval", {
+  dir <- withr::local_tempdir("test_BiomassHarvest_repeat_")
+  rx <- do.call(harvestPrescription, c(.rx_args, list(MultipleRepeat = 7)))
+  ## InputParametersParser.cs:874-891 rounds the interval up to a multiple of Timestep
+  testthat::expect_warning(
+    .bh_ext(dir, rx = list(rx))$write(),
+    "Prescription R: MultipleRepeat 7 is not a multiple of Timestep 5; LANDIS-II rounds it up to 10",
+    fixed = TRUE
+  )
+})
+
+testthat::test_that("repeat settings do not carry over to later prescriptions", {
+  ## InputParametersParser.cs:209-213, 277-306 keeps TimesToRepeat and RepeatExactCells from one
+  ## MultipleRepeat prescription to the next that leaves them out
+  dir <- withr::local_tempdir("test_BiomassHarvest_carry_")
+  first <- harvestPrescription(
+    name = "First",
+    StandRanking = "MaxCohortAge",
+    SiteSelection = "PatchCutting",
+    PatchPercentage = 50,
+    PatchSize = 4,
+    CohortsRemoved = "ClearCut",
+    MultipleRepeat = 10,
+    TimesToRepeat = 3,
+    RepeatExactCells = FALSE
+  )
+  later <- do.call(
+    harvestPrescription,
+    utils::modifyList(.rx_args, list(name = "Later", MultipleRepeat = 10))
+  )
+
+  block <- function(rx) {
+    ext <- .bh_ext(dir, rx = rx)
+    ext$write()
+    lines <- trimws(readLines(file.path(dir, ext$files[1])))
+    at <- grep("^Prescription +Later", lines)
+    lines[at:length(lines)]
+  }
+  after <- block(list(first, later))
+  testthat::expect_true(all(c("TimesToRepeat    -1", "RepeatExactCells    yes") %in% after))
+  before <- block(list(later, first))
+  testthat::expect_false(any(grepl("^TimesToRepeat    -1", before)))
+})

@@ -29,7 +29,7 @@ referenced in the scenario \code{.txt} file's extension list. Defaults to
 parser-registered name differs from the file-header name (e.g. Land
 Use Plus). Read-only.}
 
-    \item{\code{Timestep}}{Integer.}
+    \item{\code{Timestep}}{Integer. A whole number of years, 1 or more.}
 
     \item{\code{type}}{character specifying the extension type
 (must be one of: succession, disturbance, other)}
