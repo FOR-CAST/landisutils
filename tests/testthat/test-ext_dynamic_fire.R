@@ -255,8 +255,15 @@ test_that("write() stages nothing more when the dynamic tables are empty or unse
   ext$write()
   testthat::expect_setequal(
     ext$files,
-    c("dynamic-fire.txt", "slope.tif", "eco.tif", "azimuth.tif", "weather.csv")
+    c("dynamic-fire.txt", "slope.tif", "eco.tif", "azimuth.tif", "weather.csv", "spp.csv")
   )
+})
+
+test_that("DynamicFire needs its species table to write", {
+  tmp <- withr::local_tempdir("test_DynamicFire_spp_required_")
+  ext <- .writable_dynamic_fire(tmp)
+  ext$Species_CSV_File <- NULL
+  testthat::expect_error(ext$write(), "Species_CSV_File", fixed = TRUE)
 })
 
 test_that("a dynamic table naming a file outside the scenario directory is refused", {

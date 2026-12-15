@@ -924,7 +924,7 @@ validate_landis_scenario <- function(
       next
     }
     if (ext == "Dynamic Fire System") {
-      problems <- c(problems, .landis_check_dynamic_fire(path, cfg, refs, masks))
+      problems <- c(problems, .landis_check_dynamic_fire(path, cfg, refs, masks, core("Species")))
     } else if (ext == "Dynamic Fuel System") {
       problems <- c(problems, .landis_check_dynamic_fuels(path, cfg))
     } else if (ext == "Biomass Succession") {
@@ -983,8 +983,8 @@ validate_landis_scenario <- function(
 }
 
 #' @keywords internal
-.landis_check_dynamic_fire <- function(path, cfg, refs, masks) {
-  problems <- character(0)
+.landis_check_dynamic_fire <- function(path, cfg, refs, masks, species_file = NA_character_) {
+  problems <- .landis_check_fire_species(path, cfg, "Dynamic Fire System", species_file)
   file <- fs::path(path, cfg)
 
   ## Season proportions. The Dynamic Fire parser reads ProportionFire as SINGLE-precision floats and
@@ -1847,14 +1847,27 @@ AspectMapName                  0       360     FALSE  FALSE
   out
 }
 
-## The species parameters CSV of NECN or DGS Succession (`ext`), read by a CSVParser that types its
-## columns (`bools`, see .landis_check_csv_columns()): its columns against `spec`, and its codes
-## against the core `species`. Both extensions look each code up untrimmed and stop on one listed
-## twice (NECN InputParameterParser.cs:713-728, DGS :853-864); a core species with no row keeps
-## parameters of 0. Warns of columns the extension does not read. Returns the problems and the
-## file's species codes.
-.landis_check_species_csv <- function(path, cfg, spec, species, ext, bools = TRUE) {
-  file <- landis_directive(fs::path(path, cfg), "SpeciesParameters")
+## The species parameters CSV of an extension (`ext`) named by `directive`, read by a CSVParser that
+## types its columns (`bools`, see .landis_check_csv_columns()): its columns against `spec`, and its
+## codes against the core `species`. NECN, DGS and the fire extensions look each code up untrimmed
+## and stop on one listed twice (NECN InputParameterParser.cs:713-728, DGS :853-864,
+## Dynamic-Fire-System :682-697, Base-Fire :398-413, Social-Climate-Fire :720-735); a core species
+## with no row keeps parameters of 0, a problem where `unlisted` is "stop" and a warning where it is
+## "warn". Warns of columns the extension does not read, other than `ignore`. Returns the problems
+## and the file's species codes.
+.landis_check_species_csv <- function(
+  path,
+  cfg,
+  spec,
+  species,
+  ext,
+  bools = TRUE,
+  directive = "SpeciesParameters",
+  unlisted = c("stop", "warn"),
+  ignore = character(0)
+) {
+  unlisted <- match.arg(unlisted)
+  file <- landis_directive(fs::path(path, cfg), directive)
   spp <- .landis_read_csv(path, file, verbatim = TRUE)
   if (is.null(spp)) {
     return(list(problems = character(0), codes = NULL))
@@ -1866,25 +1879,40 @@ AspectMapName                  0       360     FALSE  FALSE
     dups <- unique(codes[duplicated(codes)])
     p$add(!codes %in% species, "not in the core species file", codes)
     p$add(rep(TRUE, length(dups)), "species listed twice", dups)
-    p$add(!species %in% codes, "core species with no row (their parameters default to 0)", species)
+    if (unlisted == "stop") {
+      p$add(
+        !species %in% codes,
+        "core species with no row (their parameters default to 0)",
+        species
+      )
+    } else if (any(!species %in% codes)) {
+      warning(
+        cfg,
+        " [",
+        directive,
+        "]: core species with no row, which ",
+        ext,
+        " gives values of 0: ",
+        paste(setdiff(species, codes), collapse = ", "),
+        call. = FALSE
+      )
+    }
   }
-  if (length(chk$unknown) > 0L) {
+  unread <- chk$unknown[!tolower(chk$unknown) %in% tolower(ignore)]
+  if (length(unread) > 0L) {
     warning(
       cfg,
-      " [SpeciesParameters]: columns ",
+      " [",
+      directive,
+      "]: columns ",
       ext,
       " does not read: ",
-      paste(chk$unknown, collapse = ", "),
+      paste(unread, collapse = ", "),
       call. = FALSE
     )
   }
   list(
-    problems = paste0(
-      cfg,
-      " [SpeciesParameters]: ",
-      c(chk$problems, p$messages()),
-      recycle0 = TRUE
-    ),
+    problems = paste0(cfg, " [", directive, "]: ", c(chk$problems, p$messages()), recycle0 = TRUE),
     codes = codes
   )
 }
@@ -2870,4 +2898,52 @@ InitialDeadCoarseRootsMapName  0       50000   FALSE  FALSE
   prev <- floor(t / step) * step
   years <- unlist(Map(seq, start + t - step, start + 2 * t - step - prev - 1))
   sort(unique(years[years >= 1]))
+}
+
+## The columns each fire extension reads from its Species_CSV_File: FireTolerance with
+## Convert.ToInt32 (Dynamic-Fire-System InputParameterParser.cs:65, Base-Fire :63), AgeDBH and
+## MaximumBarkThickness with Convert.ToDouble (Social-Climate-Fire :68-75). prepSpeciesData(type =
+## "fire") writes whichever of the three a table has, so the others are not reported as unread.
+.LANDIS_FIRE_SPECIES_COLUMNS <- list(
+  "Dynamic Fire System" = data.frame(
+    column = "FireTolerance",
+    type = "int",
+    lo = -Inf,
+    hi = Inf,
+    required = TRUE
+  ),
+  "Original Fire" = data.frame(
+    column = "FireTolerance",
+    type = "int",
+    lo = -Inf,
+    hi = Inf,
+    required = TRUE
+  ),
+  "Social Climate Fire" = data.frame(
+    column = c("AgeDBH", "MaximumBarkThickness"),
+    type = "num",
+    lo = 0,
+    hi = Inf,
+    required = TRUE
+  )
+)
+
+## The Species_CSV_File of fire extension `ext` (configured in `cfg`) against the core species file.
+## A core species it leaves out gets values of 0 with no message, and the run goes on, so that warns.
+.landis_check_fire_species <- function(path, cfg, ext, species_file) {
+  species <- if (!is.na(species_file) && fs::file_exists(species_file)) {
+    .landis_species_codes(species_file)
+  } else {
+    character(0)
+  }
+  .landis_check_species_csv(
+    path,
+    cfg,
+    .LANDIS_FIRE_SPECIES_COLUMNS[[ext]],
+    species,
+    ext,
+    directive = "Species_CSV_File",
+    unlisted = "warn",
+    ignore = c("FireTolerance", "AgeDBH", "MaximumBarkThickness")
+  )$problems
 }

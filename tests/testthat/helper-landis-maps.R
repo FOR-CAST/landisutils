@@ -102,6 +102,7 @@ local_landis_scenario <- function(nr = 6L, nc = 5L, .local_envir = parent.frame(
     c(
       'LandisData  "Dynamic Fire System"',
       "Timestep    1",
+      "Species_CSV_File   dynamic-fire-species.csv",
       "InitialFireEcoregionsMap   fire-ecoregions.tif",
       "GroundSlopeFile            ground_slope.tif",
       "",
@@ -115,6 +116,10 @@ local_landis_scenario <- function(nr = 6L, nc = 5L, .local_envir = parent.frame(
       ""
     ),
     fs::path(dir, "dynamic-fire.txt")
+  )
+  writeLines(
+    c("SpeciesCode,FireTolerance", "abiebals,1", "picemari,2", "pinubank,3"),
+    fs::path(dir, "dynamic-fire-species.csv")
   )
   writeLines(
     c(

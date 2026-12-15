@@ -121,6 +121,7 @@ DynamicFire <- R6Class(
         !is.null(self$LogFile),
         !is.null(self$SeasonTable),
         !is.null(self$SeverityCalibrationFactor),
+        !is.null(self$Species_CSV_File), ## required (InputParameterParser.cs:57-58)
         !is.null(self$SummaryLogFile)
       )
 
@@ -158,6 +159,7 @@ DynamicFire <- R6Class(
         self$add_file(self$UphillSlopeAzimuthMap)
       }
       self$add_file(self$InitialWeatherDatabase)
+      self$add_file(self$Species_CSV_File)
       ## the extension reads each map and database in the year its table gives, so they are staged
       if (NROW(self$DynamicEcoregionTable) > 0L) {
         self$add_file(self$DynamicEcoregionTable$FileName)

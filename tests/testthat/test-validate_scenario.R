@@ -281,6 +281,54 @@ test_that("a fire-regions map that does not cover the core active mask is caught
   expect_match(problems, "Unknown map code", all = FALSE, fixed = TRUE)
 })
 
+test_that("a Dynamic Fire species table must list core species once, with whole tolerances", {
+  skip_if_not_installed("terra")
+  dir <- local_landis_scenario()
+  writeLines(
+    c(
+      "SpeciesCode,FireTolerance",
+      "abiebals,1",
+      "abiebals,2",
+      "picemari,1.5",
+      "acerrubr,1",
+      "pinubank,3"
+    ),
+    fs::path(dir, "dynamic-fire-species.csv")
+  )
+
+  problems <- validate_landis_scenario(dir, error = FALSE)
+  at <- "dynamic-fire.txt [Species_CSV_File]: "
+  expect_match(
+    problems,
+    paste0(at, "not in the core species file: acerrubr"),
+    all = FALSE,
+    fixed = TRUE
+  )
+  expect_match(problems, paste0(at, "species listed twice: abiebals"), all = FALSE, fixed = TRUE)
+  expect_match(
+    problems,
+    paste0(at, "FireTolerance must be a whole number: picemari (1.5)"),
+    all = FALSE,
+    fixed = TRUE
+  )
+})
+
+test_that("a core species missing from the Dynamic Fire species table warns", {
+  skip_if_not_installed("terra")
+  dir <- local_landis_scenario()
+  writeLines(
+    c("SpeciesCode,FireTolerance", "abiebals,1", "picemari,2"),
+    fs::path(dir, "dynamic-fire-species.csv")
+  )
+
+  expect_warning(
+    problems <- validate_landis_scenario(dir, error = FALSE),
+    "core species with no row, which Dynamic Fire System gives values of 0: pinubank",
+    fixed = TRUE
+  )
+  expect_identical(problems, character(0))
+})
+
 test_that("a modelled species with no fuel type is caught", {
   skip_if_not_installed("terra")
   dir <- local_landis_scenario()

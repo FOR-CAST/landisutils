@@ -93,9 +93,11 @@ prepSpeciesData <- function(df = NULL, type = NULL, path = NULL, filename = NULL
       ShadeTolerance = "shadetolerance",
       FireTolerance = "firetolerance" ## also used for fire
     )))
+  ## before the tolerances are made integers, which would hide a fraction
   if (type == "succession") {
-    ## before the tolerances are made integers, which would hide a fraction
     .checkSuccessionSpecies(SpeciesData)
+  } else if (type == "fire") {
+    .checkFireSpecies(SpeciesData)
   }
   SpeciesData <- SpeciesData |>
     dplyr::mutate(dplyr::across(
@@ -139,7 +141,13 @@ prepSpeciesData <- function(df = NULL, type = NULL, path = NULL, filename = NULL
       )))
     filename <- filename %||% "species-fire.csv"
     file <- file.path(path, filename)
-    write.csv(SpeciesData, file, row.names = FALSE)
+    ## the fire extensions' CSVParser types columns as the succession one does (see
+    ## .as_landis_double()); only SpeciesCode is quoted
+    SpeciesData <- dplyr::mutate(
+      SpeciesData,
+      dplyr::across(dplyr::any_of(c("AgeDBH", "MaximumBarkThickness")), .as_landis_double)
+    )
+    write.csv(SpeciesData, file, row.names = FALSE, quote = 1L)
   } else if (type == "succession") {
     SpeciesData <- SpeciesData |>
       dplyr::select(
@@ -349,4 +357,33 @@ insertSpeciesDataFile <- function(file, core = NULL) {
     }
   }
   probs$stop_if_any("succession species data")
+}
+
+## Check the fire species table as the fire extensions read it: each code once (Dynamic-Fire-System
+## InputParameterParser.cs:682-697, Base-Fire :398-413, Social-Climate-Fire :720-735); FireTolerance
+## with System.Convert.ToInt32 (Dynamic-Fire-System :65, Base-Fire :63), which rounds a fraction;
+## AgeDBH and MaximumBarkThickness with System.Convert.ToDouble (Social-Climate-Fire :68-75), as
+## the bark thickness MaximumBarkThickness * Age / (Age + AgeDBH) (FireEvent.cs:399-409). Which
+## columns an extension needs is checked by validate_landis_scenario(), which knows the extension.
+.checkFireSpecies <- function(x) {
+  sp <- as.character(x$SpeciesCode)
+  probs <- .landisProblems()
+  probs$add(!"SpeciesCode" %in% names(x), "columns missing", "SpeciesCode")
+  probs$add(duplicated(sp) & !is.na(sp), "SpeciesCode is duplicated", sp)
+  bark <- c("AgeDBH", "MaximumBarkThickness")
+  probs$add(
+    !"FireTolerance" %in% names(x) && !all(bark %in% names(x)),
+    "columns missing",
+    "FireTolerance (Dynamic Fire, Original Fire) or AgeDBH and MaximumBarkThickness (Social Climate Fire)"
+  )
+  for (col in intersect(c("FireTolerance", bark), names(x))) {
+    v <- suppressWarnings(as.numeric(x[[col]]))
+    probs$add(is.na(v), paste(col, "is missing"), sp)
+    if (col == "FireTolerance") {
+      probs$add(v != round(v), paste(col, "must be a whole number"), sp, v)
+    } else {
+      probs$add(v < 0, paste(col, "must be a number of 0 or more"), sp, v)
+    }
+  }
+  probs$stop_if_any("fire species data")
 }
