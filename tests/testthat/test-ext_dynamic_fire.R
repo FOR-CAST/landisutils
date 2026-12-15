@@ -349,17 +349,61 @@ test_that("prepFireSizesTable names every required column a table lacks", {
   )
 })
 
-test_that("prepInitialWeatherDatabase writes the table as CSV and returns its path", {
-  tmp <- withr::local_tempdir("test_DynamicFire_weather_")
-  wx <- data.frame(Season = c("Spring", "Summer"), FWI = c(5.5, 21))
+## NOTE: the first row of each season in the Core8 Dynamic Fire weather database,
+## <https://github.com/LANDIS-II-Foundation/Extension-Dynamic-Fire-System/blob/master/testings/Core8-DynamicFire4.0/dynamic-fire_WeatherData.csv>.
+.core8_weather <- function() {
+  data.frame(
+    FFMC = c(82.75, 90.43, 88.05),
+    BUI = c(5.25, 23.11, 33.54),
+    WSV = c(48, 32, 10),
+    WindDir = c(250, 250, 50),
+    FWIBin = c(1, 1, 2),
+    Season = c("Spring", "Summer", "Fall"),
+    Ecoregion = "All"
+  )
+}
 
-  f <- testthat::expect_silent(prepInitialWeatherDatabase(wx, tmp, "weather.csv"))
+test_that("prepInitialWeatherDatabase writes numbers its columns read back as numbers", {
+  tmp <- withr::local_tempdir("test_DynamicFire_weather_")
+
+  f <- testthat::expect_silent(prepInitialWeatherDatabase(.core8_weather(), tmp, "weather.csv"))
 
   testthat::expect_identical(f, file.path(tmp, "weather.csv"))
+  ## WSV keeps its decimal point, so the parser types the column as numbers, not whole numbers
   testthat::expect_identical(
     readLines(f),
-    c("\"Season\",\"FWI\"", "\"Spring\",5.5", "\"Summer\",21")
+    c(
+      "\"FFMC\",\"BUI\",\"WSV\",\"WindDir\",\"FWIBin\",\"Season\",\"Ecoregion\"",
+      "82.75,5.25,48.0,250,1,\"Spring\",\"All\"",
+      "90.43,23.11,32.0,250,1,\"Summer\",\"All\"",
+      "88.05,33.54,10.0,50,2,\"Fall\",\"All\""
+    )
   )
+})
+
+test_that("prepInitialWeatherDatabase refuses a database Dynamic Fire cannot read", {
+  tmp <- withr::local_tempdir("test_DynamicFire_weather_")
+  wx <- .core8_weather()
+
+  testthat::expect_error(
+    prepInitialWeatherDatabase(wx[setdiff(names(wx), "FWIBin")], tmp),
+    "columns missing: FWIBin"
+  )
+  na <- wx
+  na$BUI[2] <- NA
+  testthat::expect_error(prepInitialWeatherDatabase(na, tmp), "BUI must not be NA: row 2")
+  frac <- wx
+  frac$WindDir[1] <- 250.5
+  testthat::expect_error(
+    prepInitialWeatherDatabase(frac, tmp),
+    "WindDir must be a whole number: row 1 (250.5)",
+    fixed = TRUE
+  )
+  text <- wx
+  text$WSV <- as.character(text$WSV)
+  testthat::expect_error(prepInitialWeatherDatabase(text, tmp), "columns must be numbers: WSV")
+  ## a DataTable finds a column ignoring case
+  testthat::expect_silent(prepInitialWeatherDatabase(stats::setNames(wx, tolower(names(wx))), tmp))
 })
 
 test_that("insertFireSizesTable writes whole numbers without an exponent", {

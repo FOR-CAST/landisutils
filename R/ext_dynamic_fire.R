@@ -728,7 +728,12 @@ insertSeasonTable <- function(df) {
 
 #' Create Dynamic Fire Extension's Initial Weather Database
 #'
-#' @param df data.frame
+#' @param df data.frame with columns `Ecoregion` (a fire region name, or `All`),
+#'   `Season`, `WSV`, `FFMC`, `BUI`, `WindDir` and `FWIBin`, matched ignoring
+#'   case. Other columns are written as they are. `WSV`, `FFMC` and `BUI` must
+#'   be numeric, `WindDir` and `FWIBin` whole numbers, and no cell may be `NA`.
+#'   The ranges Dynamic Fire accepts depend on which rows each fire region reads,
+#'   so [validate_landis_scenario()] checks them.
 #'
 #' @template param_path
 #'
@@ -740,8 +745,11 @@ insertSeasonTable <- function(df) {
 #'
 #' @export
 prepInitialWeatherDatabase <- function(df, path, filename = "initial-weather-database.csv") {
+  df <- .formatWeatherDatabase(df)
+  quote <- which(vapply(df, function(x) is.character(x) || is.factor(x), logical(1)))
+  quote <- setdiff(quote, attr(df, "numbers"))
   file <- file.path(path, filename)
-  write.csv(df, file, row.names = FALSE)
+  utils::write.csv(df, file, row.names = FALSE, quote = if (length(quote)) quote else FALSE)
 
   return(file)
 }
@@ -946,5 +954,41 @@ insertFuelTypeTable <- function(df = NULL) {
   range("maxBE", 0.9, 2)
   range("CBH", 0, 100, whole = TRUE)
   probs$stop_if_any("FuelTypeTable")
+  df
+}
+
+## A Dynamic Fire weather database as Weather.ReadWeatherFile() reads it (Weather.cs:335-415). Its
+## columns are found ignoring case, as a DataTable finds them. WindDir and FWIBin are read with
+## Convert.ToInt32, which rounds a fraction, so they must be whole numbers. The CSVParser types each
+## column from its first 5 rows and cannot store NA in a column of numbers (CSVParser.cs:42-152), so
+## WSV, FFMC and BUI are written with a decimal point, as text; attribute "numbers" lists them.
+.formatWeatherDatabase <- function(df) {
+  stopifnot(is.data.frame(df))
+  cols <- c("Ecoregion", "Season", "WSV", "FFMC", "BUI", "WindDir", "FWIBin")
+  at <- match(tolower(cols), tolower(names(df)))
+  probs <- .landisProblems()
+  probs$add(is.na(at), "columns missing", cols)
+  probs$stop_if_any("InitialWeatherDatabase")
+  dbl <- at[3:5]
+  ints <- at[6:7]
+  rows <- paste("row", seq_len(nrow(df)))
+  for (j in seq_along(df)) {
+    probs$add(is.na(df[[j]]), paste(names(df)[j], "must not be NA"), rows)
+  }
+  for (j in ints) {
+    x <- df[[j]]
+    v <- suppressWarnings(as.numeric(as.character(x)))
+    probs$add(
+      !is.na(x) & (is.na(v) | v != round(v)),
+      paste(names(df)[j], "must be a whole number"),
+      rows,
+      as.character(x)
+    )
+  }
+  probs$add(!vapply(df[dbl], is.numeric, logical(1)), "columns must be numbers", names(df)[dbl])
+  probs$stop_if_any("InitialWeatherDatabase")
+  df[dbl] <- lapply(df[dbl], .as_landis_double)
+  df[ints] <- lapply(df[ints], function(x) as.integer(as.character(x)))
+  attr(df, "numbers") <- dbl
   df
 }

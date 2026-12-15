@@ -1084,6 +1084,7 @@ validate_landis_scenario <- function(
     paste0(cfg, " [InitialFireEcoregionsMap]: ", p$messages(), recycle0 = TRUE)
   )
 
+  problems <- c(problems, .landis_check_fire_weather(path, cfg, sizes, scenario))
   .landis_check_fire_fuels(path, cfg, sizes, exts)
 
   ## each dynamic fire map, read in its year (PlugIn.cs:178-189), must hold only listed codes too
@@ -1297,8 +1298,13 @@ validate_landis_scenario <- function(
 ## first 5 rows are whole numbers cannot hold 0.25 in its sixth. A whole-number parameter read from
 ## a column of numbers is rounded silently (Convert.ToInt32), so it must be a whole number whatever
 ## the column's type. `bools = FALSE` is the parser DGS Succession uses (Library-Initial-Community
-## @5dc6dd2, CSVParser.cs:60-110), which has no TRUE/FALSE type: such a column is text.
-.landis_check_csv_columns <- function(df, spec, ids, bools = TRUE) {
+## @5dc6dd2, CSVParser.cs:60-110), which has no TRUE/FALSE type: such a column is text. `read` marks
+## the rows the extension reads (all by default): values are checked on those, while a value its
+## column cannot store stops the run in any row.
+.landis_check_csv_columns <- function(df, spec, ids, bools = TRUE, read = NULL) {
+  if (is.null(read)) {
+    read <- rep(TRUE, nrow(df))
+  }
   p <- .landisProblems()
   .landis_add_blank_lines(p, df)
   want <- c(ids, spec$column[spec$required])
@@ -1337,7 +1343,7 @@ validate_landis_scenario <- function(
       int = paste0("must be a whole number", .rangeText(lo, hi)),
       num = paste0("must be a number", .rangeText(lo, hi))
     )
-    p$add(!ok, paste(spec$column[[i]], what), id, x)
+    p$add(!ok & read, paste(spec$column[[i]], what), id, x)
 
     first <- utils::head(v, 5L)
     first <- first[nzchar(first)]
@@ -1348,7 +1354,7 @@ validate_landis_scenario <- function(
     if (type >= 2L) {
       stored <- switch(type - 1L, is_int(v), is_num(v), is_bool(v))
       p$add(
-        ok & !stored,
+        !stored & (ok | !read),
         paste0(
           spec$column[[i]],
           " is read as ",
@@ -1361,7 +1367,7 @@ validate_landis_scenario <- function(
     } else if (type == 1L && spec$type[[i]] == "bool") {
       ## Convert.ToBoolean reads text only as TRUE or FALSE
       p$add(
-        ok & !is_bool(v),
+        ok & !is_bool(v) & read,
         paste0(
           spec$column[[i]],
           " is read as text, the type of its first 5 rows, so these cannot be read as TRUE or FALSE"
@@ -3185,4 +3191,123 @@ InitialDeadCoarseRootsMapName  0       50000   FALSE  FALSE
     )
   }
   invisible(NULL)
+}
+
+## The weather columns Dynamic Fire reads, with the ranges it checks (Weather.cs:362-413). FFMC above
+## 100 has a message of its own.
+.LANDIS_FIRE_WEATHER_COLUMNS <- data.frame(
+  column = c("WSV", "FFMC", "BUI", "WindDir", "FWIBin"),
+  type = c("num", "num", "num", "int", "int"),
+  lo = c(0, 0, 0, 0, 1),
+  hi = c(Inf, Inf, Inf, 360, 5),
+  required = TRUE
+)
+
+## Dynamic Fire's weather databases: the initial one, and each dynamic one it reads in its year
+## (PlugIn.cs:74, 192-199). `sizes` is the FireSizes table, from .landis_dynamic_fire_sizes().
+.landis_check_fire_weather <- function(path, cfg, sizes, scenario) {
+  file <- fs::path(path, cfg)
+  season <- .landis_config_section(file, "SeasonTable", "InitialWeatherDatabase")
+  season <- Filter(function(x) length(x) >= 3L, season)
+  pf <- suppressWarnings(as.numeric(vapply(season, `[[`, "", 3L)))
+  pf <- pf[match(c("spring", "summer", "fall"), tolower(vapply(season, `[[`, "", 1L)))]
+  bui <- tolower(landis_directive(file, "BuildUpIndex")) %in% c("yes", "y", "true")
+  dyn <- .landis_dynamic_files(file, "DynamicWeatherTable", "FuelTypeTable")
+  reached <- .landis_dynamic_reached(dyn, cfg, file, scenario, "DynamicWeatherTable")
+  files <- c(landis_directive(file, "InitialWeatherDatabase"), reached)
+  at <- c(
+    paste0(cfg, " [InitialWeatherDatabase]: "),
+    paste0(cfg, " [DynamicWeatherTable]: ", reached, ": ", recycle0 = TRUE)
+  )
+  out <- character(0)
+  for (i in seq_along(files)) {
+    df <- .landis_read_csv(path, files[[i]], verbatim = TRUE)
+    if (is.null(df) || ncol(df) == 0L) {
+      next
+    }
+    chk <- .landis_fire_weather_problems(df, sizes, pf, bui)
+    out <- c(out, paste0(at[[i]], chk$problems, recycle0 = TRUE))
+    for (w in chk$warnings) {
+      warning(at[[i]], w, call. = FALSE)
+    }
+  }
+  out
+}
+
+## One weather database, read by .landis_read_csv(verbatim = TRUE), as Weather.ReadWeatherFile()
+## reads it (Weather.cs:335-424). For each fire region in `sizes` and each season it takes the
+## region's rows, or else the `All` rows, matching names ignoring case as DataTable.Select() does,
+## and stops on a value out of range there; a region with fires and a season with fire (`pf`, the
+## seasons' ProportionFire) that have no rows stop it too. Every row is stored, in columns typed from
+## the first 5 rows (CSVParser.cs:42-152), so a value its column cannot hold stops the run in any
+## row. With `bui` (BuildUpIndex yes), a BUI that rounds to 0 (Weather.cs:100-104) makes the
+## build-up effect divide by 0 (EventRegion.cs:322-338); that needs a fire, so it warns.
+.landis_fire_weather_problems <- function(df, sizes, pf, bui) {
+  attr(df, "blank_lines") <- NULL ## a blank line is a row of no values, which no Select() matches
+  p <- .landisProblems()
+  want <- c("Ecoregion", "Season", .LANDIS_FIRE_WEATHER_COLUMNS$column)
+  p$add(
+    vapply(want, function(x) is.null(.landis_csv_column(df, x)), logical(1)),
+    "columns missing",
+    want
+  )
+  if (length(p$messages()) > 0L) {
+    return(list(problems = p$messages(), warnings = character(0)))
+  }
+  eco <- tolower(trimws(.landis_csv_column(df, "Ecoregion")))
+  sea <- tolower(trimws(.landis_csv_column(df, "Season")))
+  seasons <- c("Spring", "Summer", "Fall") ## SeasonParameters.cs:9
+  read <- burning <- rep(FALSE, nrow(df))
+  empty <- character(0)
+  for (r in seq_len(nrow(sizes))) {
+    for (s in seq_along(seasons)) {
+      rows <- eco %in% tolower(sizes$EcoName[[r]]) & sea %in% tolower(seasons[[s]])
+      if (!any(rows)) {
+        rows <- eco %in% "all" & sea %in% tolower(seasons[[s]])
+      }
+      read <- read | rows
+      fire <- isTRUE(sizes$NumFires[[r]] > 0 && pf[[s]] > 0)
+      if (fire && !any(rows)) {
+        empty <- c(empty, paste(sizes$EcoName[[r]], "in", seasons[[s]]))
+      }
+      if (fire) {
+        burning <- burning | rows
+      }
+    }
+  }
+  df[[".row"]] <- sprintf("row %d", seq_len(nrow(df)))
+  chk <- .landis_check_csv_columns(df, .LANDIS_FIRE_WEATHER_COLUMNS, ".row", read = read)
+  ffmc <- .landis_csv_column(df, "FFMC")
+  p$add(
+    read & suppressWarnings(as.numeric(ffmc)) > 100,
+    paste0(
+      "FFMC above 100, where Dynamic Fire stops (the scale runs to 101; cap it with ",
+      "pmin(FFMC, 100))"
+    ),
+    df$.row,
+    ffmc
+  )
+  p$add(
+    rep(TRUE, length(empty)),
+    paste0(
+      "fire regions and seasons with fire but no weather rows of their own or All (Dynamic Fire ",
+      "stops with \"has fire probability > 0, but 0 weather records\")"
+    ),
+    empty
+  )
+  w <- .landisProblems()
+  if (bui) {
+    b <- .landis_csv_column(df, "BUI")
+    v <- suppressWarnings(as.numeric(b))
+    w$add(
+      burning & v >= 0 & round(v) == 0,
+      paste0(
+        "BUI values that round to 0 where BuildUpIndex is yes, so the build-up effect divides by 0 ",
+        "and fires in this weather spread at a rate of 0 or NaN"
+      ),
+      df$.row,
+      b
+    )
+  }
+  list(problems = c(chk$problems, p$messages()), warnings = w$messages())
 }

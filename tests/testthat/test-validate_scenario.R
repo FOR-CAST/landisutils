@@ -477,6 +477,188 @@ test_that("fuel types Dynamic Fire's table lacks warn", {
   )
 })
 
+## Replace the rows of a weather database in the fixture, under the Core8 header.
+.set_fire_weather <- function(dir, rows, file = "dynamic-fire-weather.csv") {
+  writeLines(c("FFMC,BUI,WSV,WindDir,FWIBin,Season,Ecoregion", rows), fs::path(dir, file))
+}
+
+test_that("weather rows Dynamic Fire reads must be in range; rows it never reads are not checked", {
+  skip_if_not_installed("terra")
+  dir <- local_landis_scenario()
+  .set_fire_weather(
+    dir,
+    c(
+      ## fire1 has Spring rows of its own, so the All row is not read in Spring
+      "82.75,5.25,48.0,250,1,Spring,fire1",
+      "82.75,5.25,-1.0,250,1,Spring,All",
+      ## it has no Summer rows, so the All ones are read; names match ignoring case
+      "90.43,23.11,32.0,361,6,SUMMER,all",
+      "100.5,33.54,10.0,50.5,2,Fall,FIRE1",
+      ## a season Dynamic Fire does not have, and a region not in the FireSizes table
+      "82.75,-5.0,48.0,250,1,Winter,All",
+      "82.75,-5.0,48.0,250,1,Spring,fire9"
+    )
+  )
+
+  problems <- validate_landis_scenario(dir, error = FALSE)
+  at <- "dynamic-fire.txt [InitialWeatherDatabase]: "
+  expect_match(
+    problems,
+    paste0(at, "WindDir must be a whole number from 0 to 360: row 3 (361), row 4 (50.5)"),
+    all = FALSE,
+    fixed = TRUE
+  )
+  expect_match(
+    problems,
+    paste0(at, "FWIBin must be a whole number from 1 to 5: row 3 (6)"),
+    all = FALSE,
+    fixed = TRUE
+  )
+  expect_match(
+    problems,
+    paste0(
+      at,
+      "FFMC above 100, where Dynamic Fire stops (the scale runs to 101; cap it with ",
+      "pmin(FFMC, 100)): row 4 (100.5)"
+    ),
+    all = FALSE,
+    fixed = TRUE
+  )
+  expect_no_match(problems, "WSV|BUI")
+})
+
+test_that("a weather value its column cannot store stops, in any row", {
+  skip_if_not_installed("terra")
+  dir <- local_landis_scenario()
+  ## the first 5 rows type WSV as whole numbers and BUI as numbers; fire9 is no fire region, so its
+  ## rows are never read, but they are still stored
+  .set_fire_weather(
+    dir,
+    c(
+      "82.75,5.25,48,250,1,Spring,All",
+      "90.43,23.11,32,250,1,Summer,All",
+      "88.05,33.54,10,50,2,Fall,All",
+      "82.75,5.25,48,250,1,Spring,All",
+      "82.75,5.25,48,250,1,Spring,All",
+      "82.75,5.25,48.5,250,1,Spring,fire9",
+      "82.75,NA,48,250,1,Spring,fire9"
+    )
+  )
+
+  problems <- validate_landis_scenario(dir, error = FALSE)
+  at <- "dynamic-fire.txt [InitialWeatherDatabase]: "
+  expect_match(
+    problems,
+    paste0(
+      at,
+      "WSV is read as whole numbers, the type of its first 5 rows, so these cannot be stored: ",
+      "row 6 (48.5)"
+    ),
+    all = FALSE,
+    fixed = TRUE
+  )
+  expect_match(
+    problems,
+    paste0(
+      at,
+      "BUI is read as numbers, the type of its first 5 rows, so these cannot be stored: row 7 (NA)"
+    ),
+    all = FALSE,
+    fixed = TRUE
+  )
+})
+
+test_that("a fire region with fires needs weather rows in each season with fire", {
+  skip_if_not_installed("terra")
+  dir <- local_landis_scenario()
+  fire1 <- "1    fire1    4    0.1    50    85    100    0.5    92    120    0.5    120    120    0.5    2    0.5"
+  ## fire2 is in the table but not on the map; the parser checks it all the same
+  fire2 <- "2    fire2    4    0.1    50    85    100    0.5    92    120    0.5    120    120    0.5    2    %s"
+  .set_fire_sizes(dir, c(fire1, sprintf(fire2, 0.5)))
+  ## no Fall rows for All: fire1 has its own, fire2 has none
+  .set_fire_weather(
+    dir,
+    c(
+      "82.75,5.25,48.0,250,1,Spring,All",
+      "90.43,23.11,32.0,250,1,Summer,All",
+      "88.05,33.54,10.0,50,2,Fall,fire1"
+    )
+  )
+
+  expect_match(
+    validate_landis_scenario(dir, error = FALSE),
+    paste0(
+      "dynamic-fire.txt [InitialWeatherDatabase]: fire regions and seasons with fire but no ",
+      "weather rows of their own or All (Dynamic Fire stops with \"has fire probability > 0, but ",
+      "0 weather records\"): fire2 in Fall"
+    ),
+    all = FALSE,
+    fixed = TRUE
+  )
+
+  f <- fs::path(dir, "dynamic-fire.txt")
+  x <- readLines(f)
+  writeLines(sub("^2    fire2(.*)0\\.5$", "2    fire2\\10", x), f)
+  expect_identical(validate_landis_scenario(dir, error = FALSE), character(0))
+
+  x <- sub("^Spring    LeafOff    0.25", "Spring    LeafOff    0.50", x)
+  x <- sub("^Fall      LeafOff    0.25", "Fall      LeafOff    0   ", x)
+  writeLines(x, f)
+  expect_identical(validate_landis_scenario(dir, error = FALSE), character(0))
+})
+
+test_that("a BUI that rounds to 0 warns where BuildUpIndex is yes", {
+  skip_if_not_installed("terra")
+  dir <- local_landis_scenario()
+  .set_fire_weather(
+    dir,
+    c(
+      "82.75,0.5,48.0,250,1,Spring,All",
+      "90.43,23.11,32.0,250,1,Summer,All",
+      "88.05,33.54,10.0,50,2,Fall,All"
+    )
+  )
+
+  expect_warning(
+    problems <- validate_landis_scenario(dir, error = FALSE),
+    paste0(
+      "dynamic-fire.txt [InitialWeatherDatabase]: BUI values that round to 0 where BuildUpIndex is ",
+      "yes, so the build-up effect divides by 0 and fires in this weather spread at a rate of 0 or ",
+      "NaN: row 1 (0.5)"
+    ),
+    fixed = TRUE
+  )
+  expect_identical(problems, character(0))
+
+  f <- fs::path(dir, "dynamic-fire.txt")
+  writeLines(sub("^BuildUpIndex    yes$", "BuildUpIndex    no", readLines(f)), f)
+  expect_no_warning(problems <- validate_landis_scenario(dir, error = FALSE))
+  expect_identical(problems, character(0))
+})
+
+test_that("each dynamic weather database Dynamic Fire reads is checked", {
+  skip_if_not_installed("terra")
+  dir <- local_landis_scenario()
+  .set_fire_weather(
+    dir,
+    c("82.75,5.25,48.0,250,1,Spring,All", "90.43,23.11,32.0,250,1,Summer,All"),
+    "weather-5.csv"
+  )
+  f <- fs::path(dir, "dynamic-fire.txt")
+  writeLines(c(readLines(f), "DynamicWeatherTable", "5    weather-5.csv", ""), f)
+
+  expect_match(
+    validate_landis_scenario(dir, error = FALSE),
+    paste0(
+      "dynamic-fire.txt [DynamicWeatherTable]: weather-5.csv: fire regions and seasons with fire ",
+      "but no weather rows of their own or All (Dynamic Fire stops with \"has fire probability > ",
+      "0, but 0 weather records\"): fire1 in Fall"
+    ),
+    all = FALSE,
+    fixed = TRUE
+  )
+})
+
 test_that("a Dynamic Fire species table must list core species once, with whole tolerances", {
   skip_if_not_installed("terra")
   dir <- local_landis_scenario()
