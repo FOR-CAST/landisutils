@@ -150,7 +150,7 @@ test_that("insertFuelTypeTable writes the default CFFBPS table when given none",
   testthat::expect_identical(lines, as.character(insertFuelTypeTable(defaultFuelTypeTable())))
   testthat::expect_error(
     insertFuelTypeTable(defaultFuelTypeTable()[, 1:10]),
-    "ncol(df) == 11",
+    "FuelTypeTable must have the 11 columns of defaultFuelTypeTable()",
     fixed = TRUE
   )
 })
@@ -255,8 +255,15 @@ test_that("write() stages nothing more when the dynamic tables are empty or unse
   ext$write()
   testthat::expect_setequal(
     ext$files,
-    c("dynamic-fire.txt", "slope.tif", "eco.tif", "azimuth.tif", "weather.csv")
+    c("dynamic-fire.txt", "slope.tif", "eco.tif", "azimuth.tif", "weather.csv", "spp.csv")
   )
+})
+
+test_that("DynamicFire needs its species table to write", {
+  tmp <- withr::local_tempdir("test_DynamicFire_spp_required_")
+  ext <- .writable_dynamic_fire(tmp)
+  ext$Species_CSV_File <- NULL
+  testthat::expect_error(ext$write(), "Species_CSV_File", fixed = TRUE)
 })
 
 test_that("a dynamic table naming a file outside the scenario directory is refused", {
@@ -342,15 +349,324 @@ test_that("prepFireSizesTable names every required column a table lacks", {
   )
 })
 
-test_that("prepInitialWeatherDatabase writes the table as CSV and returns its path", {
-  tmp <- withr::local_tempdir("test_DynamicFire_weather_")
-  wx <- data.frame(Season = c("Spring", "Summer"), FWI = c(5.5, 21))
+## NOTE: the first row of each season in the Core8 Dynamic Fire weather database,
+## <https://github.com/LANDIS-II-Foundation/Extension-Dynamic-Fire-System/blob/master/testings/Core8-DynamicFire4.0/dynamic-fire_WeatherData.csv>.
+.core8_weather <- function() {
+  data.frame(
+    FFMC = c(82.75, 90.43, 88.05),
+    BUI = c(5.25, 23.11, 33.54),
+    WSV = c(48, 32, 10),
+    WindDir = c(250, 250, 50),
+    FWIBin = c(1, 1, 2),
+    Season = c("Spring", "Summer", "Fall"),
+    Ecoregion = "All"
+  )
+}
 
-  f <- testthat::expect_silent(prepInitialWeatherDatabase(wx, tmp, "weather.csv"))
+test_that("prepInitialWeatherDatabase writes numbers its columns read back as numbers", {
+  tmp <- withr::local_tempdir("test_DynamicFire_weather_")
+
+  f <- testthat::expect_silent(prepInitialWeatherDatabase(.core8_weather(), tmp, "weather.csv"))
 
   testthat::expect_identical(f, file.path(tmp, "weather.csv"))
+  ## WSV keeps its decimal point, so the parser types the column as numbers, not whole numbers
   testthat::expect_identical(
     readLines(f),
-    c("\"Season\",\"FWI\"", "\"Spring\",5.5", "\"Summer\",21")
+    c(
+      "\"FFMC\",\"BUI\",\"WSV\",\"WindDir\",\"FWIBin\",\"Season\",\"Ecoregion\"",
+      "82.75,5.25,48.0,250,1,\"Spring\",\"All\"",
+      "90.43,23.11,32.0,250,1,\"Summer\",\"All\"",
+      "88.05,33.54,10.0,50,2,\"Fall\",\"All\""
+    )
+  )
+})
+
+test_that("prepInitialWeatherDatabase refuses a database Dynamic Fire cannot read", {
+  tmp <- withr::local_tempdir("test_DynamicFire_weather_")
+  wx <- .core8_weather()
+
+  testthat::expect_error(
+    prepInitialWeatherDatabase(wx[setdiff(names(wx), "FWIBin")], tmp),
+    "columns missing: FWIBin"
+  )
+  na <- wx
+  na$BUI[2] <- NA
+  testthat::expect_error(prepInitialWeatherDatabase(na, tmp), "BUI must not be NA: row 2")
+  frac <- wx
+  frac$WindDir[1] <- 250.5
+  testthat::expect_error(
+    prepInitialWeatherDatabase(frac, tmp),
+    "WindDir must be a whole number: row 1 (250.5)",
+    fixed = TRUE
+  )
+  text <- wx
+  text$WSV <- as.character(text$WSV)
+  testthat::expect_error(prepInitialWeatherDatabase(text, tmp), "columns must be numbers: WSV")
+  ## a DataTable finds a column ignoring case
+  testthat::expect_silent(prepInitialWeatherDatabase(stats::setNames(wx, tolower(names(wx))), tmp))
+})
+
+test_that("insertFireSizesTable writes whole numbers without an exponent", {
+  ## NOTE: the first row of the FireSizes table in the Core8 Dynamic Fire test input,
+  ## <https://github.com/LANDIS-II-Foundation/Extension-Dynamic-Fire-System/blob/master/testings/Core8-DynamicFire4.0/dynamic-fire_SetUpFire.txt>,
+  ## with Max raised to 100000, which R would otherwise format as 1e+05.
+  row <- data.frame(
+    EcoCode = 1,
+    EcoName = "fire1",
+    Mu = 4.0,
+    Sigma = 0.1,
+    Max = 100000,
+    SpFMCLo = 85,
+    SpFMCHi = 100,
+    SpHiProp = 0.50,
+    SumFMCLo = 92,
+    SumFMCHi = 120,
+    SumHiProp = 0.50,
+    FallFMCLo = 120,
+    FallFMCHi = 120,
+    FallHiProp = 0.50,
+    OpenFuelIndex = 2,
+    NumFires = 0.5
+  )
+  out <- as.character(insertFireSizesTable(row))
+  testthat::expect_identical(
+    out[[5L]],
+    "1    fire1    4    0.1    100000    85    100    0.5    92    120    0.5    120    120    0.5    2    0.5"
+  )
+  row$Mu <- NA
+  testthat::expect_error(insertFireSizesTable(row), "Mu must not be NA: row 1", fixed = TRUE)
+})
+
+test_that("DynamicFire defaults EventSizeType and leaves out an unset WeatherRandomizer", {
+  tmp <- withr::local_tempdir("test_DynamicFire_optional_")
+  ext <- .writable_dynamic_fire(tmp)
+  ext$EventSizeType <- NULL
+  ext$WeatherRandomizer <- NULL
+  testthat::expect_identical(ext$EventSizeType, "size_based")
+  testthat::expect_null(ext$WeatherRandomizer)
+
+  ext$write()
+  txt <- readLines(file.path(tmp, ext$files[1]))
+  testthat::expect_match(txt, "^EventSizeType\\s+size_based$", all = FALSE)
+  testthat::expect_false(any(grepl("WeatherRandomizer", txt)))
+})
+
+test_that("DynamicFire refuses scalars LANDIS-II would read differently or not at all", {
+  tmp <- withr::local_tempdir("test_DynamicFire_scalars_")
+  ext <- .writable_dynamic_fire(tmp)
+  testthat::expect_error(
+    ext$WeatherRandomizer <- 2.5,
+    "WeatherRandomizer must be a whole number from 0 to 4; got 2.5",
+    fixed = TRUE
+  )
+  testthat::expect_error(ext$WeatherRandomizer <- NA, "got NA", fixed = TRUE)
+  testthat::expect_error(
+    ext$SeverityCalibrationFactor <- NA_real_,
+    "SeverityCalibrationFactor must be a number of 0 or more; got NA",
+    fixed = TRUE
+  )
+  testthat::expect_error(
+    ext$EventSizeType <- "size",
+    "EventSizeType must be size_based or duration_based; got 'size'",
+    fixed = TRUE
+  )
+})
+
+test_that("DynamicFire takes the Core8 FireDamageTable and refuses one the parser rejects", {
+  tmp <- withr::local_tempdir("test_DynamicFire_damage_")
+  ext <- .writable_dynamic_fire(tmp)
+  ## NOTE: defaultFireDamageTable() is the FireDamageTable of the Core8 Dynamic Fire test input,
+  ## <https://github.com/LANDIS-II-Foundation/Extension-Dynamic-Fire-System/blob/master/testings/Core8-DynamicFire4.0/dynamic-fire_SetUpFire.txt>.
+  ext$FireDamageTable <- defaultFireDamageTable()
+  testthat::expect_identical(ext$FireDamageTable, defaultFireDamageTable())
+
+  age <- data.frame(Age = c(0, 50, 50, 120), Diff = -2:1)
+  testthat::expect_error(
+    ext$FireDamageTable <- age,
+    "Age must be a number above 0 and at most 100: row 1 (0), row 4 (120)",
+    fixed = TRUE
+  )
+  testthat::expect_error(
+    ext$FireDamageTable <- age,
+    "Age must be greater than the row before it: row 3 (50 after 50)",
+    fixed = TRUE
+  )
+  diff <- data.frame(Age = c(20, 50, 85, 100), Diff = c(-5, -1.5, -2, 5))
+  testthat::expect_error(
+    ext$FireDamageTable <- diff,
+    "Diff must be a whole number from -4 to 4: row 1 (-5), row 2 (-1.5), row 4 (5)",
+    fixed = TRUE
+  )
+  testthat::expect_error(
+    ext$FireDamageTable <- diff,
+    "Diff must be greater than the row before it: row 3 (-2 after -1.5)",
+    fixed = TRUE
+  )
+  testthat::expect_error(
+    ext$FireDamageTable <- defaultFireDamageTable()[0, ],
+    "FireDamageTable needs at least one row"
+  )
+  testthat::expect_error(
+    ext$FireDamageTable <- data.frame(Age = 20),
+    "FireDamageTable must have 2 columns"
+  )
+})
+
+test_that("DynamicFire MapNames must hold the {timestep} placeholder", {
+  tmp <- withr::local_tempdir("test_DynamicFire_mapnames_")
+  ext <- .writable_dynamic_fire(tmp)
+  testthat::expect_error(
+    ext$MapNames <- "fire/severity.tif",
+    "MapNames must contain the literal `{timestep}` placeholder.",
+    fixed = TRUE
+  )
+  ext$MapNames <- "fire/severity-{timestep}.tif"
+  testthat::expect_identical(ext$MapNames, "fire/severity-{timestep}.tif")
+})
+
+## NOTE: the FireSizes table of the Core8 Dynamic Fire test input,
+## <https://github.com/LANDIS-II-Foundation/Extension-Dynamic-Fire-System/blob/master/testings/Core8-DynamicFire4.0/dynamic-fire_SetUpFire.txt>.
+.core8_fire_sizes <- function() {
+  data.frame(
+    EcoCode = 1:3,
+    EcoName = c("fire1", "fire2", "fire3"),
+    Mu = c(4.0, 4.5, 5.0),
+    Sigma = c(0.1, 0.3, 0.5),
+    Max = c(50, 50, 50),
+    SpFMCLo = c(85, 85, 85),
+    SpFMCHi = c(100, 105, 110),
+    SpHiProp = c(0.50, 0.70, 0.60),
+    SumFMCLo = c(92, 94, 90),
+    SumFMCHi = c(120, 120, 120),
+    SumHiProp = c(0.50, 0.40, 0.70),
+    FallFMCLo = c(120, 120, 120),
+    FallFMCHi = c(120, 120, 120),
+    FallHiProp = c(0.50, 0.50, 0.50),
+    OpenFuelIndex = c(2, 2, 16),
+    NumFires = c(0.5, 0.2, 0.1)
+  )
+}
+
+test_that("DynamicFire stores a FireSizes table in the order Dynamic Fire reads it", {
+  tmp <- withr::local_tempdir("test_DynamicFire_sizes_")
+  ext <- .writable_dynamic_fire(tmp)
+  ext$FireSizesTable <- rev(.core8_fire_sizes())
+  testthat::expect_named(ext$FireSizesTable, .fire_sizes_cols)
+  testthat::expect_error(ext$FireSizesTable <- .core8_fire_sizes()[, -4], "missing.*Sigma")
+})
+
+test_that("DynamicFire refuses FireSizes values Dynamic Fire rejects or divides by", {
+  tmp <- withr::local_tempdir("test_DynamicFire_sizes_bad_")
+  ext <- .writable_dynamic_fire(tmp)
+  bad <- .core8_fire_sizes()
+  bad$EcoCode[3] <- 1
+  bad$EcoName[1] <- "fire 1"
+  bad$Mu[2] <- 0
+  bad$Sigma[2] <- -0.1
+  bad$Max[1] <- 50.5
+  bad$SpFMCLo[2] <- -1
+  bad$SpHiProp[3] <- 1.5
+  bad$OpenFuelIndex[3] <- 2.5
+  bad$NumFires[1] <- -1
+
+  err <- testthat::expect_error(ext$FireSizesTable <- bad, "FireSizesTable that LANDIS-II")
+  msg <- conditionMessage(err)
+  for (want in c(
+    "EcoCode listed twice: 1",
+    "EcoName must be one word: 'fire 1'",
+    "Mu must be a number other than 0 (the extension divides by it): fire2 (0)",
+    "Sigma must be a number of 0 or more: fire2 (-0.1)",
+    "Max must be a whole number of 0 or more: fire 1 (50.5)",
+    "SpFMCLo must be a whole number of 0 or more: fire2 (-1)",
+    "SpHiProp must be a number from 0 to 1: fire3 (1.5)",
+    "OpenFuelIndex must be a whole number: fire3 (2.5)",
+    "NumFires must be a number of 0 or more: fire 1 (-1)"
+  )) {
+    testthat::expect_match(msg, want, fixed = TRUE)
+  }
+  bad <- .core8_fire_sizes()
+  bad$EcoName[3] <- "fire1"
+  testthat::expect_error(ext$FireSizesTable <- bad, "EcoName listed twice: fire1", fixed = TRUE)
+})
+
+test_that("dynamic tables need increasing whole years from 1 and a file name", {
+  tmp <- withr::local_tempdir("test_DynamicFire_dyn_years_")
+  maps <- file.path(tmp, c("eco-a.tif", "eco-b.tif"))
+  purrr::walk(maps, \(f) writeLines("", f))
+  ext <- .writable_dynamic_fire(tmp)
+
+  testthat::expect_error(
+    ext$DynamicEcoregionTable <- prepDynamicEcoregionTable(year = c(16L, 2L), filename = maps),
+    "Year must be greater than the Year before it: 2 (after 16)",
+    fixed = TRUE
+  )
+  testthat::expect_error(
+    ext$DynamicEcoregionTable <- prepDynamicEcoregionTable(year = c(0, 2.5), filename = maps),
+    "Year must be a whole number of 1 or more: 0, 2.5",
+    fixed = TRUE
+  )
+  testthat::expect_error(
+    ext$DynamicWeatherTable <- data.frame(Year = 2L, FileName = NA_character_),
+    "FileName must name a file: Year 2",
+    fixed = TRUE
+  )
+})
+
+test_that("DynamicFire writes the slope and azimuth maps together or not at all", {
+  tmp <- withr::local_tempdir("test_DynamicFire_topo_pair_")
+  ext <- .writable_dynamic_fire(tmp)
+  ext$UphillSlopeAzimuthMap <- NULL
+  testthat::expect_error(ext$write(), "GroundSlopeFile and UphillSlopeAzimuthMap", fixed = TRUE)
+
+  ext <- .writable_dynamic_fire(tmp)
+  ext$GroundSlopeFile <- NULL
+  testthat::expect_error(ext$write(), "GroundSlopeFile and UphillSlopeAzimuthMap", fixed = TRUE)
+
+  ext$UphillSlopeAzimuthMap <- NULL
+  ext$write()
+  txt <- readLines(file.path(tmp, ext$files[1]))
+  testthat::expect_false(any(grepl("GroundSlopeFile|UphillSlopeAzimuthMap", txt)))
+})
+
+test_that("insertFuelTypeTable refuses fuel types Dynamic Fire cannot store or read", {
+  ## columns are read by position, as the parser reads them
+  ft <- stats::setNames(defaultFuelTypeTable(), toupper(names(defaultFuelTypeTable())))
+  ft$INDEX[17] <- 100
+  ft$INDEX[2] <- 1
+  ft$BASE[3] <- "conifer"
+  ft$SURFACE[4] <- "C8"
+  ft$A[5] <- 30.5
+  ft$MAXBE[6] <- 0.5
+  ft$CBH[7] <- 101
+
+  err <- testthat::expect_error(insertFuelTypeTable(ft), "FuelTypeTable that LANDIS-II")
+  for (want in c(
+    "Index must be a whole number from 1 to 99: 100",
+    "Index listed twice: 1",
+    "Base must be one of Conifer, ConiferPlantation, Deciduous, Open, NoFuel, Slash: Index 3 (conifer)",
+    "Surface must be one of C1-C7, D1, S1-S3, M1-M4, O1a, O1b: Index 4 (C8)",
+    "a must be a whole number from 0 to 1000: Index 5 (30.5)",
+    "maxBE must be a number from 0.9 to 2: Index 6 (0.5)",
+    "CBH must be a whole number from 0 to 100: Index 7 (101)"
+  )) {
+    testthat::expect_match(conditionMessage(err), want, fixed = TRUE)
+  }
+  tmp <- withr::local_tempdir("test_DynamicFire_fuels_")
+  ext <- .writable_dynamic_fire(tmp)
+  testthat::expect_error(ext$FuelTypeTable <- ft, "Index listed twice: 1", fixed = TRUE)
+})
+
+test_that("insertSeasonTable refuses proportions that sum to 0", {
+  season <- data.frame(
+    Name = c("Spring", "Summer", "Fall"),
+    LeafStatus = c("LeafOff", "LeafOn", "LeafOff"),
+    PropFire = 0,
+    PercentCuring = c(50, 51, 100),
+    DayLengthProp = 1
+  )
+  testthat::expect_error(
+    insertSeasonTable(season),
+    "SeasonTable PropFire must sum to more than 0",
+    fixed = TRUE
   )
 })

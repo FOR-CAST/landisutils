@@ -84,7 +84,9 @@ to \code{files}.}
 
     \item{\code{FireDamageTable}}{\code{data.frame}.}
 
-    \item{\code{MapNames}}{Character. File pattern for writing outputs to disk.}
+    \item{\code{MapNames}}{Character. File pattern for writing outputs to disk; must
+contain the literal \code{{timestep}} placeholder, which the upstream parser
+requires (\code{MapNames.cs}).}
 
     \item{\code{LogFile}}{Character. Relative file path.}
 

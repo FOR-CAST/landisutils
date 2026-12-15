@@ -188,3 +188,56 @@ test_that("succession species file stops on values Biomass Succession rejects", 
     expect_match(conditionMessage(err), msg, fixed = TRUE)
   }
 })
+
+test_that("fire species.csv stops on values the fire extensions cannot read", {
+  ## NOTE: rows from the Core8 Dynamic Fire species table,
+  ## <https://github.com/LANDIS-II-Foundation/Extension-Dynamic-Fire-System/blob/master/testings/Core8-DynamicFire4.0/DynamicFire_Spp_Table.csv>
+  df <- data.frame(species = c("abiebals", "acerrubr", "betualle"), firetolerance = c(1, 1, 2))
+  dir <- withr::local_tempdir()
+  fire <- function(x) prepSpeciesData(x, type = "fire", path = dir)
+
+  expect_identical(readLines(fire(df))[[4L]], "\"betualle\",2")
+  bad <- df
+  bad$firetolerance[2] <- 1.5
+  expect_error(fire(bad), "FireTolerance must be a whole number: acerrubr (1.5)", fixed = TRUE)
+  bad <- df
+  bad$firetolerance[3] <- NA
+  expect_error(fire(bad), "FireTolerance is missing: betualle", fixed = TRUE)
+  bad <- df
+  bad$species[3] <- "abiebals"
+  expect_error(fire(bad), "SpeciesCode is duplicated: abiebals", fixed = TRUE)
+  expect_error(
+    fire(df[, "species", drop = FALSE]),
+    "FireTolerance (Dynamic Fire, Original Fire) or AgeDBH and MaximumBarkThickness",
+    fixed = TRUE
+  )
+})
+
+test_that("fire species.csv writes the Social Climate Fire columns as numbers with a decimal point", {
+  ## NOTE: rows from the Core8 Social Climate Fire species table,
+  ## <https://github.com/LANDIS-II-Foundation/Extension-Social-Climate-Fire/blob/master/Testing/Core8-SocialClimateFire4.0/Fire_Spp_Table.csv>,
+  ## with one bark thickness made fractional
+  df <- data.frame(
+    SpeciesCode = c("PinuJeff", "PinuLamb"),
+    AgeDBH = c(100, 100),
+    MaximumBarkThickness = c(10, 10.5)
+  )
+  dir <- withr::local_tempdir()
+
+  f <- prepSpeciesData(df, type = "fire", path = dir)
+  expect_identical(
+    readLines(f),
+    c(
+      '"SpeciesCode","AgeDBH","MaximumBarkThickness"',
+      '"PinuJeff",100.0,10.0',
+      '"PinuLamb",100.0,10.5'
+    )
+  )
+  bad <- df
+  bad$AgeDBH[1] <- -5
+  expect_error(
+    prepSpeciesData(bad, type = "fire", path = dir),
+    "AgeDBH must be a number of 0 or more: PinuJeff (-5)",
+    fixed = TRUE
+  )
+})

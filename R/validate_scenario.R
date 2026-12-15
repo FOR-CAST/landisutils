@@ -924,9 +924,20 @@ validate_landis_scenario <- function(
       next
     }
     if (ext == "Dynamic Fire System") {
-      problems <- c(problems, .landis_check_dynamic_fire(path, cfg, refs, masks))
+      problems <- c(
+        problems,
+        .landis_check_dynamic_fire(
+          path,
+          cfg,
+          refs,
+          masks,
+          core("Species"),
+          fs::path(path, scenario_file),
+          exts
+        )
+      )
     } else if (ext == "Dynamic Fuel System") {
-      problems <- c(problems, .landis_check_dynamic_fuels(path, cfg))
+      problems <- c(problems, .landis_check_dynamic_fuels(path, cfg, exts))
     } else if (ext == "Biomass Succession") {
       problems <- c(
         problems,
@@ -983,8 +994,16 @@ validate_landis_scenario <- function(
 }
 
 #' @keywords internal
-.landis_check_dynamic_fire <- function(path, cfg, refs, masks) {
-  problems <- character(0)
+.landis_check_dynamic_fire <- function(
+  path,
+  cfg,
+  refs,
+  masks,
+  species_file = NA_character_,
+  scenario = NA_character_,
+  exts = character(0)
+) {
+  problems <- .landis_check_fire_species(path, cfg, "Dynamic Fire System", species_file)
   file <- fs::path(path, cfg)
 
   ## Season proportions. The Dynamic Fire parser reads ProportionFire as SINGLE-precision floats and
@@ -1024,10 +1043,10 @@ validate_landis_scenario <- function(
   ## code". align_fire_to_core() is what guarantees this; the check is that it was applied.
   fire_map <- refs[refs$directive == "InitialFireEcoregionsMap", ]
   eco_map <- refs[refs$directive == "EcoregionsMap", ]
-  if (nrow(fire_map) > 0L && nrow(eco_map) > 0L) {
+  em <- if (nrow(eco_map) > 0L) masks[[eco_map$abs[[1L]]]] else NULL
+  if (nrow(fire_map) > 0L && !is.null(em)) {
     fm <- masks[[fire_map$abs[[1L]]]]
-    em <- masks[[eco_map$abs[[1L]]]]
-    if (!is.null(fm) && !is.null(em) && length(fm$mask) == length(em$mask)) {
+    if (!is.null(fm) && length(fm$mask) == length(em$mask)) {
       gaps <- sum(em$mask & !fm$mask)
       if (gaps > 0L) {
         problems <- c(
@@ -1045,44 +1064,194 @@ validate_landis_scenario <- function(
       }
     }
   }
+
+  problems <- c(problems, .landis_check_topography(path, cfg, em))
+  ## the parser reads both with ReadVar (InputParameterParser.cs:73-75, 201-203), and the FireSizes
+  ## rows lie between them
+  for (d in c("BuildUpIndex", "InitialFireEcoregionsMap")) {
+    if (!nzchar(landis_directive(file, d, default = ""))) {
+      return(c(problems, sprintf("%s [%s]: no value given, which Dynamic Fire stops on", cfg, d)))
+    }
+  }
+  sizes <- .landis_dynamic_fire_sizes(file)
+  if (!is.data.frame(sizes)) {
+    return(c(problems, paste0(cfg, " [FireSizesTable]: ", sizes, recycle0 = TRUE)))
+  }
+  ## the codes on ecoregion-active cells: each must be a fire region (FireRegions.cs:41-52), and
+  ## only these regions have sites to ignite. The map is read from the config, since the reference
+  ## list drops a path the ecoregions map already uses.
+  fire_file <- fs::path(path, landis_directive(file, "InitialFireEcoregionsMap"))
+  codes <- .landis_fire_codes(fire_file, em)
+  p <- .landisProblems()
+  p$add(
+    !codes %in% sizes$EcoCode,
+    "codes on active cells with no FireSizesTable row (LANDIS-II stops with \"Unknown map code\")",
+    codes
+  )
+  problems <- c(
+    problems,
+    paste0(cfg, " [InitialFireEcoregionsMap]: ", p$messages(), recycle0 = TRUE)
+  )
+
+  problems <- c(problems, .landis_check_fire_weather(path, cfg, sizes, scenario))
+  .landis_check_fire_fuels(path, cfg, sizes, exts)
+
+  ## each dynamic fire map, read in its year (PlugIn.cs:178-189), must hold only listed codes too
+  eco <- .landis_dynamic_files(file, "DynamicEcoregionTable", c("GroundSlopeFile", "SeasonTable"))
+  for (f in .landis_dynamic_reached(eco, cfg, file, scenario, "DynamicEcoregionTable")) {
+    codes_f <- .landis_fire_codes(fs::path(path, f), em)
+    p <- .landisProblems()
+    p$add(
+      !codes_f %in% sizes$EcoCode,
+      "codes on active cells with no FireSizesTable row (LANDIS-II stops with \"Unknown map code\")",
+      codes_f
+    )
+    problems <- c(
+      problems,
+      paste0(cfg, " [DynamicEcoregionTable]: ", f, ": ", p$messages(), recycle0 = TRUE)
+    )
+  }
+
+  ## A fire's size is redrawn from the lognormal until it is Max or less (Event.cs:466-479), which
+  ## takes 1 / plnorm(Max, Mu, Sigma) draws: with Max 0, forever. Below one draw in 1e9 (a minute or
+  ## more per fire) the run is as good as hung, which reports nothing, so it stops.
+  burns <- sizes$NumFires > 0 & (is.null(codes) | sizes$EcoCode %in% codes)
+  hit <- stats::plnorm(sizes$Max, sizes$Mu, pmax(sizes$Sigma, 0))
+  p <- .landisProblems()
+  p$add(
+    burns & hit < 1e-9,
+    paste0(
+      "fire regions where a size of Max or less is drawn less than once in 1e9 tries, so the run ",
+      "hangs at their first fire"
+    ),
+    sizes$EcoName,
+    paste("Max", sizes$Max)
+  )
+  problems <- c(problems, paste0(cfg, " [FireSizesTable]: ", p$messages(), recycle0 = TRUE))
+  slow <- burns & hit >= 1e-9 & hit < 1e-6
+  if (any(slow, na.rm = TRUE)) {
+    warning(
+      cfg,
+      " [FireSizesTable]: fire regions where a size of Max or less is drawn less than once in a ",
+      "million tries, so each fire there takes that many draws: ",
+      paste0(sizes$EcoName, " (Max ", sizes$Max, ")")[which(slow)],
+      call. = FALSE
+    )
+  }
   problems
 }
 
+## Dynamic Fuels' tables against the core species and ecoregions files, and against the scenario's
+## harvest prescriptions (Extension-Dynamic-Biomass-Fuels@3a45afa, InputParametersParser.cs and
+## PlugIn.cs). `exts` names the scenario's extensions by config file.
 #' @keywords internal
-.landis_check_dynamic_fuels <- function(path, cfg) {
+.landis_check_dynamic_fuels <- function(path, cfg, exts = character(0)) {
+  file <- fs::path(path, cfg)
+  scen <- fs::path(path, "scenario.txt")
+  core <- function(directive, read) {
+    f <- landis_directive(scen, directive)
+    if (is.na(f) || !fs::file_exists(fs::path(path, f))) character(0) else read(fs::path(path, f))
+  }
+  species <- core("Species", .landis_species_codes)
+  ecoregions <- core("Ecoregions", function(f) names(.landis_ecoregion_table(f)))
+  kw <- vapply(strsplit(trimws(.landis_config_lines(file)), "[[:space:]]+"), `[[`, "", 1L)
+  ## the rows of a table that the parser ends at `until`; without `until` in the file (`need`) the
+  ## table's end is unknown, so it is not read
+  table <- function(header, until, need = TRUE) {
+    if (need && !any(kw %in% until)) {
+      return(list())
+    }
+    .landis_config_section(file, header, until) %||% list()
+  }
+  ## a row with a `<<` comment is left out of the name checks
+  commented <- function(rows) vapply(rows, function(x) any(startsWith(x, "<<")), logical(1))
+  problems <- character(0)
+  out <- function(table, what, bad) {
+    bad <- unique(bad)
+    if (length(bad) > 0L) {
+      problems <<- c(
+        problems,
+        paste0(cfg, " [", table, "]: ", what, ": ", paste(bad, collapse = ", "))
+      )
+    }
+  }
+  not_species <- "not in the core species file (Dynamic Fuels stops with \"is not a species name\")"
+
+  ## species coefficients, before HardwoodMaximum (:45-65)
+  coef <- table("Timestep", "HardwoodMaximum")
+  coef <- vapply(coef[!commented(coef)], `[[`, "", 1L)
+  if (length(species) > 0L) {
+    out("species fuel coefficients", not_species, setdiff(coef, species))
+  }
+
+  ## FuelTypes: `<index> <base type> <min> to <max> <species>...` (:87-159), a leading `-` on a
+  ## species marking a negative multiplier; an index of 100 overruns `new double[100]` (PlugIn.cs:160)
+  types <- table("FuelTypes", c("EcoregionTable", "DisturbanceConversionTable"), need = FALSE)
+  type_species <- lapply(types, function(tok) {
+    at <- match("to", tok)
+    if (is.na(at) || length(tok) < at + 2L) {
+      return(character(0))
+    }
+    sub("^-", "", tok[seq(at + 2L, length(tok))])
+  })
+  if (length(species) > 0L) {
+    out("FuelTypes", not_species, setdiff(unlist(type_species[!commented(types)]), species))
+  }
+  index <- suppressWarnings(as.numeric(vapply(types, `[[`, "", 1L)))
+  out(
+    "FuelTypes",
+    "fuel types above 99, which Dynamic Fuels stops on at its first time step (it holds 0 to 99)",
+    sort(index[!is.na(index) & index > 99])
+  )
+
+  ## EcoregionTable: `<index> <ecoregion>...` (:163-206)
+  eco <- table("EcoregionTable", "DisturbanceConversionTable")
+  if (length(ecoregions) > 0L) {
+    out(
+      "EcoregionTable",
+      "not in the core ecoregions file (Dynamic Fuels stops with \"is not an ecoregion name\")",
+      setdiff(unlist(lapply(eco[!commented(eco)], `[`, -1L)), ecoregions)
+    )
+  }
+
+  ## A token of a conversion row matches a site's harvest prescription by name, or a fire or wind
+  ## severity by its last character (PlugIn.cs:368-422). One that does neither never converts a site,
+  ## and nothing says so, so it warns.
+  conv <- table("DisturbanceConversionTable", "MapFileNames")
+  tokens <- unlist(lapply(conv[!commented(conv)], `[`, -(1:2)))
+  rx <- unlist(lapply(names(exts)[exts %in% c("Biomass Harvest", "Base Harvest")], function(h) {
+    .landis_prescriptions(fs::path(path, h))
+  }))
+  never <- unique(tokens[!grepl("^(Fire|Wind)Severity.*[1-9]$", tokens) & !tokens %in% rx])
+  if (length(never) > 0L) {
+    warning(
+      cfg,
+      " [DisturbanceConversionTable]: neither a fire or wind severity nor a prescription of a ",
+      "harvest extension in the scenario, so they never convert a site: ",
+      paste(never, collapse = ", "),
+      call. = FALSE
+    )
+  }
+
   ## Every modelled species needs a row in the FuelTypes table. The table is keyed by species, and a
   ## species that appears in none of its rows is simply absent from the fuels model -- silently, with
   ## nothing in the logs. The same defect put red alder in a fir fuel group in a sibling project.
-  species_file <- landis_directive(fs::path(path, "scenario.txt"), "Species")
-  if (is.na(species_file)) {
-    return(character(0))
+  missing <- setdiff(species, unique(unlist(type_species)))
+  if (length(types) > 0L && length(missing) > 0L) {
+    problems <- c(
+      problems,
+      sprintf(
+        paste0(
+          "%s [FuelTypes]: %d modelled species have no fuel type (%s). They are absent from the ",
+          "fuels model, with nothing in the logs to say so."
+        ),
+        cfg,
+        length(missing),
+        paste(sort(missing), collapse = ", ")
+      )
+    )
   }
-  modelled <- .landis_species_codes(fs::path(path, species_file))
-  rows <- .landis_config_block(fs::path(path, cfg), "FuelTypes")
-  if (length(modelled) == 0L || length(rows) == 0L) {
-    return(character(0))
-  }
-  covered <- unique(unlist(lapply(rows, function(tok) {
-    ## `<index> <base type> <min> to <max> <species>...`
-    at <- which(tok == "to")
-    if (length(at) == 0L || length(tok) < at[[1L]] + 2L) {
-      return(character(0))
-    }
-    tok[seq(at[[1L]] + 2L, length(tok))]
-  })))
-  missing <- setdiff(modelled, covered)
-  if (length(missing) == 0L) {
-    return(character(0))
-  }
-  sprintf(
-    paste0(
-      "%s [FuelTypes]: %d modelled species have no fuel type (%s). They are absent from the fuels ",
-      "model, with nothing in the logs to say so."
-    ),
-    cfg,
-    length(missing),
-    paste(sort(missing), collapse = ", ")
-  )
+  problems
 }
 
 ## Species codes from a core `LandisData "Species"` file: the first token of each data row.
@@ -1214,8 +1383,13 @@ validate_landis_scenario <- function(
 ## first 5 rows are whole numbers cannot hold 0.25 in its sixth. A whole-number parameter read from
 ## a column of numbers is rounded silently (Convert.ToInt32), so it must be a whole number whatever
 ## the column's type. `bools = FALSE` is the parser DGS Succession uses (Library-Initial-Community
-## @5dc6dd2, CSVParser.cs:60-110), which has no TRUE/FALSE type: such a column is text.
-.landis_check_csv_columns <- function(df, spec, ids, bools = TRUE) {
+## @5dc6dd2, CSVParser.cs:60-110), which has no TRUE/FALSE type: such a column is text. `read` marks
+## the rows the extension reads (all by default): values are checked on those, while a value its
+## column cannot store stops the run in any row.
+.landis_check_csv_columns <- function(df, spec, ids, bools = TRUE, read = NULL) {
+  if (is.null(read)) {
+    read <- rep(TRUE, nrow(df))
+  }
   p <- .landisProblems()
   .landis_add_blank_lines(p, df)
   want <- c(ids, spec$column[spec$required])
@@ -1254,7 +1428,7 @@ validate_landis_scenario <- function(
       int = paste0("must be a whole number", .rangeText(lo, hi)),
       num = paste0("must be a number", .rangeText(lo, hi))
     )
-    p$add(!ok, paste(spec$column[[i]], what), id, x)
+    p$add(!ok & read, paste(spec$column[[i]], what), id, x)
 
     first <- utils::head(v, 5L)
     first <- first[nzchar(first)]
@@ -1265,7 +1439,7 @@ validate_landis_scenario <- function(
     if (type >= 2L) {
       stored <- switch(type - 1L, is_int(v), is_num(v), is_bool(v))
       p$add(
-        ok & !stored,
+        !stored & (ok | !read),
         paste0(
           spec$column[[i]],
           " is read as ",
@@ -1278,7 +1452,7 @@ validate_landis_scenario <- function(
     } else if (type == 1L && spec$type[[i]] == "bool") {
       ## Convert.ToBoolean reads text only as TRUE or FALSE
       p$add(
-        ok & !is_bool(v),
+        ok & !is_bool(v) & read,
         paste0(
           spec$column[[i]],
           " is read as text, the type of its first 5 rows, so these cannot be read as TRUE or FALSE"
@@ -1847,14 +2021,27 @@ AspectMapName                  0       360     FALSE  FALSE
   out
 }
 
-## The species parameters CSV of NECN or DGS Succession (`ext`), read by a CSVParser that types its
-## columns (`bools`, see .landis_check_csv_columns()): its columns against `spec`, and its codes
-## against the core `species`. Both extensions look each code up untrimmed and stop on one listed
-## twice (NECN InputParameterParser.cs:713-728, DGS :853-864); a core species with no row keeps
-## parameters of 0. Warns of columns the extension does not read. Returns the problems and the
-## file's species codes.
-.landis_check_species_csv <- function(path, cfg, spec, species, ext, bools = TRUE) {
-  file <- landis_directive(fs::path(path, cfg), "SpeciesParameters")
+## The species parameters CSV of an extension (`ext`) named by `directive`, read by a CSVParser that
+## types its columns (`bools`, see .landis_check_csv_columns()): its columns against `spec`, and its
+## codes against the core `species`. NECN, DGS and the fire extensions look each code up untrimmed
+## and stop on one listed twice (NECN InputParameterParser.cs:713-728, DGS :853-864,
+## Dynamic-Fire-System :682-697, Base-Fire :398-413, Social-Climate-Fire :720-735); a core species
+## with no row keeps parameters of 0, a problem where `unlisted` is "stop" and a warning where it is
+## "warn". Warns of columns the extension does not read, other than `ignore`. Returns the problems
+## and the file's species codes.
+.landis_check_species_csv <- function(
+  path,
+  cfg,
+  spec,
+  species,
+  ext,
+  bools = TRUE,
+  directive = "SpeciesParameters",
+  unlisted = c("stop", "warn"),
+  ignore = character(0)
+) {
+  unlisted <- match.arg(unlisted)
+  file <- landis_directive(fs::path(path, cfg), directive)
   spp <- .landis_read_csv(path, file, verbatim = TRUE)
   if (is.null(spp)) {
     return(list(problems = character(0), codes = NULL))
@@ -1866,25 +2053,40 @@ AspectMapName                  0       360     FALSE  FALSE
     dups <- unique(codes[duplicated(codes)])
     p$add(!codes %in% species, "not in the core species file", codes)
     p$add(rep(TRUE, length(dups)), "species listed twice", dups)
-    p$add(!species %in% codes, "core species with no row (their parameters default to 0)", species)
+    if (unlisted == "stop") {
+      p$add(
+        !species %in% codes,
+        "core species with no row (their parameters default to 0)",
+        species
+      )
+    } else if (any(!species %in% codes)) {
+      warning(
+        cfg,
+        " [",
+        directive,
+        "]: core species with no row, which ",
+        ext,
+        " gives values of 0: ",
+        paste(setdiff(species, codes), collapse = ", "),
+        call. = FALSE
+      )
+    }
   }
-  if (length(chk$unknown) > 0L) {
+  unread <- chk$unknown[!tolower(chk$unknown) %in% tolower(ignore)]
+  if (length(unread) > 0L) {
     warning(
       cfg,
-      " [SpeciesParameters]: columns ",
+      " [",
+      directive,
+      "]: columns ",
       ext,
       " does not read: ",
-      paste(chk$unknown, collapse = ", "),
+      paste(unread, collapse = ", "),
       call. = FALSE
     )
   }
   list(
-    problems = paste0(
-      cfg,
-      " [SpeciesParameters]: ",
-      c(chk$problems, p$messages()),
-      recycle0 = TRUE
-    ),
+    problems = paste0(cfg, " [", directive, "]: ", c(chk$problems, p$messages()), recycle0 = TRUE),
     codes = codes
   )
 }
@@ -2870,4 +3072,358 @@ InitialDeadCoarseRootsMapName  0       50000   FALSE  FALSE
   prev <- floor(t / step) * step
   years <- unlist(Map(seq, start + t - step, start + 2 * t - step - prev - 1))
   sort(unique(years[years >= 1]))
+}
+
+## The columns each fire extension reads from its Species_CSV_File: FireTolerance with
+## Convert.ToInt32 (Dynamic-Fire-System InputParameterParser.cs:65, Base-Fire :63), AgeDBH and
+## MaximumBarkThickness with Convert.ToDouble (Social-Climate-Fire :68-75). prepSpeciesData(type =
+## "fire") writes whichever of the three a table has, so the others are not reported as unread.
+.LANDIS_FIRE_SPECIES_COLUMNS <- list(
+  "Dynamic Fire System" = data.frame(
+    column = "FireTolerance",
+    type = "int",
+    lo = -Inf,
+    hi = Inf,
+    required = TRUE
+  ),
+  "Original Fire" = data.frame(
+    column = "FireTolerance",
+    type = "int",
+    lo = -Inf,
+    hi = Inf,
+    required = TRUE
+  ),
+  "Social Climate Fire" = data.frame(
+    column = c("AgeDBH", "MaximumBarkThickness"),
+    type = "num",
+    lo = 0,
+    hi = Inf,
+    required = TRUE
+  )
+)
+
+## The Species_CSV_File of fire extension `ext` (configured in `cfg`) against the core species file.
+## A core species it leaves out gets values of 0 with no message, and the run goes on, so that warns.
+.landis_check_fire_species <- function(path, cfg, ext, species_file) {
+  species <- if (!is.na(species_file) && fs::file_exists(species_file)) {
+    .landis_species_codes(species_file)
+  } else {
+    character(0)
+  }
+  .landis_check_species_csv(
+    path,
+    cfg,
+    .LANDIS_FIRE_SPECIES_COLUMNS[[ext]],
+    species,
+    ext,
+    directive = "Species_CSV_File",
+    unlisted = "warn",
+    ignore = c("FireTolerance", "AgeDBH", "MaximumBarkThickness")
+  )$problems
+}
+
+## Dynamic Fire's FireSizes rows as written, as a data.frame: the lines between BuildUpIndex (and the
+## optional WeatherRandomizer) and InitialFireEcoregionsMap, 16 fields each
+## (InputParameterParser.cs:96-199). A row of another length stops the parser (ReadValue, and
+## CheckNoDataAfter at :192), and the problem message is returned instead. A row with a `<<` comment
+## cannot be counted, so the table is not read and the result is character(0).
+.landis_dynamic_fire_sizes <- function(file) {
+  rows <- .landis_config_section(file, "BuildUpIndex", "InitialFireEcoregionsMap")
+  rows <- Filter(function(x) x[[1L]] != "WeatherRandomizer", rows)
+  if (any(vapply(rows, function(x) any(startsWith(x, "<<")), logical(1)))) {
+    return(character(0))
+  }
+  n <- lengths(rows)
+  p <- .landisProblems()
+  p$add(
+    n != 16L,
+    "rows without 16 values, which Dynamic Fire stops on",
+    sprintf("row %d", seq_along(rows)),
+    sprintf("%d values", n)
+  )
+  if (length(p$messages()) > 0L) {
+    return(p$messages())
+  }
+  m <- matrix(as.character(unlist(rows)), ncol = 16L, byrow = TRUE)
+  df <- as.data.frame(suppressWarnings(matrix(as.numeric(m), nrow = nrow(m), ncol = 16L)))
+  names(df) <- names(prepFireSizesTable())
+  df$EcoName <- m[, 2L]
+  df
+}
+
+## The distinct non-zero codes of fire map `file` on the cells active in ecoregion mask `em` (or on
+## all its non-zero cells without one). NULL when the map cannot be read or does not match `em`.
+.landis_fire_codes <- function(file, em) {
+  r <- tryCatch(read_landis_raster(file), error = function(e) NULL)
+  if (is.null(r)) {
+    return(NULL)
+  }
+  v <- terra::values(r, mat = FALSE)
+  v[is.na(v)] <- 0
+  active <- if (is.null(em)) rep(TRUE, length(v)) else em$mask
+  if (length(active) != length(v)) {
+    return(NULL)
+  }
+  sort(unique(v[active & v != 0]))
+}
+
+## The Year and FileName rows of dynamic table `header` in config `file`, which runs to the first
+## keyword in `until`, as a data.frame (zero rows without the table).
+.landis_dynamic_files <- function(file, header, until) {
+  rows <- Filter(function(x) length(x) >= 2L, .landis_config_section(file, header, until))
+  data.frame(
+    Year = suppressWarnings(as.numeric(vapply(rows, `[[`, "", 1L))),
+    FileName = vapply(rows, `[[`, "", 2L)
+  )
+}
+
+## The files of dynamic table `tbl` (from .landis_dynamic_files()) that the extension in `file`
+## reads. Each is swapped in only when its Year equals the current time at one of the extension's
+## time steps (Dynamic-Fire-System PlugIn.cs:178-199), so a Year that is not a multiple of Timestep,
+## or beyond the scenario's Duration, is never read; that warns.
+.landis_dynamic_reached <- function(tbl, cfg, file, scenario, header) {
+  if (nrow(tbl) == 0L) {
+    return(character(0))
+  }
+  step <- suppressWarnings(as.numeric(landis_directive(file, "Timestep")))
+  duration <- suppressWarnings(as.numeric(landis_directive(scenario, "Duration")))
+  never <- (!is.na(step) & step > 0 & tbl$Year %% step != 0) |
+    (!is.na(duration) & tbl$Year > duration)
+  never <- !is.na(never) & never
+  if (any(never)) {
+    warning(
+      cfg,
+      " [",
+      header,
+      "]: years Dynamic Fire never reaches (Timestep ",
+      step,
+      ", Duration ",
+      duration,
+      "), so their files are never read: ",
+      paste(tbl$Year[never], collapse = ", "),
+      call. = FALSE
+    )
+  }
+  tbl$FileName[!never]
+}
+
+## The slope and azimuth maps of a fire extension, on the cells active in ecoregion mask `em`.
+## Dynamic Fire reads both as short integers and stops on a slope below 0 or an azimuth outside 0 to
+## 360 (Topography.cs:15-86).
+.landis_check_topography <- function(path, cfg, em) {
+  file <- fs::path(path, cfg)
+  out <- character(0)
+  maps <- list(
+    GroundSlopeFile = c(0, Inf, "values below 0", "Ground Slope invalid map code"),
+    UphillSlopeAzimuthMap = c(
+      0,
+      360,
+      "values outside 0 to 360",
+      "Uphill slope azimuth invalid map code"
+    )
+  )
+  for (directive in names(maps)) {
+    m <- landis_directive(file, directive)
+    if (is.na(m) || !fs::file_exists(fs::path(path, m))) {
+      next
+    }
+    r <- tryCatch(read_landis_raster(as.character(fs::path(path, m))), error = function(e) NULL)
+    if (is.null(r)) {
+      next
+    }
+    v <- terra::values(r, mat = FALSE)
+    if (!is.null(em) && length(em$mask) == length(v)) {
+      v <- v[em$mask]
+    }
+    lim <- maps[[directive]]
+    bad <- sort(unique(v[!is.na(v) & (v < as.numeric(lim[[1L]]) | v > as.numeric(lim[[2L]]))]))
+    p <- .landisProblems()
+    p$add(
+      rep(TRUE, length(bad)),
+      sprintf("%s on active cells (Dynamic Fire stops with \"%s\")", lim[[3L]], lim[[4L]]),
+      bad
+    )
+    out <- c(out, paste0(cfg, " [", directive, "]: ", p$messages(), recycle0 = TRUE))
+  }
+  out
+}
+
+## Fuel indices Dynamic Fire's FuelTypeTable lacks. A site whose fuel type has no row gets the default
+## FuelType (BaseFuel NoFuel, no coefficients), which becomes its region's OpenFuelIndex where no fir
+## has died (PlugIn.cs:205-221); an OpenFuelIndex with no row is a fuel that never ignites (Event.cs:
+## 212-220). Dynamic Fuels assigns its FuelTypes indices and its DisturbanceConversionTable fuels
+## (Extension-Dynamic-Biomass-Fuels PlugIn.cs). Neither stops the run, so both warn.
+.landis_check_fire_fuels <- function(path, cfg, sizes, exts) {
+  file <- fs::path(path, cfg)
+  rows <- .landis_config_section(file, "FuelTypeTable", "SeverityCalibrationFactor")
+  have <- suppressWarnings(as.numeric(vapply(rows %||% list(), `[[`, "", 1L)))
+  first <- function(f, header) {
+    suppressWarnings(as.numeric(vapply(.landis_config_block(f, header), `[[`, "", 1L)))
+  }
+  for (fuels in names(exts)[exts == "Dynamic Fuel System"]) {
+    f <- fs::path(path, fuels)
+    conv <- first(f, "DisturbanceConversionTable")
+    ## Dynamic Fire holds fuel types 0 to 99 (InputParameters.cs:141) and looks up every site's at
+    ## each time step (PlugIn.cs:203-213); a conversion to 100 needs a disturbance first, so it warns
+    big <- sort(unique(conv[!is.na(conv) & conv > 99]))
+    if (length(big) > 0L) {
+      warning(
+        cfg,
+        " [FuelTypeTable]: fuel types ",
+        fuels,
+        " converts sites to that Dynamic Fire cannot hold (it holds 0 to 99), so the run stops at ",
+        "its next time step after such a conversion: ",
+        paste(big, collapse = ", "),
+        call. = FALSE
+      )
+    }
+    if (length(rows) == 0L) {
+      next
+    }
+    assigned <- unique(c(first(f, "FuelTypes"), conv))
+    lacks <- sort(setdiff(assigned[!is.na(assigned) & assigned <= 99], have))
+    if (length(lacks) > 0L) {
+      warning(
+        cfg,
+        " [FuelTypeTable]: fuel types ",
+        fuels,
+        " assigns that the table lacks (Dynamic Fire gives such a site no fuel, or its region's ",
+        "OpenFuelIndex): ",
+        paste(lacks, collapse = ", "),
+        call. = FALSE
+      )
+    }
+  }
+  if (length(rows) == 0L) {
+    return(invisible(NULL))
+  }
+  open <- sort(unique(setdiff(sizes$OpenFuelIndex[!is.na(sizes$OpenFuelIndex)], have)))
+  if (length(open) > 0L) {
+    warning(
+      cfg,
+      " [FuelTypeTable]: OpenFuelIndex values the table lacks (a fuel that never ignites): ",
+      paste(open, collapse = ", "),
+      call. = FALSE
+    )
+  }
+  invisible(NULL)
+}
+
+## The weather columns Dynamic Fire reads, with the ranges it checks (Weather.cs:362-413). FFMC above
+## 100 has a message of its own.
+.LANDIS_FIRE_WEATHER_COLUMNS <- data.frame(
+  column = c("WSV", "FFMC", "BUI", "WindDir", "FWIBin"),
+  type = c("num", "num", "num", "int", "int"),
+  lo = c(0, 0, 0, 0, 1),
+  hi = c(Inf, Inf, Inf, 360, 5),
+  required = TRUE
+)
+
+## Dynamic Fire's weather databases: the initial one, and each dynamic one it reads in its year
+## (PlugIn.cs:74, 192-199). `sizes` is the FireSizes table, from .landis_dynamic_fire_sizes().
+.landis_check_fire_weather <- function(path, cfg, sizes, scenario) {
+  file <- fs::path(path, cfg)
+  season <- .landis_config_section(file, "SeasonTable", "InitialWeatherDatabase")
+  season <- Filter(function(x) length(x) >= 3L, season)
+  pf <- suppressWarnings(as.numeric(vapply(season, `[[`, "", 3L)))
+  pf <- pf[match(c("spring", "summer", "fall"), tolower(vapply(season, `[[`, "", 1L)))]
+  bui <- tolower(landis_directive(file, "BuildUpIndex")) %in% c("yes", "y", "true")
+  dyn <- .landis_dynamic_files(file, "DynamicWeatherTable", "FuelTypeTable")
+  reached <- .landis_dynamic_reached(dyn, cfg, file, scenario, "DynamicWeatherTable")
+  files <- c(landis_directive(file, "InitialWeatherDatabase"), reached)
+  at <- c(
+    paste0(cfg, " [InitialWeatherDatabase]: "),
+    paste0(cfg, " [DynamicWeatherTable]: ", reached, ": ", recycle0 = TRUE)
+  )
+  out <- character(0)
+  for (i in seq_along(files)) {
+    df <- .landis_read_csv(path, files[[i]], verbatim = TRUE)
+    if (is.null(df)) {
+      next
+    }
+    chk <- .landis_fire_weather_problems(df, sizes, pf, bui)
+    out <- c(out, paste0(at[[i]], chk$problems, recycle0 = TRUE))
+    for (w in chk$warnings) {
+      warning(at[[i]], w, call. = FALSE)
+    }
+  }
+  out
+}
+
+## One weather database, read by .landis_read_csv(verbatim = TRUE), as Weather.ReadWeatherFile()
+## reads it (Weather.cs:335-424). For each fire region in `sizes` and each season it takes the
+## region's rows, or else the `All` rows, matching names ignoring case as DataTable.Select() does,
+## and stops on a value out of range there; a region with fires and a season with fire (`pf`, the
+## seasons' ProportionFire) that have no rows stop it too. Every row is stored, in columns typed from
+## the first 5 rows (CSVParser.cs:42-152), so a value its column cannot hold stops the run in any
+## row. With `bui` (BuildUpIndex yes), a BUI that rounds to 0 (Weather.cs:100-104) makes the
+## build-up effect divide by 0 (EventRegion.cs:322-338); that needs a fire, so it warns.
+.landis_fire_weather_problems <- function(df, sizes, pf, bui) {
+  attr(df, "blank_lines") <- NULL ## a blank line is a row of no values, which no Select() matches
+  p <- .landisProblems()
+  want <- c("Ecoregion", "Season", .LANDIS_FIRE_WEATHER_COLUMNS$column)
+  p$add(
+    vapply(want, function(x) is.null(.landis_csv_column(df, x)), logical(1)),
+    "columns missing",
+    want
+  )
+  if (length(p$messages()) > 0L) {
+    return(list(problems = p$messages(), warnings = character(0)))
+  }
+  eco <- tolower(trimws(.landis_csv_column(df, "Ecoregion")))
+  sea <- tolower(trimws(.landis_csv_column(df, "Season")))
+  seasons <- c("Spring", "Summer", "Fall") ## SeasonParameters.cs:9
+  read <- burning <- rep(FALSE, nrow(df))
+  empty <- character(0)
+  for (r in seq_len(nrow(sizes))) {
+    for (s in seq_along(seasons)) {
+      rows <- eco %in% tolower(sizes$EcoName[[r]]) & sea %in% tolower(seasons[[s]])
+      if (!any(rows)) {
+        rows <- eco %in% "all" & sea %in% tolower(seasons[[s]])
+      }
+      read <- read | rows
+      fire <- isTRUE(sizes$NumFires[[r]] > 0 && pf[[s]] > 0)
+      if (fire && !any(rows)) {
+        empty <- c(empty, paste(sizes$EcoName[[r]], "in", seasons[[s]]))
+      }
+      if (fire) {
+        burning <- burning | rows
+      }
+    }
+  }
+  df[[".row"]] <- sprintf("row %d", seq_len(nrow(df)))
+  chk <- .landis_check_csv_columns(df, .LANDIS_FIRE_WEATHER_COLUMNS, ".row", read = read)
+  ffmc <- .landis_csv_column(df, "FFMC")
+  p$add(
+    read & suppressWarnings(as.numeric(ffmc)) > 100,
+    paste0(
+      "FFMC above 100, where Dynamic Fire stops (the scale runs to 101; cap it with ",
+      "pmin(FFMC, 100))"
+    ),
+    df$.row,
+    ffmc
+  )
+  p$add(
+    rep(TRUE, length(empty)),
+    paste0(
+      "fire regions and seasons with fire but no weather rows of their own or All (Dynamic Fire ",
+      "stops with \"has fire probability > 0, but 0 weather records\")"
+    ),
+    empty
+  )
+  w <- .landisProblems()
+  if (bui) {
+    b <- .landis_csv_column(df, "BUI")
+    v <- suppressWarnings(as.numeric(b))
+    w$add(
+      burning & v >= 0 & round(v) == 0,
+      paste0(
+        "BUI values that round to 0 where BuildUpIndex is yes, so the build-up effect divides by 0 ",
+        "and fires in this weather spread at a rate of 0 or NaN"
+      ),
+      df$.row,
+      b
+    )
+  }
+  list(problems = c(chk$problems, p$messages()), warnings = w$messages())
 }

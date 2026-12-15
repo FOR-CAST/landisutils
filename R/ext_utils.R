@@ -62,9 +62,7 @@ insertDynamicTable <- function(name = NULL, df = NULL) {
     glue::glue("{name}"),
     glue::glue(">> Year    FileName"),
     glue::glue(">> ----    ------------------------"),
-    apply(df, 1, function(x) {
-      glue::glue_collapse(x, sep = "    ")
-    }),
+    .landisTableLines(df, ints = "Year", subject = name),
     glue::glue("") ## add blank line after each item group
   )
 }
@@ -99,9 +97,8 @@ insertFireDamageTable <- function(df = NULL) {
     glue::glue(">> Cohort Age      FireSeverity - "),
     glue::glue(">> % of longevity  FireTolerance"),
     glue::glue(">> --------------  ---------------"),
-    apply(df, 1, function(x) {
-      glue::glue_collapse(x, sep = "%      ")
-    }),
+    ## the separator puts the percent sign after the first column
+    .landisTableLines(df, ints = names(df)[2L], sep = "%      ", subject = "FireDamageTable"),
     glue::glue("") ## add blank line after each item group
   )
 }
@@ -217,4 +214,91 @@ MapNames <- function(type, ext_type, path = ".") {
   probs <- .landisProblems()
   probs$add(!cols %in% colnames(df), "columns missing", cols)
   probs$stop_if_any(subject)
+}
+
+## The rows of a whitespace-separated LANDIS-II table, one string per row of `df`. The extensions
+## read each cell with ReadValue into an int or double InputVar (e.g. Dynamic-Fire-System
+## InputParameterParser.cs:99-113, Dynamic-Biomass-Fuels InputParametersParser.cs:212-253), so a
+## column in `ints` must hold whole numbers and is written without a decimal point, other numbers
+## are written without an exponent, and NA is no number at all. apply() would go through
+## as.matrix.data.frame(), which formats whole columns at once and writes 100000 as 1e+05.
+.landisTableLines <- function(df, ints = character(0), sep = "    ", subject = "table") {
+  if (NROW(df) == 0L) {
+    return(character(0))
+  }
+  rows <- paste("row", seq_len(nrow(df)))
+  num <- function(x) {
+    vapply(x, format, "", digits = 15, scientific = FALSE, trim = TRUE, drop0trailing = TRUE)
+  }
+  probs <- .landisProblems()
+  cells <- lapply(names(df), function(col) {
+    x <- df[[col]]
+    probs$add(is.na(x), paste(col, "must not be NA"), rows)
+    if (col %in% ints) {
+      v <- suppressWarnings(as.numeric(as.character(x)))
+      probs$add(
+        !is.na(x) & (is.na(v) | v != round(v)),
+        paste(col, "must be a whole number"),
+        rows,
+        as.character(x)
+      )
+      num(v)
+    } else if (is.numeric(x)) {
+      num(x)
+    } else {
+      as.character(x)
+    }
+  })
+  probs$stop_if_any(subject)
+  unname(do.call(paste, c(cells, sep = sep)))
+}
+
+## A FireDamageTable as Dynamic Fire and Original Fire read it, by position (Dynamic-Fire-System
+## InputParameterParser.cs:436-504): at least one row; the cohort age, a percent of longevity, above
+## 0, at most 100 and increasing; then severity minus tolerance, a whole number from `lowest` to 4
+## and increasing.
+.checkFireDamageTable <- function(df, lowest) {
+  if (!is.data.frame(df) || ncol(df) != 2L) {
+    stop(
+      "FireDamageTable must have 2 columns: cohort age as a percent of longevity, then fire ",
+      "severity minus fire tolerance",
+      call. = FALSE
+    )
+  }
+  n <- nrow(df)
+  if (n == 0L) {
+    stop("FireDamageTable needs at least one row", call. = FALSE)
+  }
+  rows <- paste("row", seq_len(n))
+  nm <- names(df)
+  age <- suppressWarnings(as.numeric(as.character(df[[1L]])))
+  sev <- suppressWarnings(as.numeric(as.character(df[[2L]])))
+  after <- function(x) c(FALSE, x[-1L] <= x[-n])
+  probs <- .landisProblems()
+  probs$add(
+    is.na(age) | age <= 0 | age > 100,
+    paste(nm[[1L]], "must be a number above 0 and at most 100"),
+    rows,
+    as.character(df[[1L]])
+  )
+  probs$add(
+    after(age),
+    paste(nm[[1L]], "must be greater than the row before it"),
+    rows,
+    paste(age, "after", c(NA, age[-n]))
+  )
+  probs$add(
+    is.na(sev) | sev != round(sev) | sev < lowest | sev > 4,
+    paste0(nm[[2L]], " must be a whole number", .rangeText(lowest, 4)),
+    rows,
+    as.character(df[[2L]])
+  )
+  probs$add(
+    after(sev),
+    paste(nm[[2L]], "must be greater than the row before it"),
+    rows,
+    paste(sev, "after", c(NA, sev[-n]))
+  )
+  probs$stop_if_any("FireDamageTable")
+  df
 }

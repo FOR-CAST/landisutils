@@ -7,7 +7,12 @@
 prepInitialWeatherDatabase(df, path, filename = "initial-weather-database.csv")
 }
 \arguments{
-\item{df}{data.frame}
+\item{df}{data.frame with columns \code{Ecoregion} (a fire region name, or \code{All}),
+\code{Season}, \code{WSV}, \code{FFMC}, \code{BUI}, \code{WindDir} and \code{FWIBin}, matched ignoring
+case. Other columns are written as they are. \code{WSV}, \code{FFMC} and \code{BUI} must
+be numeric, \code{WindDir} and \code{FWIBin} whole numbers, and no cell may be \code{NA}.
+The ranges Dynamic Fire accepts depend on which rows each fire region reads,
+so \code{\link[=validate_landis_scenario]{validate_landis_scenario()}} checks them.}
 
 \item{path}{Character. Path specifying a directory to use for the scenario runs.}
 

@@ -121,8 +121,19 @@ DynamicFire <- R6Class(
         !is.null(self$LogFile),
         !is.null(self$SeasonTable),
         !is.null(self$SeverityCalibrationFactor),
+        !is.null(self$Species_CSV_File), ## required (InputParameterParser.cs:57-58)
         !is.null(self$SummaryLogFile)
       )
+
+      ## the azimuth map is read only after a slope file, and must follow it
+      ## (InputParameterParser.cs:249-264)
+      if (is.null(self$GroundSlopeFile) != is.null(self$UphillSlopeAzimuthMap)) {
+        stop(
+          "GroundSlopeFile and UphillSlopeAzimuthMap go together: Dynamic Fire reads the azimuth ",
+          "map only after a slope file, and requires it there",
+          call. = FALSE
+        )
+      }
 
       writeLines(
         c(
@@ -131,7 +142,9 @@ DynamicFire <- R6Class(
           insertFile("Species_CSV_File", self$Species_CSV_File),
           insertValue("EventSizeType", self$EventSizeType),
           insertBuildUpIndex(self$BuildUpIndex),
-          insertValue("WeatherRandomizer", self$WeatherRandomizer),
+          if (!is.null(self$WeatherRandomizer)) {
+            insertValue("WeatherRandomizer", self$WeatherRandomizer)
+          },
           insertFireSizesTable(self$FireSizesTable),
           insertFile("InitialFireEcoregionsMap", self$InitialFireEcoregionsMap),
           insertDynamicTable("DynamicEcoregionTable", self$DynamicEcoregionTable),
@@ -150,12 +163,13 @@ DynamicFire <- R6Class(
         file.path(self$path, self$files[1])
       )
 
-      self$add_file(self$GroundSlopeFile)
       self$add_file(self$InitialFireEcoregionsMap)
-      if (!is.null(self$UphillSlopeAzimuthMap)) {
+      if (!is.null(self$GroundSlopeFile)) {
+        self$add_file(self$GroundSlopeFile)
         self$add_file(self$UphillSlopeAzimuthMap)
       }
       self$add_file(self$InitialWeatherDatabase)
+      self$add_file(self$Species_CSV_File)
       ## the extension reads each map and database in the year its table gives, so they are staged
       if (NROW(self$DynamicEcoregionTable) > 0L) {
         self$add_file(self$DynamicEcoregionTable$FileName)
@@ -208,11 +222,16 @@ DynamicFire <- R6Class(
       if (missing(value)) {
         return(private$.EventSizeType)
       } else {
+        ## required (InputParameterParser.cs:69-71), so NULL takes the first type
         allowed <- c("size_based", "duration_based")
-        value <- tolower(value)
-        value <- value %||% allowed[1]
-
-        stopifnot(value %in% allowed)
+        value <- tolower(value %||% allowed[1])
+        if (length(value) != 1L || !value %in% allowed) {
+          stop(
+            "EventSizeType must be size_based or duration_based; got ",
+            paste0("'", value, "'", collapse = ", "),
+            call. = FALSE
+          )
+        }
 
         private$.EventSizeType <- value
       }
@@ -233,10 +252,9 @@ DynamicFire <- R6Class(
       if (missing(value)) {
         return(private$.WeatherRandomizer)
       } else {
-        value <- as.integer(value)
-        stopifnot(dplyr::between(value, 0L, 4L))
-
-        private$.WeatherRandomizer <- value
+        ## optional (ReadOptionalVar, InputParameterParser.cs:77-87): NULL leaves the line out
+        .checkValue(value, "WeatherRandomizer", 0, 4, whole = TRUE)
+        private$.WeatherRandomizer <- if (is.null(value)) NULL else as.integer(value)
       }
     },
 
@@ -245,6 +263,10 @@ DynamicFire <- R6Class(
       if (missing(value)) {
         return(private$.FireSizesTable)
       } else {
+        if (!is.null(value)) {
+          value <- prepFireSizesTable(value)
+          .checkFireSizes(value)
+        }
         private$.FireSizesTable <- value
       }
     },
@@ -325,6 +347,9 @@ DynamicFire <- R6Class(
       if (missing(value)) {
         return(private$.FuelTypeTable)
       } else {
+        if (!is.null(value)) {
+          .checkFuelTypeTable(value)
+        }
         private$.FuelTypeTable <- value
       }
     },
@@ -334,7 +359,7 @@ DynamicFire <- R6Class(
       if (missing(value)) {
         return(private$.SeverityCalibrationFactor)
       } else {
-        stopifnot(is.numeric(value), value >= 0)
+        .checkValue(value, "SeverityCalibrationFactor", 0) ## the parser sets no range
         private$.SeverityCalibrationFactor <- value
       }
     },
@@ -344,15 +369,26 @@ DynamicFire <- R6Class(
       if (missing(value)) {
         return(private$.FireDamageTable)
       } else {
+        ## the parser starts from -5, so -4 is the lowest class (InputParameterParser.cs:446)
+        if (!is.null(value)) {
+          value <- .checkFireDamageTable(value, lowest = -4)
+        }
         private$.FireDamageTable <- value
       }
     },
 
-    #' @field MapNames Character. File pattern for writing outputs to disk.
+    #' @field MapNames Character. File pattern for writing outputs to disk; must
+    #'   contain the literal `{timestep}` placeholder, which the upstream parser
+    #'   requires (`MapNames.cs`).
     MapNames = function(value) {
       if (missing(value)) {
         return(private$.MapNames)
       } else {
+        stopifnot(
+          "MapNames must contain the literal `{timestep}` placeholder." = is.character(value) &&
+            length(value) == 1L &&
+            grepl("{timestep}", value, fixed = TRUE)
+        )
         private$.MapNames <- value
       }
     },
@@ -460,9 +496,21 @@ insertFireSizesTable <- function(df = NULL) {
     glue::glue(">> "),
     glue::glue(">> {glue::glue_collapse(colnames(df), sep = '    ')}"),
     glue::glue(">> ----------------------------------------------------------------"),
-    apply(df, 1, function(x) {
-      glue::glue_collapse(x, sep = "    ")
-    }),
+    .landisTableLines(
+      df,
+      ints = c(
+        "EcoCode",
+        "Max",
+        "SpFMCLo",
+        "SpFMCHi",
+        "SumFMCLo",
+        "SumFMCHi",
+        "FallFMCLo",
+        "FallFMCHi",
+        "OpenFuelIndex"
+      ),
+      subject = "FireSizesTable"
+    ),
     glue::glue("") ## add blank line after each item group
   )
 }
@@ -476,6 +524,21 @@ insertFireSizesTable <- function(df = NULL) {
   if (!is.data.frame(value) || !all(c("Year", "FileName") %in% names(value))) {
     stop(sprintf("`%s` must be a data.frame with columns Year and FileName", field), call. = FALSE)
   }
+  ## each Year above the one before it, from previousYear = 0; a blank FileName is refused
+  ## (InputParameterParser.cs:215-235,331-350; DynamicFireRegion.cs:44-46; DynamicWeather.cs:30-47)
+  year <- suppressWarnings(as.numeric(value$Year))
+  ok <- !is.na(year) & year >= 1 & year == round(year)
+  fn <- as.character(value$FileName)
+  probs <- .landisProblems()
+  probs$add(!ok, "Year must be a whole number of 1 or more", as.character(value$Year))
+  probs$add(
+    ok & c(FALSE, diff(year) <= 0),
+    "Year must be greater than the Year before it",
+    year,
+    paste("after", c(NA, utils::head(year, -1L)))
+  )
+  probs$add(is.na(fn) | !nzchar(trimws(fn)), "FileName must name a file", paste("Year", value$Year))
+  probs$stop_if_any(sprintf("`%s`", field))
   value$FileName <- .relPath(as.character(value$FileName), path)
   outside <- value$FileName[which(startsWith(value$FileName, ".."))]
   if (length(outside) > 0L) {
@@ -655,29 +718,33 @@ insertSeasonTable <- function(df) {
   ## these are exactly representable in float (and double), sum to exactly 1.0 regardless of summation
   ## order, and have <= 7 significant figures so they survive the formatting below. The largest season
   ## absorbs the rounding so the three integer counts sum to 128. (1/128 ~= 0.8% granularity.)
+  if (!(sum(df[["PropFire"]]) > 0)) {
+    stop("SeasonTable PropFire must sum to more than 0", call. = FALSE)
+  }
   pf <- df[["PropFire"]] / sum(df[["PropFire"]])
   denom <- 128L
   counts <- round(pf * denom)
   counts[which.max(counts)] <- counts[which.max(counts)] + (denom - sum(counts))
   df[["PropFire"]] <- counts / denom
 
-  df[["PercentCuring"]] <- as.integer(df[["PercentCuring"]])
-
   c(
     glue::glue("SeasonTable"),
     glue::glue(">>           Leaf      Proportion    Percent    DayLength"),
     glue::glue(">> Name      Status    Fire          Curing     Proportion"),
     glue::glue(">> -----------------------------------------------"),
-    apply(df, 1, function(x) {
-      glue::glue_collapse(x, sep = "    ")
-    }),
+    .landisTableLines(df, ints = "PercentCuring", subject = "SeasonTable"),
     glue::glue("") ## add blank line after each item group
   )
 }
 
 #' Create Dynamic Fire Extension's Initial Weather Database
 #'
-#' @param df data.frame
+#' @param df data.frame with columns `Ecoregion` (a fire region name, or `All`),
+#'   `Season`, `WSV`, `FFMC`, `BUI`, `WindDir` and `FWIBin`, matched ignoring
+#'   case. Other columns are written as they are. `WSV`, `FFMC` and `BUI` must
+#'   be numeric, `WindDir` and `FWIBin` whole numbers, and no cell may be `NA`.
+#'   The ranges Dynamic Fire accepts depend on which rows each fire region reads,
+#'   so [validate_landis_scenario()] checks them.
 #'
 #' @template param_path
 #'
@@ -689,8 +756,11 @@ insertSeasonTable <- function(df) {
 #'
 #' @export
 prepInitialWeatherDatabase <- function(df, path, filename = "initial-weather-database.csv") {
+  df <- .formatWeatherDatabase(df)
+  quote <- which(vapply(df, function(x) is.character(x) || is.factor(x), logical(1)))
+  quote <- setdiff(quote, attr(df, "numbers"))
   file <- file.path(path, filename)
-  write.csv(df, file, row.names = FALSE)
+  utils::write.csv(df, file, row.names = FALSE, quote = quote)
 
   return(file)
 }
@@ -788,8 +858,7 @@ insertFuelTypeTable <- function(df = NULL) {
   if (is.null(df)) {
     df <- defaultFuelTypeTable()
   }
-
-  stopifnot(ncol(df) == 11)
+  df <- .checkFuelTypeTable(df)
 
   c(
     glue::glue("FuelTypeTable"),
@@ -798,9 +867,139 @@ insertFuelTypeTable <- function(df = NULL) {
     glue::glue(">> {glue::glue_collapse(colnames(df), sep = '    ')}"),
     glue::glue(">>          Type        Type   "),
     glue::glue(">> ----------------------------------------------------------------"),
-    apply(df, 1, function(x) {
-      glue::glue_collapse(x, sep = "    ")
-    }),
+    .landisTableLines(df, ints = c("Index", "a", "BUI", "CBH"), subject = "FuelTypeTable"),
     glue::glue("") ## add blank line after each item group
   )
+}
+
+## The FireSizes table as Dynamic Fire reads it (InputParameterParser.cs:96-199, FireRegion.cs:
+## 88-291): EcoCode a ushort used once, EcoName one word used once (R writes cells unquoted, so a
+## space splits a name in two), Max, the FMC columns and OpenFuelIndex ints, the proportions from 0
+## to 1, and Sigma, Max, FMC and NumFires 0 or more. Mu may be negative, but not 0: the rate of spread
+## is divided by it (EventRegion.cs:252-255).
+.checkFireSizes <- function(df) {
+  nm <- as.character(df$EcoName)
+  id <- ifelse(is.na(nm) | !nzchar(nm), paste("row", seq_len(nrow(df))), nm)
+  probs <- .landisProblems()
+  range <- function(col, lo = -Inf, hi = Inf, whole = FALSE) {
+    v <- suppressWarnings(as.numeric(df[[col]]))
+    ok <- !is.na(v) & v >= lo & v <= hi & (!whole | v == round(v))
+    what <- paste0(" must be ", if (whole) "a whole number" else "a number", .rangeText(lo, hi))
+    probs$add(!ok, paste0(col, what), id, as.character(df[[col]]))
+    ifelse(ok, v, NA)
+  }
+  code <- range("EcoCode", 0, 65535, whole = TRUE)
+  probs$add(!is.na(code) & duplicated(code), "EcoCode listed twice", code)
+  probs$add(
+    is.na(nm) | !grepl("^[^[:space:]]+$", nm),
+    "EcoName must be one word",
+    paste0("'", nm, "'")
+  )
+  probs$add(!is.na(nm) & duplicated(nm), "EcoName listed twice", nm)
+  mu <- suppressWarnings(as.numeric(df$Mu))
+  probs$add(
+    is.na(mu) | mu == 0,
+    "Mu must be a number other than 0 (the extension divides by it)",
+    id,
+    as.character(df$Mu)
+  )
+  range("Sigma", 0)
+  for (col in c("Max", "SpFMCLo", "SpFMCHi", "SumFMCLo", "SumFMCHi", "FallFMCLo", "FallFMCHi")) {
+    range(col, 0, whole = TRUE)
+  }
+  for (col in c("SpHiProp", "SumHiProp", "FallHiProp")) {
+    range(col, 0, 1)
+  }
+  range("OpenFuelIndex", whole = TRUE)
+  range("NumFires", 0)
+  probs$stop_if_any("FireSizesTable")
+}
+
+## The FuelTypeTable as Dynamic Fire reads it, column by column in this order (InputParameterParser.cs:
+## 368-421; FuelType.cs:53-187). The fuel types are stored in `new FuelType[100]` (InputParameters.cs:
+## 141), so Index 100, which the setter allows, overruns it; a repeated Index replaces the earlier
+## row. The base and surface types are matched case-sensitively (InputParameterParser.cs:567-623).
+## Returns `df` with the default column names, which the writer formats by.
+.checkFuelTypeTable <- function(df) {
+  cols <- names(defaultFuelTypeTable())
+  if (!is.data.frame(df) || ncol(df) != length(cols)) {
+    stop(
+      "FuelTypeTable must have the 11 columns of defaultFuelTypeTable(): ",
+      paste(cols, collapse = ", "),
+      call. = FALSE
+    )
+  }
+  names(df) <- cols
+  idx <- suppressWarnings(as.numeric(df$Index))
+  id <- paste("Index", df$Index)
+  probs <- .landisProblems()
+  range <- function(col, lo, hi, whole = FALSE) {
+    v <- suppressWarnings(as.numeric(df[[col]]))
+    ok <- !is.na(v) & v >= lo & v <= hi & (!whole | v == round(v))
+    what <- paste0(" must be ", if (whole) "a whole number" else "a number", .rangeText(lo, hi))
+    probs$add(!ok, paste0(col, what), id, as.character(df[[col]]))
+  }
+  ok <- !is.na(idx) & idx >= 1 & idx <= 99 & idx == round(idx)
+  probs$add(!ok, "Index must be a whole number from 1 to 99", as.character(df$Index))
+  probs$add(ok & duplicated(idx), "Index listed twice", idx)
+  base <- c("Conifer", "ConiferPlantation", "Deciduous", "Open", "NoFuel", "Slash")
+  probs$add(
+    !df$Base %in% base,
+    paste("Base must be one of", paste(base, collapse = ", ")),
+    id,
+    as.character(df$Base)
+  )
+  surface <- c(paste0("C", 1:7), "D1", paste0("S", 1:3), paste0("M", 1:4), "O1a", "O1b")
+  probs$add(
+    !df$Surface %in% surface,
+    "Surface must be one of C1-C7, D1, S1-S3, M1-M4, O1a, O1b",
+    id,
+    as.character(df$Surface)
+  )
+  range("IgnProb", 0, 1)
+  range("a", 0, 1000, whole = TRUE)
+  range("b", 0, 1)
+  range("c", 0, 10)
+  range("q", 0, 1)
+  range("BUI", 1, 700, whole = TRUE)
+  range("maxBE", 0.9, 2)
+  range("CBH", 0, 100, whole = TRUE)
+  probs$stop_if_any("FuelTypeTable")
+  df
+}
+
+## A Dynamic Fire weather database as Weather.ReadWeatherFile() reads it (Weather.cs:335-415). Its
+## columns are found ignoring case, as a DataTable finds them. WindDir and FWIBin are read with
+## Convert.ToInt32, which rounds a fraction, so they must be whole numbers. The CSVParser types each
+## column from its first 5 rows and cannot store NA in a column of numbers (CSVParser.cs:42-152), so
+## WSV, FFMC and BUI are written with a decimal point, as text; attribute "numbers" lists them.
+.formatWeatherDatabase <- function(df) {
+  stopifnot(is.data.frame(df))
+  cols <- c("Ecoregion", "Season", "WSV", "FFMC", "BUI", "WindDir", "FWIBin")
+  at <- match(tolower(cols), tolower(names(df)))
+  probs <- .landisProblems()
+  probs$add(is.na(at), "columns missing", cols)
+  probs$stop_if_any("InitialWeatherDatabase")
+  dbl <- at[3:5]
+  ints <- at[6:7]
+  rows <- paste("row", seq_len(nrow(df)))
+  for (j in seq_along(df)) {
+    probs$add(is.na(df[[j]]), paste(names(df)[j], "must not be NA"), rows)
+  }
+  for (j in ints) {
+    x <- df[[j]]
+    v <- suppressWarnings(as.numeric(as.character(x)))
+    probs$add(
+      !is.na(x) & (is.na(v) | v != round(v)),
+      paste(names(df)[j], "must be a whole number"),
+      rows,
+      as.character(x)
+    )
+  }
+  probs$add(!vapply(df[dbl], is.numeric, logical(1)), "columns must be numbers", names(df)[dbl])
+  probs$stop_if_any("InitialWeatherDatabase")
+  df[dbl] <- lapply(df[dbl], .as_landis_double)
+  df[ints] <- lapply(df[ints], function(x) as.integer(as.character(x)))
+  attr(df, "numbers") <- dbl
+  df
 }

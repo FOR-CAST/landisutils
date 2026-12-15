@@ -102,6 +102,11 @@ local_landis_scenario <- function(nr = 6L, nc = 5L, .local_envir = parent.frame(
     c(
       'LandisData  "Dynamic Fire System"',
       "Timestep    1",
+      "Species_CSV_File   dynamic-fire-species.csv",
+      "EventSizeType    size_based",
+      "BuildUpIndex    yes",
+      ## the first FireSizes row of the Core8 Dynamic Fire test input; code 1 covers the fire map
+      "1    fire1    4    0.1    50    85    100    0.5    92    120    0.5    120    120    0.5    2    0.5",
       "InitialFireEcoregionsMap   fire-ecoregions.tif",
       "GroundSlopeFile            ground_slope.tif",
       "",
@@ -112,9 +117,25 @@ local_landis_scenario <- function(nr = 6L, nc = 5L, .local_envir = parent.frame(
       "Spring    LeafOff    0.25         0    1",
       "Summer    LeafOn     0.50        51    1",
       "Fall      LeafOff    0.25       100    1",
+      "",
+      "InitialWeatherDatabase    dynamic-fire-weather.csv",
       ""
     ),
     fs::path(dir, "dynamic-fire.txt")
+  )
+  ## the first row of each season in the Core8 Dynamic Fire weather database
+  writeLines(
+    c(
+      "FFMC,BUI,WSV,WindDir,FWIBin,Season,Ecoregion",
+      "82.75,5.25,48.0,250,1,Spring,All",
+      "90.43,23.11,32.0,250,1,Summer,All",
+      "88.05,33.54,10.0,50,2,Fall,All"
+    ),
+    fs::path(dir, "dynamic-fire-weather.csv")
+  )
+  writeLines(
+    c("SpeciesCode,FireTolerance", "abiebals,1", "picemari,2", "pinubank,3"),
+    fs::path(dir, "dynamic-fire-species.csv")
   )
   writeLines(
     c(
