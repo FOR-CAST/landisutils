@@ -105,7 +105,7 @@ Other Social Climate Fire helpers:
 
     \item{\code{LastDayRxFires}}{Integer. Last Julian day in which a prescribed fire can begin.}
 
-    \item{\code{TargetRxSize}}{Real. Maximum size for prescribed fire ($ha$).}
+    \item{\code{TargetRxSize}}{Integer. Maximum size for prescribed fire ($ha$).}
 
     \item{\code{RxZonesMap}}{(Optional) Character. Relative file path.}
 
@@ -121,7 +121,7 @@ Other Social Climate Fire helpers:
 
     \item{\code{LadderFuelSpeciesList}}{Character. Vector of species codes considered to be ladder fuels.}
 
-    \item{\code{SuppressionMaxWindSpeed}}{Real. Maximum wind speed ($m/s$) for fire suppression.}
+    \item{\code{SuppressionMaxWindSpeed}}{Integer. Maximum wind speed ($m/s$) for fire suppression.}
 
     \item{\code{Suppression_CSV_File}}{Character. Relative file path.}
 

@@ -1,3 +1,7 @@
+## NOTE: reference tables are copied from the upstream Core8 Original Fire test input,
+## testings/Core8.0-OriginalFire5.0/original-fire.txt in LANDIS-II-Foundation/Extension-Base-Fire
+## (https://github.com/LANDIS-II-Foundation/Extension-Base-Fire/tree/master/testings/Core8.0-OriginalFire5.0).
+
 ## Two adjacent 500 m square fire-regime polygons, carrying the columns prepFireRegionParametersTable()
 ## reads: FRT (region name), PolyID (map code), xBar (mean fire size in cells), cellSize (ha per
 ## cell), emfs_ha (maximum fire size), pIgnition and empiricalBurnRate (proportion burned per year).
@@ -28,6 +32,39 @@
   row <- grep(paste0("^\\s*", key, "\\s"), lines, value = TRUE)
   testthat::expect_length(row, 1L)
   strsplit(trimws(row), "\\s+")[[1]]
+}
+
+## the fire-region, fuel-curve and wind-curve tables of the Core8 input
+.core8_fire_regions <- function() {
+  data.frame(
+    FireRegionName = c("eco1", "eco2"),
+    MapCode = c(1L, 2L),
+    MeanSize = c(100, 200),
+    MinSize = c(4, 6),
+    MaxSize = c(400, 600),
+    IgnitionProb = c(0.001, 0.001),
+    k = c(100L, 50L)
+  )
+}
+.core8_fuel_curve <- function() {
+  data.frame(
+    FireRegionName = c("eco1", "eco2"),
+    S1 = c(10, 5),
+    S2 = c(20, 15),
+    S3 = c(50, 20),
+    S4 = c(70, -1),
+    S5 = c(120, -1)
+  )
+}
+.core8_wind_curve <- function() {
+  data.frame(
+    FireRegionName = c("eco1", "eco2"),
+    S5 = c(-1, 1),
+    S4 = c(-1, 5),
+    S3 = c(1, 15),
+    S2 = c(10, 20),
+    S1 = c(20, 30)
+  )
 }
 
 testthat::test_that("prepFireRegionParametersTable() derives the table and appends MapCode 0", {
@@ -183,9 +220,13 @@ testthat::test_that("Original Fire inputs are properly created", {
     c("FRT_3", "-1", "-1", "-1", "-1", "15")
   )
 
-  ## an empty WindCurveTable: its two comment lines, then the blank line closing the group
-  testthat::expect_identical(contents[wct_at + 3], "")
-  testthat::expect_identical(contents[wct_at + 4], "FireDamageTable")
+  ## a NULL WindCurveTable: -1 throughout for each region, so wind never sets the severity
+  fdt_at <- grep("^FireDamageTable$", contents)
+  wct_rows <- grep("^FRT_", contents[(wct_at + 1):(fdt_at - 1)], value = TRUE)
+  testthat::expect_equal(
+    strsplit(wct_rows, "\\s+"),
+    lapply(c("FRT_3", "FRT_5", "FRT_0"), function(x) c(x, rep("-1", 5)))
+  )
 })
 
 testthat::test_that("Original Fire refuses to write without its required inputs", {
@@ -236,4 +277,202 @@ testthat::test_that("Original Fire refuses to write without a FuelCurveTable", {
   ext_of$FuelCurveTable <- defaultFuelCurveTable(frp)
   ext_of$write()
   testthat::expect_true(file.exists(file.path(tmp_pth, "original-fire.txt")))
+})
+
+testthat::test_that("OriginalFire refuses FireRegionParametersTable rows its parser rejects", {
+  ext <- OriginalFire$new(path = withr::local_tempdir("test_Original_Fire_frp_"))
+  frp <- .core8_fire_regions()
+  ext$FireRegionParametersTable <- stats::setNames(frp, letters[1:7])
+  testthat::expect_identical(ext$FireRegionParametersTable, frp) ## read by position, renamed
+
+  testthat::expect_error(
+    ext$FireRegionParametersTable <- frp[, -7],
+    "FireRegionParametersTable must have 7 columns: FireRegionName, MapCode, MeanSize, MinSize,",
+    fixed = TRUE
+  )
+
+  bad <- frp[c(1, 2, 2), ]
+  bad$FireRegionName <- c("eco 1", "eco2", "eco2")
+  bad$MapCode <- c(1.5, 2, 2)
+  bad$MeanSize <- c(-1, 200, 200)
+  bad$MinSize <- c(4, -6, 6)
+  bad$MaxSize <- c(400, 600, NA)
+  bad$IgnitionProb <- c(1.5, 0.001, 0.001)
+  bad$k <- c(Inf, 50.5, -1)
+  for (msg in c(
+    "FireRegionName must be one word: 'eco 1'",
+    "FireRegionName listed twice: eco2",
+    "MapCode must be a whole number from 0 to 65535: eco 1 (1.5)",
+    "MapCode listed twice: 2",
+    "MeanSize must be a number of 0 or more: eco 1 (-1)",
+    "MinSize must be a number of 0 or more: eco2 (-6)",
+    "MaxSize must be a number of 0 or more: eco2 (NA)",
+    "IgnitionProb must be a number from 0 to 1: eco 1 (1.5)",
+    "k must be a whole number of 0 or more: eco 1 (Inf), eco2 (50.5), eco2 (-1)"
+  )) {
+    testthat::expect_error(ext$FireRegionParametersTable <- bad, msg, fixed = TRUE)
+  }
+})
+
+testthat::test_that("prepFireRegionParametersTable() refuses a burn rate of 0 and names its MapCode 0 row would repeat", {
+  testthat::skip_if_not_installed("sf")
+  polys <- .fire_regime_polys()
+  polys$empiricalBurnRate[[1L]] <- 0
+  testthat::expect_error(
+    prepFireRegionParametersTable(polys),
+    "empiricalBurnRate must be above 0, since k is 1 / empiricalBurnRate: FRT_3 (0)",
+    fixed = TRUE
+  )
+
+  polys <- .fire_regime_polys()
+  polys$FRT[[2L]] <- 0L
+  polys$PolyID[[2L]] <- 0L
+  testthat::expect_error(
+    prepFireRegionParametersTable(polys),
+    "FireRegionName listed twice: FRT_0",
+    fixed = TRUE
+  )
+  testthat::expect_error(
+    prepFireRegionParametersTable(polys),
+    "MapCode listed twice: 0",
+    fixed = TRUE
+  )
+})
+
+testthat::test_that("OriginalFire refuses fuel and wind curve rows its parser rejects", {
+  ext <- OriginalFire$new(path = withr::local_tempdir("test_Original_Fire_curves_"))
+  ext$FuelCurveTable <- stats::setNames(.core8_fuel_curve(), letters[1:6])
+  testthat::expect_identical(ext$FuelCurveTable, .core8_fuel_curve())
+  ext$WindCurveTable <- .core8_wind_curve()
+  testthat::expect_identical(ext$WindCurveTable, .core8_wind_curve())
+
+  testthat::expect_error(
+    ext$FuelCurveTable <- .core8_fuel_curve()[, -6],
+    "FuelCurveTable must have 6 columns: FireRegionName, S1, S2, S3, S4, S5",
+    fixed = TRUE
+  )
+  testthat::expect_error(
+    ext$WindCurveTable <- .core8_wind_curve()[, -6],
+    "WindCurveTable must have 6 columns: FireRegionName, S5, S4, S3, S2, S1",
+    fixed = TRUE
+  )
+
+  fct <- .core8_fuel_curve()[c(1, 2, 2), ]
+  fct$FireRegionName <- c("eco 1", "eco2", "eco2")
+  fct$S1 <- c(-2, 5, 5)
+  fct$S2 <- c(20, 5, 15.5)
+  fct$S5 <- c(120, -1, 10) ## after an S4 of -1, as the parser compares with the column before
+  for (msg in c(
+    "FireRegionName must be one word: 'eco 1'",
+    "FireRegionName listed twice: eco2",
+    "S1 must be a whole number of -1 or more: eco 1 (-2)",
+    "S2 must be a whole number of -1 or more: eco2 (15.5)",
+    "S2 must be -1 or greater than S1: eco2 (5 after 5)"
+  )) {
+    testthat::expect_error(ext$FuelCurveTable <- fct, msg, fixed = TRUE)
+  }
+  testthat::expect_no_match(
+    tryCatch(ext$FuelCurveTable <- fct, error = conditionMessage),
+    "S5 must be"
+  )
+
+  wct <- .core8_wind_curve()
+  wct$FireRegionName[[2L]] <- "eco1"
+  wct$S3[[1L]] <- -1.5
+  for (msg in c(
+    "FireRegionName listed twice: eco1",
+    "S3 must be a whole number of -1 or more: eco1 (-1.5)"
+  )) {
+    testthat::expect_error(ext$WindCurveTable <- wct, msg, fixed = TRUE)
+  }
+})
+
+testthat::test_that("Original Fire tables are written one value at a time", {
+  frp <- .core8_fire_regions()
+  frp$MaxSize[[1L]] <- 1e5
+  testthat::expect_equal(
+    .row_fields(insertFireRegionParametersTable(frp), "eco1"),
+    c("eco1", "1", "100", "4", "100000", "0.001", "100")
+  )
+  fct <- .core8_fuel_curve()
+  fct$S1[[1L]] <- NA
+  testthat::expect_error(insertFuelCurveTable(fct), "S1 must not be NA: row 1", fixed = TRUE)
+  testthat::expect_equal(
+    .row_fields(insertWindCurveTable(.core8_wind_curve()), "eco2"),
+    c("eco2", "1", "5", "15", "20", "30")
+  )
+})
+
+testthat::test_that("OriginalFire checks its damage table, map names and dynamic region table", {
+  ext <- OriginalFire$new(path = withr::local_tempdir("test_Original_Fire_misc_"))
+  ext$FireDamageTable <- defaultFireDamageTable() ## the Core8 table
+  ## Original Fire starts its previous value at -4, so -4 itself stops it (InputParameterParser.cs)
+  testthat::expect_error(
+    ext$FireDamageTable <- data.frame(Age = c(20, 50), Diff = c(-4, -1)),
+    "Diff must be a whole number from -3 to 4: row 1 (-4)",
+    fixed = TRUE
+  )
+  testthat::expect_error(
+    ext$MapNames <- "fire/severity.tif",
+    "MapNames must contain the literal `{timestep}` placeholder.",
+    fixed = TRUE
+  )
+  ext$DynamicFireRegionTable <- data.frame(
+    Year = 20,
+    FileName = file.path(ext$path, "ecoregions.tif")
+  )
+  testthat::expect_identical(ext$DynamicFireRegionTable$FileName, "ecoregions.tif")
+  testthat::expect_error(
+    ext$DynamicFireRegionTable <- data.frame(Year = c(20, 10), FileName = c("a.tif", "b.tif")),
+    "Year must be greater than the Year before it: 10 (after 20)",
+    fixed = TRUE
+  )
+})
+
+testthat::test_that("Original Fire write() checks the curves against the fire regions", {
+  tmp_pth <- withr::local_tempdir("test_Original_Fire_write_")
+  file.create(file.path(tmp_pth, c("ecoregions.tif", "species-fire.csv", "ecoregions-20.tif")))
+  ext <- OriginalFire$new(
+    path = tmp_pth,
+    Timestep = 5,
+    Species_CSV_File = file.path(tmp_pth, "species-fire.csv"),
+    FireRegionParametersTable = .core8_fire_regions(),
+    InitialFireRegionsMap = file.path(tmp_pth, "ecoregions.tif"),
+    DynamicFireRegionTable = data.frame(
+      Year = 20,
+      FileName = file.path(tmp_pth, "ecoregions-20.tif")
+    ),
+    FuelCurveTable = .core8_fuel_curve(),
+    FireDamageTable = defaultFireDamageTable()
+  )
+  ext$write()
+  testthat::expect_true("ecoregions-20.tif" %in% ext$files)
+
+  fct <- .core8_fuel_curve()
+  fct$FireRegionName[[2L]] <- "eco9"
+  ext$FuelCurveTable <- fct
+  wct <- .core8_wind_curve()
+  wct$FireRegionName[[2L]] <- "eco8"
+  ext$WindCurveTable <- wct
+  for (msg in c(
+    paste0(
+      "FuelCurveTable names not in FireRegionParametersTable (Original Fire stops with \"is not ",
+      "an ecoregion name\"): eco9"
+    ),
+    "WindCurveTable names not in FireRegionParametersTable"
+  )) {
+    testthat::expect_error(ext$write(), msg, fixed = TRUE)
+  }
+
+  ## a fire region left out of the fuel curve keeps severities of 0, so its fires are all severity 5
+  ext$FuelCurveTable <- .core8_fuel_curve()[1L, ]
+  ext$WindCurveTable <- NULL
+  testthat::expect_warning(
+    ext$write(),
+    paste0(
+      "fire regions with an IgnitionProb above 0 but no FuelCurveTable row, so every fire there is ",
+      "severity 5: eco2"
+    ),
+    fixed = TRUE
+  )
 })

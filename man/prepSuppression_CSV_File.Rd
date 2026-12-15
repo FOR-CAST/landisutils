@@ -7,7 +7,11 @@
 prepSuppression_CSV_File(df, path, filename = "suppression.csv")
 }
 \arguments{
-\item{df}{data.frame corresponding to \code{Suppression_CSV_File} table}
+\item{df}{data.frame corresponding to \code{Suppression_CSV_File} table, with the columns
+\code{IgnitionType} (\code{Accidental}, \code{Lightning}, \code{Rx} or \code{Prescribed}), \code{MapCode} (0 to 3),
+\code{FWI_Break_1}, \code{FWI_Break_2}, \code{Suppress_Category_0}, \code{Suppress_Category_1} and
+\code{Suppress_Category_2} (percent, 0 to 100), in any order and any case. Each ignition type and
+map code pair is listed once.}
 
 \item{path}{Character. Path specifying a directory to use for the scenario runs.}
 
