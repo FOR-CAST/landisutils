@@ -846,13 +846,19 @@ testthat::test_that("PnETSuccession refuses an initial communities file that is 
 testthat::test_that("PnETSuccession StartYear must be a whole year from 1 to 9999", {
   tmp <- withr::local_tempdir("test_PnETSuccession_startyear_")
 
-  for (y in list(0, 10000, 2000.5, "2000")) {
+  for (y in list(0, 10000, 2000.5, "2000.5", "abc", c(2000, 2001))) {
     testthat::expect_error(
       PnETSuccession$new(path = tmp, StartYear = y),
       "StartYear must be a whole number from 1 to 9999"
     )
   }
+  testthat::expect_error(
+    PnETSuccession$new(path = tmp, StartYear = "abc"),
+    "StartYear must be a whole number from 1 to 9999; got 'abc'",
+    fixed = TRUE
+  )
   testthat::expect_identical(PnETSuccession$new(path = tmp, StartYear = 2000)$StartYear, 2000L)
+  testthat::expect_identical(PnETSuccession$new(path = tmp, StartYear = "2000")$StartYear, 2000L)
 })
 
 testthat::test_that("PnETSuccession$write() registers the climate files and needs them", {
@@ -879,10 +885,19 @@ testthat::test_that("PnETSuccession$write() registers the climate files and need
     )
   }
 
+  ## a per-ecoregion file may be an inactive ecoregion's, which PnET-Succession never reads: the
+  ## validator, which knows the active ecoregions, checks those
   stub("clim1.txt")
-  testthat::expect_error(new_ext()$write(), "climate files not found: clim2.txt", fixed = TRUE)
+  files <- new_ext()$write()$files
+  testthat::expect_contains(files, "clim1.txt")
+  testthat::expect_false("clim2.txt" %in% files)
   stub("clim2.txt")
   testthat::expect_contains(new_ext()$write()$files, c("clim1.txt", "clim2.txt"))
+
+  ## one file for every ecoregion must exist
+  eco$ClimateFileName <- "clim3.txt"
+  prepPnETEcoregionParameters(eco[1, ], path = tmp)
+  testthat::expect_error(new_ext()$write(), "climate files not found: clim3.txt", fixed = TRUE)
 })
 
 testthat::test_that("prepPnETClimateFile refuses negative ozone and reversed year ranges", {
@@ -909,8 +924,8 @@ testthat::test_that("prepPNEToutputsites refuses sites PnET-Succession cannot pl
     fixed = TRUE
   )
   testthat::expect_error(
-    site(Site = c("a", "a"), Row = 1:2, Column = 1),
-    "site names listed twice: a",
+    site(Site = c("a", "A"), Row = 1:2, Column = 1),
+    "site names listed twice, ignoring case: A",
     fixed = TRUE
   )
   testthat::expect_error(

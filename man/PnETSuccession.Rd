@@ -173,9 +173,11 @@ by an age cohort; must be \verb{>= Timestep}.}
 \subsection{\code{PnETSuccession$write()}}{
   Write extension inputs to disk, then check the parameter
 files it names against each other with \code{\link[=check_pnet_parameters]{check_pnet_parameters()}}. Every
-file named, and each \code{ClimateFileName} of the ecoregion or generic file
-when no \code{ClimateConfigFile} is used, must exist; the climate files are
-registered with the others.
+file named must exist, and when no \code{ClimateConfigFile} is used, so must
+a \code{ClimateFileName} that applies to every ecoregion (set in the generic
+file or in a one-row ecoregion file). The climate files found are
+registered with the others; \code{\link[=validate_landis_scenario]{validate_landis_scenario()}} checks those of
+each active ecoregion.
   \subsection{Usage}{
     \if{html}{\out{<div class="r">}}
     \preformatted{PnETSuccession$write()}

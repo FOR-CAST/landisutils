@@ -129,9 +129,11 @@ PnETSuccession <- R6Class(
 
     #' @description Write extension inputs to disk, then check the parameter
     #'   files it names against each other with [check_pnet_parameters()]. Every
-    #'   file named, and each `ClimateFileName` of the ecoregion or generic file
-    #'   when no `ClimateConfigFile` is used, must exist; the climate files are
-    #'   registered with the others.
+    #'   file named must exist, and when no `ClimateConfigFile` is used, so must
+    #'   a `ClimateFileName` that applies to every ecoregion (set in the generic
+    #'   file or in a one-row ecoregion file). The climate files found are
+    #'   registered with the others; [validate_landis_scenario()] checks those of
+    #'   each active ecoregion.
     write = function() {
       stopifnot(
         !is.null(self$StartYear),
@@ -174,18 +176,24 @@ PnETSuccession <- R6Class(
           paste0(names(absent), " = '", absent, "'", collapse = ", ")
         )
       }
-      ## without the climate library, each ecoregion's ClimateFileName is read at start-up
-      ## (ObservedClimate.cs:114-118)
+      ## without the climate library, each active ecoregion's ClimateFileName is read at start-up,
+      ## and inactive ones skipped (ObservedClimate.cs:107-118). Which are active is not known
+      ## here, so only a file every ecoregion reads must exist; validate_landis_scenario() checks
+      ## the rest.
       climate <- character(0)
       if (is.null(self$ClimateConfigFile)) {
-        tabs <- lapply(c(self$EcoregionParameters, self$PnETGenericParameters), function(f) {
-          read_pnet_parameters(file.path(self$path, f))
-        })
-        climate <- .pnetClimateFileNames(tabs)
-        absent <- climate[!file.exists(file.path(self$path, climate))]
+        eco <- read_pnet_parameters(file.path(self$path, self$EcoregionParameters))
+        gen <- if (!is.null(self$PnETGenericParameters)) {
+          read_pnet_parameters(file.path(self$path, self$PnETGenericParameters))
+        }
+        climate <- .pnetClimateFileNames(list(eco, gen))
+        every <- .pnetClimateFileNames(list(if (nrow(eco$table) == 1L) eco, gen))
+        found <- file.exists(file.path(self$path, climate))
+        absent <- intersect(climate[!found], every)
         if (length(absent) > 0L) {
           stop("PnET-Succession climate files not found: ", paste(absent, collapse = ", "))
         }
+        climate <- climate[found]
       }
 
       writeLines(
@@ -305,7 +313,19 @@ PnETSuccession <- R6Class(
           private$.StartYear <- NULL
           return(invisible())
         }
-        ## a DateTime year (PlugIn.cs:185)
+        ## a DateTime year (PlugIn.cs:185); a year given as text is read as a number
+        if (is.character(value)) {
+          num <- suppressWarnings(as.numeric(value))
+          if (length(value) != 1L || is.na(num)) {
+            stop(
+              "StartYear must be a whole number from 1 to 9999; got '",
+              paste(value, collapse = "', '"),
+              "'",
+              call. = FALSE
+            )
+          }
+          value <- num
+        }
         .checkValue(value, "StartYear", 1, 9999, whole = TRUE)
         private$.StartYear <- as.integer(value)
       }
@@ -799,7 +819,8 @@ prepPnETClimateFile <- function(df = NULL, path, filename = "PnET_climate.txt") 
 #'   `Row`, `Column`.
 #'
 #' @param df `data.frame` whose first column (`Site`) names each site, with
-#'   the remaining columns matching `coords`. Site names must be distinct; `Row`
+#'   the remaining columns matching `coords`. Site names must be distinct,
+#'   ignoring case; `Row`
 #'   and `Column` whole numbers of 1 or more, with no two sites on one cell;
 #'   `MapCoordinatesX` and `MapCoordinatesY` below `MapCoordinatesMaxX` and
 #'   `MapCoordinatesMaxY`. [validate_landis_scenario()] checks that each site is
@@ -843,9 +864,10 @@ prepPNEToutputsites <- function(
   ## AssignOutputFiles.cs:80-129: names are table labels, and two sites on one cell are one
   ## dictionary key
   p <- .landisProblems()
+  ## names are matched ignoring case (Library-PnET-Cohort ParameterTableParser.cs:67)
   site <- as.character(df$Site)
-  dups <- unique(site[duplicated(site)])
-  p$add(rep(TRUE, length(dups)), "site names listed twice", dups)
+  dups <- unique(site[duplicated(tolower(site))])
+  p$add(rep(TRUE, length(dups)), "site names listed twice, ignoring case", dups)
   num <- function(k) suppressWarnings(as.numeric(df[[k]]))
   if (coords == "rowcol") {
     for (k in c("Row", "Column")) {
