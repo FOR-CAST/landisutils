@@ -62,9 +62,7 @@ insertDynamicTable <- function(name = NULL, df = NULL) {
     glue::glue("{name}"),
     glue::glue(">> Year    FileName"),
     glue::glue(">> ----    ------------------------"),
-    apply(df, 1, function(x) {
-      glue::glue_collapse(x, sep = "    ")
-    }),
+    .landisTableLines(df, ints = "Year", subject = name),
     glue::glue("") ## add blank line after each item group
   )
 }
@@ -99,9 +97,8 @@ insertFireDamageTable <- function(df = NULL) {
     glue::glue(">> Cohort Age      FireSeverity - "),
     glue::glue(">> % of longevity  FireTolerance"),
     glue::glue(">> --------------  ---------------"),
-    apply(df, 1, function(x) {
-      glue::glue_collapse(x, sep = "%      ")
-    }),
+    ## the separator puts the percent sign after the first column
+    .landisTableLines(df, ints = names(df)[2L], sep = "%      ", subject = "FireDamageTable"),
     glue::glue("") ## add blank line after each item group
   )
 }
@@ -217,4 +214,41 @@ MapNames <- function(type, ext_type, path = ".") {
   probs <- .landisProblems()
   probs$add(!cols %in% colnames(df), "columns missing", cols)
   probs$stop_if_any(subject)
+}
+
+## The rows of a whitespace-separated LANDIS-II table, one string per row of `df`. The extensions
+## read each cell with ReadValue into an int or double InputVar (e.g. Dynamic-Fire-System
+## InputParameterParser.cs:99-113, Dynamic-Biomass-Fuels InputParametersParser.cs:212-253), so a
+## column in `ints` must hold whole numbers and is written without a decimal point, other numbers
+## are written without an exponent, and NA is no number at all. apply() would go through
+## as.matrix.data.frame(), which formats whole columns at once and writes 100000 as 1e+05.
+.landisTableLines <- function(df, ints = character(0), sep = "    ", subject = "table") {
+  if (NROW(df) == 0L) {
+    return(character(0))
+  }
+  rows <- paste("row", seq_len(nrow(df)))
+  num <- function(x) {
+    vapply(x, format, "", digits = 15, scientific = FALSE, trim = TRUE, drop0trailing = TRUE)
+  }
+  probs <- .landisProblems()
+  cells <- lapply(names(df), function(col) {
+    x <- df[[col]]
+    probs$add(is.na(x), paste(col, "must not be NA"), rows)
+    if (col %in% ints) {
+      v <- suppressWarnings(as.numeric(as.character(x)))
+      probs$add(
+        !is.na(x) & (is.na(v) | v != round(v)),
+        paste(col, "must be a whole number"),
+        rows,
+        as.character(x)
+      )
+      num(v)
+    } else if (is.numeric(x)) {
+      num(x)
+    } else {
+      as.character(x)
+    }
+  })
+  probs$stop_if_any(subject)
+  unname(do.call(paste, c(cells, sep = sep)))
 }

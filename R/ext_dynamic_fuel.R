@@ -245,9 +245,7 @@ insertSpeciesFuelCoefficients <- function(df) {
     glue::glue(">> Species    Fuel"),
     glue::glue(">>            Coefficient"),
     glue::glue(">> -------    -----------"),
-    apply(df, 1, function(x) {
-      glue::glue_collapse(x, sep = "    ")
-    }),
+    .landisTableLines(df, subject = "species fuel coefficients"),
     glue::glue("") ## add blank line after each item group
   )
 }
@@ -328,9 +326,7 @@ insertEcoregionTable <- function(df) {
     glue::glue("EcoregionTable"),
     glue::glue(">> Fuel Type    Ecoregion"),
     glue::glue(">> ---------    ---------"),
-    apply(df, 1, function(x) {
-      glue::glue_collapse(x, sep = "    ")
-    }),
+    .landisTableLines(df, ints = "FuelType", subject = "EcoregionTable"),
     glue::glue("") ## add blank line after each item group
   )
 }
@@ -364,9 +360,7 @@ insertDisturbanceConversionTable <- function(df) {
     glue::glue("DisturbanceConversionTable"),
     glue::glue(">> Fuel Type    Duration    Prescription"),
     glue::glue(">> ---------    --------    ------------"),
-    apply(df, 1, function(x) {
-      glue::glue_collapse(x, sep = "    ")
-    }),
+    .landisTableLines(df, ints = c("Fuel", "Duration"), subject = "DisturbanceConversionTable"),
     glue::glue("") ## add blank line after each item group
   )
 }

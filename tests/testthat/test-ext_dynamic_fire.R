@@ -354,3 +354,69 @@ test_that("prepInitialWeatherDatabase writes the table as CSV and returns its pa
     c("\"Season\",\"FWI\"", "\"Spring\",5.5", "\"Summer\",21")
   )
 })
+
+test_that("insertFireSizesTable writes whole numbers without an exponent", {
+  ## NOTE: the first row of the FireSizes table in the Core8 Dynamic Fire test input,
+  ## <https://github.com/LANDIS-II-Foundation/Extension-Dynamic-Fire-System/blob/master/testings/Core8-DynamicFire4.0/dynamic-fire_SetUpFire.txt>,
+  ## with Max raised to 100000, which R would otherwise format as 1e+05.
+  row <- data.frame(
+    EcoCode = 1,
+    EcoName = "fire1",
+    Mu = 4.0,
+    Sigma = 0.1,
+    Max = 100000,
+    SpFMCLo = 85,
+    SpFMCHi = 100,
+    SpHiProp = 0.50,
+    SumFMCLo = 92,
+    SumFMCHi = 120,
+    SumHiProp = 0.50,
+    FallFMCLo = 120,
+    FallFMCHi = 120,
+    FallHiProp = 0.50,
+    OpenFuelIndex = 2,
+    NumFires = 0.5
+  )
+  out <- as.character(insertFireSizesTable(row))
+  testthat::expect_identical(
+    out[[5L]],
+    "1    fire1    4    0.1    100000    85    100    0.5    92    120    0.5    120    120    0.5    2    0.5"
+  )
+  row$Mu <- NA
+  testthat::expect_error(insertFireSizesTable(row), "Mu must not be NA: row 1", fixed = TRUE)
+})
+
+test_that("DynamicFire defaults EventSizeType and leaves out an unset WeatherRandomizer", {
+  tmp <- withr::local_tempdir("test_DynamicFire_optional_")
+  ext <- .writable_dynamic_fire(tmp)
+  ext$EventSizeType <- NULL
+  ext$WeatherRandomizer <- NULL
+  testthat::expect_identical(ext$EventSizeType, "size_based")
+  testthat::expect_null(ext$WeatherRandomizer)
+
+  ext$write()
+  txt <- readLines(file.path(tmp, ext$files[1]))
+  testthat::expect_match(txt, "^EventSizeType\\s+size_based$", all = FALSE)
+  testthat::expect_false(any(grepl("WeatherRandomizer", txt)))
+})
+
+test_that("DynamicFire refuses scalars LANDIS-II would read differently or not at all", {
+  tmp <- withr::local_tempdir("test_DynamicFire_scalars_")
+  ext <- .writable_dynamic_fire(tmp)
+  testthat::expect_error(
+    ext$WeatherRandomizer <- 2.5,
+    "WeatherRandomizer must be a whole number from 0 to 4; got 2.5",
+    fixed = TRUE
+  )
+  testthat::expect_error(ext$WeatherRandomizer <- NA, "got NA", fixed = TRUE)
+  testthat::expect_error(
+    ext$SeverityCalibrationFactor <- NA_real_,
+    "SeverityCalibrationFactor must be a number of 0 or more; got NA",
+    fixed = TRUE
+  )
+  testthat::expect_error(
+    ext$EventSizeType <- "size",
+    "EventSizeType must be size_based or duration_based; got 'size'",
+    fixed = TRUE
+  )
+})

@@ -193,3 +193,21 @@ testthat::test_that("DynamicFuels builds and writes with its default tables", {
     "MapFileNames"
   )
 })
+
+testthat::test_that("the Dynamic Fuels tables are written without exponents and refuse NA", {
+  out <- as.character(insertDisturbanceConversionTable(data.frame(
+    Fuel = 2,
+    Duration = 100000,
+    Prescription = "FireSeverity3"
+  )))
+  testthat::expect_identical(out[[4L]], "2    100000    FireSeverity3")
+  testthat::expect_error(
+    insertEcoregionTable(data.frame(FuelType = 1, Ecoregion = NA)),
+    "Ecoregion must not be NA: row 1",
+    fixed = TRUE
+  )
+  testthat::expect_identical(
+    as.character(insertSpeciesFuelCoefficients(data.frame(Species = "pinubank", Coef = 0.5)))[[4L]],
+    "pinubank    0.5"
+  )
+})

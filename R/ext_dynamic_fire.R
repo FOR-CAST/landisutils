@@ -131,7 +131,9 @@ DynamicFire <- R6Class(
           insertFile("Species_CSV_File", self$Species_CSV_File),
           insertValue("EventSizeType", self$EventSizeType),
           insertBuildUpIndex(self$BuildUpIndex),
-          insertValue("WeatherRandomizer", self$WeatherRandomizer),
+          if (!is.null(self$WeatherRandomizer)) {
+            insertValue("WeatherRandomizer", self$WeatherRandomizer)
+          },
           insertFireSizesTable(self$FireSizesTable),
           insertFile("InitialFireEcoregionsMap", self$InitialFireEcoregionsMap),
           insertDynamicTable("DynamicEcoregionTable", self$DynamicEcoregionTable),
@@ -208,11 +210,16 @@ DynamicFire <- R6Class(
       if (missing(value)) {
         return(private$.EventSizeType)
       } else {
+        ## required (InputParameterParser.cs:69-71), so NULL takes the first type
         allowed <- c("size_based", "duration_based")
-        value <- tolower(value)
-        value <- value %||% allowed[1]
-
-        stopifnot(value %in% allowed)
+        value <- tolower(value %||% allowed[1])
+        if (length(value) != 1L || !value %in% allowed) {
+          stop(
+            "EventSizeType must be size_based or duration_based; got ",
+            paste0("'", value, "'", collapse = ", "),
+            call. = FALSE
+          )
+        }
 
         private$.EventSizeType <- value
       }
@@ -233,10 +240,9 @@ DynamicFire <- R6Class(
       if (missing(value)) {
         return(private$.WeatherRandomizer)
       } else {
-        value <- as.integer(value)
-        stopifnot(dplyr::between(value, 0L, 4L))
-
-        private$.WeatherRandomizer <- value
+        ## optional (ReadOptionalVar, InputParameterParser.cs:77-87): NULL leaves the line out
+        .checkValue(value, "WeatherRandomizer", 0, 4, whole = TRUE)
+        private$.WeatherRandomizer <- if (is.null(value)) NULL else as.integer(value)
       }
     },
 
@@ -334,7 +340,7 @@ DynamicFire <- R6Class(
       if (missing(value)) {
         return(private$.SeverityCalibrationFactor)
       } else {
-        stopifnot(is.numeric(value), value >= 0)
+        .checkValue(value, "SeverityCalibrationFactor", 0) ## the parser sets no range
         private$.SeverityCalibrationFactor <- value
       }
     },
@@ -460,9 +466,21 @@ insertFireSizesTable <- function(df = NULL) {
     glue::glue(">> "),
     glue::glue(">> {glue::glue_collapse(colnames(df), sep = '    ')}"),
     glue::glue(">> ----------------------------------------------------------------"),
-    apply(df, 1, function(x) {
-      glue::glue_collapse(x, sep = "    ")
-    }),
+    .landisTableLines(
+      df,
+      ints = c(
+        "EcoCode",
+        "Max",
+        "SpFMCLo",
+        "SpFMCHi",
+        "SumFMCLo",
+        "SumFMCHi",
+        "FallFMCLo",
+        "FallFMCHi",
+        "OpenFuelIndex"
+      ),
+      subject = "FireSizesTable"
+    ),
     glue::glue("") ## add blank line after each item group
   )
 }
@@ -661,16 +679,12 @@ insertSeasonTable <- function(df) {
   counts[which.max(counts)] <- counts[which.max(counts)] + (denom - sum(counts))
   df[["PropFire"]] <- counts / denom
 
-  df[["PercentCuring"]] <- as.integer(df[["PercentCuring"]])
-
   c(
     glue::glue("SeasonTable"),
     glue::glue(">>           Leaf      Proportion    Percent    DayLength"),
     glue::glue(">> Name      Status    Fire          Curing     Proportion"),
     glue::glue(">> -----------------------------------------------"),
-    apply(df, 1, function(x) {
-      glue::glue_collapse(x, sep = "    ")
-    }),
+    .landisTableLines(df, ints = "PercentCuring", subject = "SeasonTable"),
     glue::glue("") ## add blank line after each item group
   )
 }
@@ -798,9 +812,7 @@ insertFuelTypeTable <- function(df = NULL) {
     glue::glue(">> {glue::glue_collapse(colnames(df), sep = '    ')}"),
     glue::glue(">>          Type        Type   "),
     glue::glue(">> ----------------------------------------------------------------"),
-    apply(df, 1, function(x) {
-      glue::glue_collapse(x, sep = "    ")
-    }),
+    .landisTableLines(df, ints = c("Index", "a", "BUI", "CBH"), subject = "FuelTypeTable"),
     glue::glue("") ## add blank line after each item group
   )
 }
