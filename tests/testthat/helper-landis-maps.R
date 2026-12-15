@@ -103,6 +103,10 @@ local_landis_scenario <- function(nr = 6L, nc = 5L, .local_envir = parent.frame(
       'LandisData  "Dynamic Fire System"',
       "Timestep    1",
       "Species_CSV_File   dynamic-fire-species.csv",
+      "EventSizeType    size_based",
+      "BuildUpIndex    yes",
+      ## the first FireSizes row of the Core8 Dynamic Fire test input; code 1 covers the fire map
+      "1    fire1    4    0.1    50    85    100    0.5    92    120    0.5    120    120    0.5    2    0.5",
       "InitialFireEcoregionsMap   fire-ecoregions.tif",
       "GroundSlopeFile            ground_slope.tif",
       "",

@@ -281,6 +281,63 @@ test_that("a fire-regions map that does not cover the core active mask is caught
   expect_match(problems, "Unknown map code", all = FALSE, fixed = TRUE)
 })
 
+## Replace the FireSizes rows of the fixture's dynamic-fire.txt with `rows`.
+.set_fire_sizes <- function(dir, rows) {
+  f <- fs::path(dir, "dynamic-fire.txt")
+  x <- readLines(f)
+  at <- grep("^1    fire1", x)
+  writeLines(append(x[-at], rows, after = at - 1L), f)
+}
+
+test_that("a fire region where no fire size within Max can be drawn stops; a tight one warns", {
+  skip_if_not_installed("terra")
+  dir <- local_landis_scenario()
+  row <- "1    fire1    4    0.1    %s    85    100    0.5    92    120    0.5    120    120    0.5    2    %s"
+  ## fire2 is in the table but not on the map, so it never ignites
+  off_map <- "2    fire2    4    0.1    0    85    100    0.5    92    120    0.5    120    120    0.5    2    0.5"
+
+  .set_fire_sizes(dir, c(sprintf(row, 0, 0.5), off_map))
+  expect_match(
+    validate_landis_scenario(dir, error = FALSE),
+    paste0(
+      "dynamic-fire.txt [FireSizesTable]: fire regions where a size of Max or less is drawn less ",
+      "than once in 1e9 tries, so the run hangs at their first fire: fire1 (Max 0)"
+    ),
+    all = FALSE,
+    fixed = TRUE
+  )
+
+  ## exp(4 + 0.1 z) <= 33 for z <= -5.03: about 1 draw in 4 million
+  .set_fire_sizes(dir, c(sprintf(row, 33, 0.5), off_map))
+  expect_warning(
+    problems <- validate_landis_scenario(dir, error = FALSE),
+    "less than once in a million tries, so each fire there takes that many draws: fire1 (Max 33)",
+    fixed = TRUE
+  )
+  expect_identical(problems, character(0))
+
+  .set_fire_sizes(dir, c(sprintf(row, 0, 0), off_map))
+  expect_identical(validate_landis_scenario(dir, error = FALSE), character(0))
+})
+
+test_that("fire-map codes with no FireSizes row are caught", {
+  skip_if_not_installed("terra")
+  dir <- local_landis_scenario()
+  .set_fire_sizes(
+    dir,
+    "3    fire3    4    0.1    50    85    100    0.5    92    120    0.5    120    120    0.5    2    0.5"
+  )
+  expect_match(
+    validate_landis_scenario(dir, error = FALSE),
+    paste0(
+      "dynamic-fire.txt [InitialFireEcoregionsMap]: codes on active cells with no FireSizesTable ",
+      "row (LANDIS-II stops with \"Unknown map code\"): 1"
+    ),
+    all = FALSE,
+    fixed = TRUE
+  )
+})
+
 test_that("a Dynamic Fire species table must list core species once, with whole tolerances", {
   skip_if_not_installed("terra")
   dir <- local_landis_scenario()

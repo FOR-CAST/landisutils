@@ -253,6 +253,10 @@ DynamicFire <- R6Class(
       if (missing(value)) {
         return(private$.FireSizesTable)
       } else {
+        if (!is.null(value)) {
+          value <- prepFireSizesTable(value)
+          .checkFireSizes(value)
+        }
         private$.FireSizesTable <- value
       }
     },
@@ -817,4 +821,47 @@ insertFuelTypeTable <- function(df = NULL) {
     .landisTableLines(df, ints = c("Index", "a", "BUI", "CBH"), subject = "FuelTypeTable"),
     glue::glue("") ## add blank line after each item group
   )
+}
+
+## The FireSizes table as Dynamic Fire reads it (InputParameterParser.cs:96-199, FireRegion.cs:
+## 88-291): EcoCode a ushort used once, EcoName one word used once (R writes cells unquoted, so a
+## space splits a name in two), Max, the FMC columns and OpenFuelIndex ints, the proportions from 0
+## to 1, and Sigma, Max, FMC and NumFires 0 or more. Mu may be negative, but not 0: the rate of spread
+## is divided by it (EventRegion.cs:252-255).
+.checkFireSizes <- function(df) {
+  nm <- as.character(df$EcoName)
+  id <- ifelse(is.na(nm) | !nzchar(nm), paste("row", seq_len(nrow(df))), nm)
+  probs <- .landisProblems()
+  range <- function(col, lo = -Inf, hi = Inf, whole = FALSE) {
+    v <- suppressWarnings(as.numeric(df[[col]]))
+    ok <- !is.na(v) & v >= lo & v <= hi & (!whole | v == round(v))
+    what <- paste0(" must be ", if (whole) "a whole number" else "a number", .rangeText(lo, hi))
+    probs$add(!ok, paste0(col, what), id, as.character(df[[col]]))
+    ifelse(ok, v, NA)
+  }
+  code <- range("EcoCode", 0, 65535, whole = TRUE)
+  probs$add(!is.na(code) & duplicated(code), "EcoCode listed twice", code)
+  probs$add(
+    is.na(nm) | !grepl("^[^[:space:]]+$", nm),
+    "EcoName must be one word",
+    paste0("'", nm, "'")
+  )
+  probs$add(!is.na(nm) & duplicated(nm), "EcoName listed twice", nm)
+  mu <- suppressWarnings(as.numeric(df$Mu))
+  probs$add(
+    is.na(mu) | mu == 0,
+    "Mu must be a number other than 0 (the extension divides by it)",
+    id,
+    as.character(df$Mu)
+  )
+  range("Sigma", 0)
+  for (col in c("Max", "SpFMCLo", "SpFMCHi", "SumFMCLo", "SumFMCHi", "FallFMCLo", "FallFMCHi")) {
+    range(col, 0, whole = TRUE)
+  }
+  for (col in c("SpHiProp", "SumHiProp", "FallHiProp")) {
+    range(col, 0, 1)
+  }
+  range("OpenFuelIndex", whole = TRUE)
+  range("NumFires", 0)
+  probs$stop_if_any("FireSizesTable")
 }

@@ -1024,10 +1024,10 @@ validate_landis_scenario <- function(
   ## code". align_fire_to_core() is what guarantees this; the check is that it was applied.
   fire_map <- refs[refs$directive == "InitialFireEcoregionsMap", ]
   eco_map <- refs[refs$directive == "EcoregionsMap", ]
-  if (nrow(fire_map) > 0L && nrow(eco_map) > 0L) {
+  em <- if (nrow(eco_map) > 0L) masks[[eco_map$abs[[1L]]]] else NULL
+  if (nrow(fire_map) > 0L && !is.null(em)) {
     fm <- masks[[fire_map$abs[[1L]]]]
-    em <- masks[[eco_map$abs[[1L]]]]
-    if (!is.null(fm) && !is.null(em) && length(fm$mask) == length(em$mask)) {
+    if (!is.null(fm) && length(fm$mask) == length(em$mask)) {
       gaps <- sum(em$mask & !fm$mask)
       if (gaps > 0L) {
         problems <- c(
@@ -1044,6 +1044,51 @@ validate_landis_scenario <- function(
         )
       }
     }
+  }
+
+  sizes <- .landis_dynamic_fire_sizes(file)
+  if (is.null(sizes)) {
+    return(problems)
+  }
+  ## the codes on ecoregion-active cells: each must be a fire region (FireRegions.cs:41-52), and
+  ## only these regions have sites to ignite
+  codes <- if (nrow(fire_map) > 0L) .landis_fire_codes(fire_map$abs[[1L]], em) else NULL
+  p <- .landisProblems()
+  p$add(
+    !codes %in% sizes$EcoCode,
+    "codes on active cells with no FireSizesTable row (LANDIS-II stops with \"Unknown map code\")",
+    codes
+  )
+  problems <- c(
+    problems,
+    paste0(cfg, " [InitialFireEcoregionsMap]: ", p$messages(), recycle0 = TRUE)
+  )
+
+  ## A fire's size is redrawn from the lognormal until it is Max or less (Event.cs:466-479), which
+  ## takes 1 / plnorm(Max, Mu, Sigma) draws: with Max 0, forever. Below one draw in 1e9 (a minute or
+  ## more per fire) the run is as good as hung, which reports nothing, so it stops.
+  burns <- sizes$NumFires > 0 & (is.null(codes) | sizes$EcoCode %in% codes)
+  hit <- stats::plnorm(sizes$Max, sizes$Mu, pmax(sizes$Sigma, 0))
+  p <- .landisProblems()
+  p$add(
+    burns & hit < 1e-9,
+    paste0(
+      "fire regions where a size of Max or less is drawn less than once in 1e9 tries, so the run ",
+      "hangs at their first fire"
+    ),
+    sizes$EcoName,
+    paste("Max", sizes$Max)
+  )
+  problems <- c(problems, paste0(cfg, " [FireSizesTable]: ", p$messages(), recycle0 = TRUE))
+  slow <- burns & hit >= 1e-9 & hit < 1e-6
+  if (any(slow, na.rm = TRUE)) {
+    warning(
+      cfg,
+      " [FireSizesTable]: fire regions where a size of Max or less is drawn less than once in a ",
+      "million tries, so each fire there takes that many draws: ",
+      paste0(sizes$EcoName, " (Max ", sizes$Max, ")")[which(slow)],
+      call. = FALSE
+    )
   }
   problems
 }
@@ -2946,4 +2991,36 @@ InitialDeadCoarseRootsMapName  0       50000   FALSE  FALSE
     unlisted = "warn",
     ignore = c("FireTolerance", "AgeDBH", "MaximumBarkThickness")
   )$problems
+}
+
+## Dynamic Fire's FireSizes rows as written: the lines between BuildUpIndex (and the optional
+## WeatherRandomizer) and InitialFireEcoregionsMap, 16 fields each (InputParameterParser.cs:96-199).
+## NULL without the table or with a row of another length, which the parser reports itself.
+.landis_dynamic_fire_sizes <- function(file) {
+  rows <- .landis_config_section(file, "BuildUpIndex", "InitialFireEcoregionsMap")
+  rows <- Filter(function(x) x[[1L]] != "WeatherRandomizer", rows)
+  if (length(rows) == 0L || any(lengths(rows) != 16L)) {
+    return(NULL)
+  }
+  m <- do.call(rbind, rows)
+  df <- as.data.frame(suppressWarnings(matrix(as.numeric(m), nrow = nrow(m))))
+  names(df) <- names(prepFireSizesTable())
+  df$EcoName <- m[, 2L]
+  df
+}
+
+## The distinct non-zero codes of fire map `file` on the cells active in ecoregion mask `em` (or on
+## all its non-zero cells without one). NULL when the map cannot be read or does not match `em`.
+.landis_fire_codes <- function(file, em) {
+  r <- tryCatch(read_landis_raster(file), error = function(e) NULL)
+  if (is.null(r)) {
+    return(NULL)
+  }
+  v <- terra::values(r, mat = FALSE)
+  v[is.na(v)] <- 0
+  active <- if (is.null(em)) rep(TRUE, length(v)) else em$mask
+  if (length(active) != length(v)) {
+    return(NULL)
+  }
+  sort(unique(v[active & v != 0]))
 }

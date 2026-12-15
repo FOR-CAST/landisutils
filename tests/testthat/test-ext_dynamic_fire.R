@@ -427,3 +427,68 @@ test_that("DynamicFire refuses scalars LANDIS-II would read differently or not a
     fixed = TRUE
   )
 })
+
+## NOTE: the FireSizes table of the Core8 Dynamic Fire test input,
+## <https://github.com/LANDIS-II-Foundation/Extension-Dynamic-Fire-System/blob/master/testings/Core8-DynamicFire4.0/dynamic-fire_SetUpFire.txt>.
+.core8_fire_sizes <- function() {
+  data.frame(
+    EcoCode = 1:3,
+    EcoName = c("fire1", "fire2", "fire3"),
+    Mu = c(4.0, 4.5, 5.0),
+    Sigma = c(0.1, 0.3, 0.5),
+    Max = c(50, 50, 50),
+    SpFMCLo = c(85, 85, 85),
+    SpFMCHi = c(100, 105, 110),
+    SpHiProp = c(0.50, 0.70, 0.60),
+    SumFMCLo = c(92, 94, 90),
+    SumFMCHi = c(120, 120, 120),
+    SumHiProp = c(0.50, 0.40, 0.70),
+    FallFMCLo = c(120, 120, 120),
+    FallFMCHi = c(120, 120, 120),
+    FallHiProp = c(0.50, 0.50, 0.50),
+    OpenFuelIndex = c(2, 2, 16),
+    NumFires = c(0.5, 0.2, 0.1)
+  )
+}
+
+test_that("DynamicFire stores a FireSizes table in the order Dynamic Fire reads it", {
+  tmp <- withr::local_tempdir("test_DynamicFire_sizes_")
+  ext <- .writable_dynamic_fire(tmp)
+  ext$FireSizesTable <- rev(.core8_fire_sizes())
+  testthat::expect_named(ext$FireSizesTable, .fire_sizes_cols)
+  testthat::expect_error(ext$FireSizesTable <- .core8_fire_sizes()[, -4], "missing.*Sigma")
+})
+
+test_that("DynamicFire refuses FireSizes values Dynamic Fire rejects or divides by", {
+  tmp <- withr::local_tempdir("test_DynamicFire_sizes_bad_")
+  ext <- .writable_dynamic_fire(tmp)
+  bad <- .core8_fire_sizes()
+  bad$EcoCode[3] <- 1
+  bad$EcoName[1] <- "fire 1"
+  bad$Mu[2] <- 0
+  bad$Sigma[2] <- -0.1
+  bad$Max[1] <- 50.5
+  bad$SpFMCLo[2] <- -1
+  bad$SpHiProp[3] <- 1.5
+  bad$OpenFuelIndex[3] <- 2.5
+  bad$NumFires[1] <- -1
+
+  err <- testthat::expect_error(ext$FireSizesTable <- bad, "FireSizesTable that LANDIS-II")
+  msg <- conditionMessage(err)
+  for (want in c(
+    "EcoCode listed twice: 1",
+    "EcoName must be one word: 'fire 1'",
+    "Mu must be a number other than 0 (the extension divides by it): fire2 (0)",
+    "Sigma must be a number of 0 or more: fire2 (-0.1)",
+    "Max must be a whole number of 0 or more: fire 1 (50.5)",
+    "SpFMCLo must be a whole number of 0 or more: fire2 (-1)",
+    "SpHiProp must be a number from 0 to 1: fire3 (1.5)",
+    "OpenFuelIndex must be a whole number: fire3 (2.5)",
+    "NumFires must be a number of 0 or more: fire 1 (-1)"
+  )) {
+    testthat::expect_match(msg, want, fixed = TRUE)
+  }
+  bad <- .core8_fire_sizes()
+  bad$EcoName[3] <- "fire1"
+  testthat::expect_error(ext$FireSizesTable <- bad, "EcoName listed twice: fire1", fixed = TRUE)
+})
