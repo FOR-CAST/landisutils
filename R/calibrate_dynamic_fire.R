@@ -2899,6 +2899,11 @@ observed_fire_sizes <- function(
 #'   point's zone code. Default `"EcoCode"`.
 #' @param record Character or NULL. A label for the fire record the points were
 #'   filtered to (e.g. which causes and years), stored as `$record`.
+#' @param computed_at POSIXct or NULL. The time stored as `$computed_at`,
+#'   taken when the targets are saved. Default [Sys.time()]. `NULL` leaves it
+#'   empty, so the same inputs write the same bytes in the same R version and
+#'   locale encoding: a file tracked by its contents, such as a `{targets}` file
+#'   target, then changes only when the targets do.
 #'
 #' @returns Character. Absolute path to the written file.
 #'
@@ -2923,7 +2928,8 @@ save_observed_fire_targets <- function(
   ignitions = NULL,
   zones = NULL,
   zone_field = "EcoCode",
-  record = NULL
+  record = NULL,
+  computed_at = Sys.time()
 ) {
   stopifnot(
     inherits(primary_points, "SpatVector"),
@@ -3096,7 +3102,12 @@ save_observed_fire_targets <- function(
     ## `sim_sizes` (so KS compares like-with-like, not sim-with-floor vs
     ## obs-without-floor).
     min_size_ha = min_size_ha,
-    computed_at = Sys.time(),
+    ## evaluated here, after the summaries, as the Sys.time() it replaces was
+    computed_at = if (is.null(computed_at) || inherits(computed_at, "POSIXct")) {
+      computed_at
+    } else {
+      stop("`computed_at` must be POSIXct or NULL.", call. = FALSE)
+    },
     notes = c(
       "Fire counts come from NFDB ignition points (one row = one ignition).",
       paste(
@@ -4748,9 +4759,10 @@ sim_mock <- function(
 #'
 #' Resume and the memoization cache are both scoped to a *loss-config
 #' fingerprint* -- a hash of the weights, per-trial sim settings (`n_reps`,
-#' `sim_years`, `base_seed`, `simulator`, `method`, Docker `image`), and the
-#' observed targets -- in addition to the population fingerprint (par names,
-#' bounds, `NP`). Change any loss-affecting input and a checkpoint/cache left in
+#' `sim_years`, `base_seed`, `simulator`, `method`, Docker `image`), the
+#' observed targets and the scenario template's files -- in addition to the
+#' population fingerprint (par names, bounds, `NP`). Change any loss-affecting
+#' input and a checkpoint/cache left in
 #' the same `out_dir` is silently ignored rather than resumed or folded in, so
 #' reusing a single `out_dir` (e.g. the persistent `outputs/calibration/`) across
 #' successive calibrations with different weights or observations does NOT poison
@@ -5369,8 +5381,10 @@ calibrate_dynamic_fire <- function(observed_targets_path, scenario_template, cfg
 }
 
 ## Internal: content digest of a calibration scenario template directory. Hashes each file's name
-## and contents (sorted, so directory-listing order cannot perturb it), giving one value that changes
-## whenever ANY simulated input changes. NULL / a missing directory digests to NULL, which keeps the
+## and contents, sorted by bytes so neither directory-listing order nor the collation locale can
+## perturb it, giving one value that changes whenever ANY simulated input changes. GDAL `.aux.xml`
+## sidecars are left out: GDAL writes them when a template raster is opened in place, and LANDIS-II's
+## results do not depend on them. NULL / a missing directory digests to NULL, which keeps the
 ## mock and non-Docker simulators -- which have no template -- working unchanged.
 ##
 ## Content, not mtime: `build_calibration_scenario_template()` rewrites the whole directory on every
@@ -5401,7 +5415,15 @@ calibrate_dynamic_fire <- function(observed_targets_path, scenario_template, cfg
     )
     return(NULL)
   }
-  files <- sort(as.character(fs::dir_ls(dir, type = "file")))
+  files <- as.character(fs::dir_ls(dir, type = "file"))
+  ## GDAL can write a raster's `.aux.xml` sidecar whenever something opens the raster in place (to
+  ## store statistics, say), and LANDIS-II's results do not depend on it. Leaving it in would let
+  ## a look at a template raster discard every cached loss.
+  files <- files[!grepl("[.]aux[.]xml$", files)]
+  ## Byte order, not the locale's: `sort()` collates by ICU in a UTF-8 locale and by bytes under
+  ## C/POSIX (e.g. a systemd unit started without LANG), so a search resumed by a process with the
+  ## other collation would digest the same template differently and start over.
+  files <- sort(files, method = "radix")
   if (!length(files)) {
     warning(
       "scenario template directory '",
@@ -5433,14 +5455,15 @@ calibrate_dynamic_fire <- function(observed_targets_path, scenario_template, cfg
 ## vector that determines objfn's return value for a given par_vec -- the loss
 ## `weights`, the per-trial sim settings (`n_reps`, `sim_years`, `base_seed`,
 ## `simulator`, `method`, Docker `image`), the `observed` targets (less their
-## `computed_at` and `notes`), the scenario template's contents, and the
-## parameter ordering. Written into each trial-trace
+## `computed_at` and `notes`), the scenario template's contents (less GDAL
+## `.aux.xml` sidecars), and the parameter ordering. Written into each trial-trace
 ## row and the checkpoint so a resumed run / seeded memoization cache reuses ONLY
 ## evaluations produced under the identical loss config: change any input and the
 ## stale cache is silently dropped instead of poisoning the new run's objective
 ## (so the caller need not clear out_dir on a config change). Weights are
-## name-sorted so input order does not perturb the hash. DEoptim search knobs (NP,
-## bounds, strategy, core count) are deliberately excluded -- they steer the search
+## name-sorted, by bytes, so neither input order nor locale perturbs the hash.
+## DEoptim search knobs (NP, bounds, strategy, core count) are deliberately
+## excluded -- they steer the search
 ## but do not change the loss VALUE at a given par_vec; population geometry is
 ## guarded separately by the checkpoint's `fingerprint`.
 .eval_fingerprint <- function(
@@ -5466,7 +5489,7 @@ calibrate_dynamic_fire <- function(observed_targets_path, scenario_template, cfg
   digest::digest(
     list(
       par_names = par_names,
-      weights = weights[order(names(weights))],
+      weights = weights[order(names(weights), method = "radix")],
       n_reps = as.integer(n_reps),
       sim_years = as.integer(sim_years),
       base_seed = as.integer(base_seed),

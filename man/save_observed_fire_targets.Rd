@@ -22,7 +22,8 @@ save_observed_fire_targets(
   ignitions = NULL,
   zones = NULL,
   zone_field = "EcoCode",
-  record = NULL
+  record = NULL,
+  computed_at = Sys.time()
 )
 }
 \arguments{
@@ -109,6 +110,12 @@ point's zone code. Default \code{"EcoCode"}.}
 
 \item{record}{Character or NULL. A label for the fire record the points were
 filtered to (e.g. which causes and years), stored as \verb{$record}.}
+
+\item{computed_at}{POSIXct or NULL. The time stored as \verb{$computed_at},
+taken when the targets are saved. Default \code{\link[=Sys.time]{Sys.time()}}. \code{NULL} leaves it
+empty, so the same inputs write the same bytes in the same R version and
+locale encoding: a file tracked by its contents, such as a \code{{targets}} file
+target, then changes only when the targets do.}
 }
 \value{
 Character. Absolute path to the written file.

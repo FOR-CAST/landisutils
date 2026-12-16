@@ -1,3 +1,10 @@
+# landisutils 0.0.206
+
+## Calibration
+
+* The scenario-template digest in `calibrate_dynamic_fire()`'s evaluation fingerprint sorts the template's files by bytes and leaves out GDAL `.aux.xml` sidecars, and the fingerprint orders the loss weights by bytes too. The digest sorted by the locale's collation, so a search resumed by a process with another `LC_COLLATE` (a service started without `LANG` collates by bytes) digested the same template differently and rejected its checkpoint and cached trial losses. A sidecar that GDAL wrote when a template raster was opened in place did the same, although LANDIS-II's results do not depend on it. A checkpoint or cached trial loss written by an earlier version matches the new fingerprint only if its template held no `.aux.xml` and the process that wrote it sorted file names by bytes. Otherwise the checkpoint is archived, the search restarts at generation 1 and every cached trial is simulated again. Upgrade between searches, not during one.
+* `save_observed_fire_targets()` gains `computed_at`, the time it stores (default `Sys.time()`, as before). `computed_at = NULL` makes the same inputs write the same bytes in the same R version and locale encoding, so a pipeline that tracks the file by its contents, such as a `{targets}` file target, sees a rebuilt file as changed only when the targets changed.
+
 # landisutils 0.0.205
 
 ## Reading outputs
