@@ -15,7 +15,7 @@
 .guard_exempt <- c(
   ".cached_cellids_global", ## <- prep_monthly_weather_biosim()
   ".append_clim_monthly_global", ## <- prep_monthly_weather_biosim()
-  ".fread_biomass_c_times" ## <- read_biomass_c_snapshots()
+  ".biomass_c_cohort_query" ## <- read_biomass_c_snapshots()
 )
 
 testthat::test_that("every Suggests-package call sits inside a guarded function", {

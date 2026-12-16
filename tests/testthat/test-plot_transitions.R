@@ -117,6 +117,251 @@ testthat::test_that("read_biomass_c_snapshots handles multiple replicate paths",
   testthat::expect_true(all(c("rep01", "rep02") %in% result$replicate))
 })
 
+## A log_BiomassC.csv as ForCS writes it: a space after each comma in the header, a trailing
+## space on each row, several cohorts per cell and species, and species in the species file's
+## order rather than alphabetical. Cells (1, 1) and (1, 2) Hw at Time 10 have cohorts whose
+## totals sum differently in long double (base::sum()) and in double.
+make_forcs_biomass_c_csv <- function(path) {
+  rows <- c(
+    "0,1,1,2,Sx,30,500.0,50.0,150.0,10.0",
+    "10,1,1,2,Sx,40,612.5,61.0,183.6,12.1",
+    "10,1,1,2,Hw,90,1409.4,197.4,738.7,20.2",
+    "10,1,1,2,Hw,60,1992.0,436.1,911.4,83.1",
+    "10,1,1,2,Hw,20,165.6,176.8,755.5,67.5",
+    "10,1,2,2,Hw,120,3688.3,432.0,133.9,52.8",
+    "10,1,2,2,Hw,110,3494.4,224.7,176.2,66.9",
+    "10,1,2,2,Hw,15,2440.3,130.0,494.9,41.9",
+    "10,2,1,3,Sx,50,700.2,70.1,210.3,14.4",
+    "20,1,1,2,Sx,50,650.0,65.0,195.0,13.0",
+    "20,1,1,2,Hw,100,1500.0,200.0,750.0,21.0",
+    "20,1,2,2,Hw,130,3700.0,440.0,140.0,53.0",
+    "20,2,1,3,Sx,60,720.0,72.0,216.0,15.0"
+  )
+  header <- "Time, row, column, ecoregion, species, Age, Wood, Leaf, CrsRoot, FineRoot"
+  writeLines(c(header, paste0(rows, " ")), path)
+  invisible(path)
+}
+
+testthat::test_that("read_biomass_c_snapshots sums each cell's cohorts as base R does", {
+  testthat::skip_if_not_installed("arrow")
+  tmp <- withr::local_tempdir("test_biomass_c_forcs_")
+  rep_dir <- file.path(tmp, "scen", "rep03")
+  dir.create(rep_dir, recursive = TRUE)
+  csv_path <- make_forcs_biomass_c_csv(file.path(rep_dir, "log_BiomassC.csv"))
+  ## doubles, as a mask derived from raster cell numbers usually is; cell (2, 1) is dropped
+  mask <- data.frame(row = c(1, 1, 3), column = c(1, 2, 1))
+
+  result <- read_biomass_c_snapshots(csv_path, times = c(10L, 20L), cell_mask = mask)
+
+  ## expected values from base R alone
+  raw <- utils::read.csv(csv_path, strip.white = TRUE)
+  raw <- raw[raw$Time %in% c(10L, 20L) & paste(raw$row, raw$column) %in% c("1 1", "1 2"), ]
+  raw$total <- raw$Wood + raw$Leaf + raw$CrsRoot + raw$FineRoot
+  grp <- c("Time", "row", "column", "ecoregion", "species")
+  sums <- stats::aggregate(raw["total"], raw[grp], sum)
+  sums <- sums[do.call(order, c(unname(as.list(sums[grp])), method = "radix")), ]
+  expected <- data.frame(
+    scenario = "scen",
+    replicate = "rep03",
+    sums[grp],
+    biomass = sums$total * 0.01,
+    row.names = NULL
+  )
+
+  testthat::expect_s3_class(result, "data.table")
+  testthat::expect_identical(as.data.frame(result), expected)
+
+  ## the fixture tells the two accumulations apart, so the identity above is a real check;
+  ## where long double is no wider than double, base::sum() accumulates in double too
+  testthat::skip_if_not(.Machine$sizeof.longdouble > 8L, "long double is no wider than double")
+  for (col in 1:2) {
+    hw <- raw$total[raw$Time == 10L & raw$row == 1L & raw$column == col & raw$species == "Hw"]
+    testthat::expect_false(identical(sum(hw) * 0.01, Reduce(`+`, hw) * 0.01))
+  }
+})
+
+testthat::test_that("the log_BiomassC cohort query masks cells without a join", {
+  testthat::skip_if_not_installed("arrow")
+  tmp <- withr::local_tempdir("test_biomass_c_query_")
+  csv_path <- make_forcs_biomass_c_csv(file.path(tmp, "log_BiomassC.csv"))
+
+  q <- .biomass_c_cohort_query(csv_path, 10L, data.frame(row = 1L, column = 2L))
+
+  ## Arrow's hash join held more memory than this filter on a real log
+  plan <- utils::capture.output(arrow::show_exec_plan(q))
+  testthat::expect_true(any(grepl("is_in", plan)))
+  testthat::expect_false(any(grepl("HashJoin", plan)))
+
+  ## one row per cohort, with only what the sums need
+  tbl <- dplyr::compute(q)
+  types <- vapply(tbl$schema$fields, function(f) f$type$ToString(), character(1))
+  testthat::expect_identical(
+    stats::setNames(types, names(tbl)),
+    c(
+      Time = "int32",
+      row = "int32",
+      column = "int32",
+      ecoregion = "int32",
+      species = "string",
+      total = "double"
+    )
+  )
+  testthat::expect_identical(tbl$num_rows, 3L)
+})
+
+testthat::test_that(".sum_biomass_c_cohorts sums a cell's species across batch boundaries", {
+  testthat::skip_if_not_installed("arrow")
+  cohorts <- function(Time, row, species, total) {
+    arrow::record_batch(
+      Time = Time,
+      row = row,
+      column = 1L,
+      ecoregion = 2L,
+      species = species,
+      total = total
+    )
+  }
+  ## (10, 1, Hw) runs across batches 1 and 2; (10, 2, Hw) across batches 2, 3 and 4
+  batches <- list(
+    cohorts(c(10L, 10L, 10L), c(1L, 1L, 1L), c("Sx", "Hw", "Hw"), c(0.5, 1409.4, 1992.0)),
+    cohorts(
+      c(10L, 10L, 10L, 10L),
+      c(1L, 1L, 1L, 2L),
+      c("Hw", "Ba", "Ba", "Hw"),
+      c(165.6, 3.1, 4.7, 3688.3)
+    ),
+    cohorts(c(10L, 10L), c(2L, 2L), c("Hw", "Hw"), c(3494.4, 2440.3)),
+    cohorts(c(10L, 20L), c(2L, 1L), c("Hw", "Sx"), c(0.3, 7))
+  )
+  reader <- do.call(arrow::RecordBatchReader$create, batches)
+
+  result <- .sum_biomass_c_cohorts(reader, "log_BiomassC.csv")
+
+  all_rows <- do.call(rbind, lapply(batches, as.data.frame))
+  grp <- c("Time", "row", "column", "ecoregion", "species")
+  expected <- stats::aggregate(all_rows["total"], all_rows[grp], sum)
+  expected$biomass <- expected$total * 0.01
+  expected$total <- NULL
+  data.table::setDT(expected)
+  data.table::setorderv(expected, grp)
+  data.table::setorderv(result, grp)
+  testthat::expect_identical(as.data.frame(result), as.data.frame(expected))
+
+  ## a cell's species again later, in another batch or in the same one, is refused
+  repeats <- list(
+    across = list(
+      cohorts(c(10L, 10L, 10L), c(1L, 1L, 1L), c("Hw", "Ba", "Sx"), c(1, 2, 3)),
+      cohorts(c(10L, 10L, 10L), c(2L, 1L, 2L), c("Hw", "Ba", "Sx"), c(4, 5, 6))
+    ),
+    within = list(cohorts(
+      c(10L, 10L, 10L, 10L),
+      c(1L, 1L, 1L, 1L),
+      c("Hw", "Ba", "Hw", "Ba"),
+      1:4 + 0.5
+    ))
+  )
+  for (batches in repeats) {
+    testthat::expect_error(
+      .sum_biomass_c_cohorts(do.call(arrow::RecordBatchReader$create, batches), "x.csv"),
+      "x.csv lists a cell's cohorts of one species more than once at one Time"
+    )
+  }
+})
+
+testthat::test_that("read_biomass_c_snapshots refuses a log that repeats a cell's cohorts", {
+  testthat::skip_if_not_installed("arrow")
+  tmp <- withr::local_tempdir("test_biomass_c_repeat_")
+  csv_path <- file.path(tmp, "log_BiomassC.csv")
+  ## ForCS with a succession Timestep of 2 writes every cell's cohorts twice at one Time
+  year <- c("10,1,1,2,Hw,90,1409.4,197.4,738.7,20.2 ", "10,1,1,2,Sx,40,612.5,61.0,183.6,12.1 ")
+  writeLines(
+    c("Time, row, column, ecoregion, species, Age, Wood, Leaf, CrsRoot, FineRoot", year, year),
+    csv_path
+  )
+  testthat::expect_error(
+    read_biomass_c_snapshots(csv_path, times = 10L),
+    "more than once at one Time"
+  )
+})
+
+testthat::test_that("read_biomass_c_snapshots gives base R's sums on a log read in several blocks", {
+  testthat::skip_if_not_installed("arrow")
+  tmp <- withr::local_tempdir("test_biomass_c_blocks_")
+  rep_dir <- file.path(tmp, "scen", "rep01")
+  dir.create(rep_dir, recursive = TRUE)
+  csv_path <- file.path(rep_dir, "log_BiomassC.csv")
+  ## about 2.6 MB, so Arrow reads it in more than one block; 13 cohorts per cell's species,
+  ## species not in alphabetical order, and values with one decimal as ForCS writes them
+  log <- expand.grid(
+    Age = seq(130L, 10L, by = -10L),
+    species = c("Sx", "Hw", "Ba"),
+    column = 1:25,
+    row = 1:30,
+    Time = c(0L, 10L, 20L),
+    stringsAsFactors = FALSE
+  )
+  i <- seq_len(nrow(log))
+  log$ecoregion <- 1L + log$row %% 3L
+  log$Wood <- round((i * 37.3) %% 5000, 1)
+  log$Leaf <- round((i * 7.1) %% 500, 1)
+  log$CrsRoot <- round((i * 13.7) %% 1500, 1)
+  log$FineRoot <- round((i * 1.9) %% 100, 1)
+  cols <- c("Time", "row", "column", "ecoregion", "species", "Age")
+  log <- log[c(cols, "Wood", "Leaf", "CrsRoot", "FineRoot")]
+  writeLines(paste(names(log), collapse = ", "), csv_path)
+  utils::write.table(
+    log,
+    csv_path,
+    sep = ",",
+    row.names = FALSE,
+    col.names = FALSE,
+    quote = FALSE,
+    append = TRUE
+  )
+  mask <- data.frame(row = rep(1:30, each = 20), column = rep(3:22, 30))
+
+  q <- .biomass_c_cohort_query(csv_path, c(10L, 20L), mask)
+  rdr <- arrow::Scanner$create(q)$ToRecordBatchReader()
+  n_batches <- 0L
+  while (!is.null(b <- rdr$read_next_batch())) {
+    n_batches <- n_batches + (b$num_rows > 0L)
+  }
+  testthat::expect_gt(n_batches, 1L)
+
+  result <- read_biomass_c_snapshots(csv_path, times = c(10L, 20L), cell_mask = mask)
+
+  keep <- log[log$Time %in% c(10L, 20L) & log$column %in% 3:22, ]
+  keep$total <- keep$Wood + keep$Leaf + keep$CrsRoot + keep$FineRoot
+  grp <- c("Time", "row", "column", "ecoregion", "species")
+  sums <- stats::aggregate(keep["total"], keep[grp], sum)
+  sums <- sums[do.call(order, c(unname(as.list(sums[grp])), method = "radix")), ]
+  expected <- data.frame(
+    scenario = "scen",
+    replicate = "rep01",
+    sums[grp],
+    biomass = sums$total * 0.01,
+    row.names = NULL
+  )
+  testthat::expect_identical(as.data.frame(result), expected)
+})
+
+testthat::test_that("read_biomass_c_snapshots refuses a cell_mask it cannot key exactly", {
+  testthat::skip_if_not_installed("arrow")
+  tmp <- withr::local_tempdir("test_biomass_c_badmask_")
+  csv_path <- make_forcs_biomass_c_csv(file.path(tmp, "log_BiomassC.csv"))
+  for (mask in list(
+    data.frame(row = 1.5, column = 1),
+    data.frame(row = 2^22, column = 1),
+    data.frame(row = 1, column = -1),
+    data.frame(row = "1", column = 1)
+  )) {
+    testthat::expect_error(
+      read_biomass_c_snapshots(csv_path, times = 10L, cell_mask = mask),
+      "cell_mask needs whole-number row"
+    )
+  }
+})
+
 ## ---- read_biomass_output_rasters ------------------------------------------------------------
 
 testthat::test_that("read_biomass_output_rasters reads per-species tifs at snapshot times", {

@@ -1,3 +1,11 @@
+# landisutils 0.0.205
+
+## Reading outputs
+
+* `read_biomass_c_snapshots()`, and so `write_biomass_c_snapshots_parquet()`, sums each cell's cohorts as Arrow reads the `log_BiomassC.csv`, one block at a time, instead of collecting every cohort row at the snapshot times and then summing them. On a 40 GB log from a 400-year ForCS run, with 357 million cohort rows in a 171,517-cell mask, it peaked at 81 GB of memory and took 640 s; it now peaks at 4 GB and takes 283 s. Collecting the cohort rows took 69 GB by itself. `cell_mask` is now a filter on a cell key, not the semi-join of 0.0.164, which took 1.3 GB more on the same log. The values are the same to the bit: the cohorts are still summed with base `sum()`, which Arrow's own sum would not match.
+* Its rows are now sorted by `Time, row, column, ecoregion, species`. They came in whatever order Arrow produced them, which changed between runs, so a parquet written twice from one log differed.
+* It stops on a log that lists a cell's cohorts of one species more than once at one `Time`. ForCS writes every cell's cohorts once per year of its succession `Timestep`, all at the same `Time`, so a `Timestep` above 1 repeats them, and they used to be summed as if each copy were more biomass. It also stops on a `cell_mask` whose `row` or `column` is not numeric, has a value that is not a whole number or is negative, or has a `row` of 2^22 or more or a `column` of 2^31 or more; a negative value used to match nothing.
+
 # landisutils 0.0.204
 
 ## Extension inputs
