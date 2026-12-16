@@ -364,20 +364,245 @@ test_that("plot_calibration_replicates() sets each reference beside the box", {
   v <- c(3, 5, 6, 8, 9, 10, 10.5, 11, 12, 14, 16, 20, 26, 39)
   refs <- data.frame(name = c("Record", "Target"), value = c(15.3, 13.5))
   gg <- plot_calibration_replicates(v, refs, label = function(x) sprintf("%.1f ha", x))
-  layers <- ggplot2::ggplot_build(gg)$data
+  built <- ggplot2::ggplot_build(gg)
+  layers <- built$data
   q <- stats::quantile(v, c(0.05, 0.25, 0.5, 0.75, 0.95), names = FALSE)
   expect_equal(layers[[1]]$yintercept, q[c(1, 5)])
-  box <- layers[[3]]
+  box <- layers[[2]]
   expect_equal(unlist(box[1, c("ymin", "lower", "middle", "upper", "ymax")], use.names = FALSE), q)
-  expect_equal(sort(layers[[4]]$y), v[v < q[[1]] | v > q[[5]]])
-  expect_equal(layers[[5]]$x, c(2, 3))
+  expect_equal(sort(layers[[3]]$y), v[v < q[[1]] | v > q[[5]]])
+  expect_equal(layers[[4]]$x, c(2, 3))
   expect_identical(
-    layers[[6]]$label,
+    layers[[5]]$label,
     c("15.3 ha\n71st percentile\nof the replicates", "13.5 ha\n64th percentile\nof the replicates")
   )
-  ## Without references only the box and its whisker lines are drawn.
-  expect_length(ggplot2::ggplot_build(plot_calibration_replicates(v))$data, 4L)
+  ## The lines are labelled on a right-hand axis, outside the panel; no text layer draws them.
+  expect_length(layers, 5L)
+  right <- built$layout$panel_params[[1]]$y.sec
+  expect_equal(right$get_breaks(), q[c(1, 5)])
+  expect_identical(
+    right$get_labels(),
+    sprintf("%s percentile, %.1f ha", c("5th", "95th"), q[c(1, 5)])
+  )
+  ## Both references are nearer the lower line, so their labels stack upward, away from it.
+  expect_equal(layers[[5]]$vjust, c(0, 0))
+  ## References inside the lines but nearer the upper one stack their labels downward.
+  built <- ggplot2::ggplot_build(plot_calibration_replicates(
+    c(3, 5, 8, 10, 12, 14, 15.5, 16, 17, 18),
+    refs
+  ))
+  expect_true(all(built$data[[4]]$y < max(built$data[[1]]$yintercept)))
+  expect_equal(built$data[[5]]$vjust, c(1, 1))
+  ## References above the upper line stack upward, with room added at the top.
+  low <- c(3, 5, 6, 8, 9, 10)
+  built <- ggplot2::ggplot_build(plot_calibration_replicates(low, refs))
+  expect_equal(built$data[[5]]$vjust, c(0, 0))
+  span <- max(c(low, refs$value)) - min(c(low, refs$value))
+  expect_gt(built$layout$panel_params[[1]]$y.range[[2]], max(refs$value) + 0.2 * span)
+  ## References below the lower line stack downward, with room added at the bottom.
+  high <- c(20, 22, 25, 28, 30, 33, 35, 40)
+  built <- ggplot2::ggplot_build(plot_calibration_replicates(high, refs))
+  expect_equal(built$data[[5]]$vjust, c(1, 1))
+  span <- max(c(high, refs$value)) - min(c(high, refs$value))
+  expect_lt(built$layout$panel_params[[1]]$y.range[[1]], min(refs$value) - 0.2 * span)
+  ## Replicates with no value beyond the whiskers (tied extremes) draw no outliers, and no error.
+  built <- ggplot2::ggplot_build(plot_calibration_replicates(c(5, 5, 5, 8, 10, 10, 10), refs))
+  expect_identical(nrow(built$data[[3]]), 0L)
+  ## Without references only the box and its whisker lines are drawn, still labelled on the
+  ## right-hand axis.
+  built <- ggplot2::ggplot_build(plot_calibration_replicates(v))
+  expect_length(built$data, 3L)
+  expect_equal(built$layout$panel_params[[1]]$y.sec$get_breaks(), q[c(1, 5)])
   expect_error(plot_calibration_replicates(v, data.frame(value = 1)), "`name` and `value`")
+})
+
+test_that("plot_calibration_replicates() takes a floor, line labels, percentiles, notes and sizes", {
+  skip_if_not_installed("ggplot2")
+  skip_if_not_installed("scales")
+  v <- c(3, 5, 6, 8, 9, 10, 10.5, 11, 12, 14, 16, 20, 26, 39)
+  q <- stats::quantile(v, c(0.05, 0.95), names = FALSE)
+  refs <- data.frame(
+    name = c("Record", "Target"),
+    value = c(15.3, 13.5),
+    percentile = c(74, NA),
+    note = c("(reported, not a gate)", NA)
+  )
+  gg <- plot_calibration_replicates(
+    v,
+    refs,
+    label = function(x) sprintf("%.1f ha a year", x),
+    line_label = function(x) sprintf("%.1f", x),
+    floor = 0,
+    sizes = c(reference = 4.5, outlier = 2.6, text = 3.7)
+  )
+  built <- ggplot2::ggplot_build(gg)
+  ## A given percentile replaces the computed one; NA leaves it out; a note is the last line.
+  expect_identical(
+    built$data[[5]]$label,
+    c(
+      "15.3 ha a year\n74th percentile\nof the replicates\n(reported, not a gate)",
+      "13.5 ha a year"
+    )
+  )
+  ## The lines' labels take their own function.
+  expect_identical(
+    built$layout$panel_params[[1]]$y.sec$get_labels(),
+    sprintf("%s percentile, %.1f", c("5th", "95th"), q)
+  )
+  ## From the floor to the data's top plus 5 %, with no break below the floor.
+  expect_equal(built$layout$panel_params[[1]]$y.range, c(0, 39 * 1.05))
+  expect_true(all(built$layout$panel_params[[1]]$y$get_breaks() >= 0, na.rm = TRUE))
+  expect_equal(c(built$data[[3]]$size[[1]], built$data[[4]]$size[[1]]), c(2.6, 4.5))
+  expect_equal(built$data[[5]]$size[[1]], 3.7)
+  ## A reference below the lower line adds a fifth below the floor, where there are no breaks.
+  high <- c(20, 22, 25, 28, 30, 33, 35, 50)
+  built <- ggplot2::ggplot_build(plot_calibration_replicates(high, refs[, 1:2], floor = 0))
+  range <- built$layout$panel_params[[1]]$y.range
+  expect_equal(range, c(-0.2 * 50 * 1.05, 50 * 1.05))
+  breaks <- built$layout$panel_params[[1]]$y$get_breaks()
+  expect_true(any(scales::breaks_extended()(range) < 0))
+  expect_true(all(breaks >= 0, na.rm = TRUE))
+  ## A reference above the upper line raises the top by a fifth over the floor.
+  low <- c(3, 5, 6, 8, 9, 10)
+  built <- ggplot2::ggplot_build(plot_calibration_replicates(low, refs[, 1:2], floor = 0))
+  expect_equal(built$layout$panel_params[[1]]$y.range, c(0, 15.3 * 1.05 * 1.2))
+  expect_error(plot_calibration_replicates(v, refs, floor = c(0, 1)), "one finite number")
+  expect_error(plot_calibration_replicates(v, refs, sizes = c(point = 3)), "by name")
+  expect_error(plot_calibration_replicates(v, refs, sizes = c(text = "4")), "positive numbers")
+  expect_error(
+    plot_calibration_replicates(v, transform(refs, percentile = c("74", NA))),
+    "must be numeric"
+  )
+  ## A factor note reads as its text.
+  built <- ggplot2::ggplot_build(plot_calibration_replicates(
+    v,
+    transform(refs[, 1:2], note = factor(c("x", NA)))
+  ))
+  expect_match(built$data[[5]]$label[[1]], "\nx$")
+  ## Everything at the floor still draws, and a non-finite replicate does not stop the axis.
+  expect_no_error(ggplot2::ggplot_build(plot_calibration_replicates(
+    rep(0, 10),
+    data.frame(name = "A", value = 0),
+    floor = 0
+  )))
+  built <- ggplot2::ggplot_build(plot_calibration_replicates(c(v, Inf), refs[, 1:2], floor = 0))
+  expect_equal(built$layout$panel_params[[1]]$y.range, c(0, 39 * 1.05))
+})
+
+test_that("plot_calibration_replicates() draws a legend and left-axis labels only when asked", {
+  skip_if_not_installed("ggplot2")
+  skip_if_not_installed("scales")
+  v <- c(3, 5, 6, 8, 9, 10, 10.5, 11, 12, 14, 16, 20, 26, 39)
+  refs <- data.frame(name = c("Record", "Target"), value = c(15.3, 13.5))
+  pal <- calibration_plot_palette()
+  ## No legend by default; the points keep their colours.
+  gg <- plot_calibration_replicates(v, refs)
+  built <- ggplot2::ggplot_build(gg)
+  expect_identical(unique(built$data[[3]]$colour), pal[["simulated"]])
+  expect_identical(unique(built$data[[4]]$colour), pal[["observed"]])
+  expect_null(built$plot$scales$get_scales("colour"))
+  ## A named legend labels both entries, simulated first.
+  gg <- plot_calibration_replicates(
+    v,
+    refs,
+    legend = c(reference = "From the record", simulated = "Replicates beyond the whiskers")
+  )
+  scale <- gg$scales$get_scales("colour")
+  expect_identical(unname(scale$labels), c("Replicates beyond the whiskers", "From the record"))
+  ## The legend is drawn: the built plot has a guide box with both labels.
+  grob <- ggplot2::ggplotGrob(gg)
+  labels <- character(0)
+  walk <- function(x) {
+    if (!is.null(x$label)) {
+      labels <<- c(labels, x$label)
+    }
+    for (k in c(if (inherits(x, "gtable")) x$grobs, x$children)) {
+      walk(k)
+    }
+  }
+  ## One guide box per position; only the one in use holds the legend.
+  for (b in grob$grobs[grep("^guide-box", grob$layout$name)]) {
+    walk(b)
+  }
+  expect_true(all(c("Replicates beyond the whiskers", "From the record") %in% labels))
+  expect_error(plot_calibration_replicates(v, refs, legend = c(simulated = "x")), "named")
+  expect_error(
+    plot_calibration_replicates(
+      v,
+      refs,
+      legend = c(simulated = "a", simulated = "b", reference = "c")
+    ),
+    "named"
+  )
+  ## An entry whose points are not drawn is left out, without a warning.
+  tied <- c(5, 5, 5, 8, 10, 10, 10)
+  gg <- plot_calibration_replicates(tied, refs, legend = c(simulated = "S", reference = "R"))
+  expect_no_warning(ggplot2::ggplot_build(gg))
+  expect_identical(unname(gg$scales$get_scales("colour")$labels), "R")
+  expect_no_warning(ggplot2::ggplot_build(plot_calibration_replicates(
+    tied,
+    legend = c(simulated = "S", reference = "R")
+  )))
+  expect_error(plot_calibration_replicates(v, refs, axis_label = "x"), "must be a function")
+  ## An all-NA percentile column leaves every percentile out; one outside 0-100 stops.
+  built <- ggplot2::ggplot_build(plot_calibration_replicates(v, transform(refs, percentile = NA)))
+  expect_identical(built$data[[5]]$label, c("15.3", "13.5"))
+  expect_error(
+    plot_calibration_replicates(v, transform(refs, percentile = c(0.74, 740))),
+    "between 0 and 100"
+  )
+  ## Whisker ends that coincide get one right-hand label.
+  built <- ggplot2::ggplot_build(plot_calibration_replicates(
+    rep(0, 10),
+    data.frame(name = "A", value = 0),
+    floor = 0
+  ))
+  expect_identical(built$layout$panel_params[[1]]$y.sec$get_labels(), "5th and 95th percentiles, 0")
+  ## The left axis takes its own label function.
+  built <- ggplot2::ggplot_build(plot_calibration_replicates(
+    v * 100,
+    refs,
+    axis_label = function(x) paste0(x, " ha")
+  ))
+  expect_true(all(grepl(" ha$", stats::na.omit(built$layout$panel_params[[1]]$y$get_labels()))))
+  ## The right-hand axis is muted grey, and a caller's theme can restyle it.
+  colour_of <- function(gg) {
+    g <- ggplot2::ggplotGrob(gg)
+    found <- character(0)
+    walk <- function(x, col) {
+      col <- x$gp$col %||% col
+      if (!is.null(x$label) && any(grepl("95th percentile", x$label))) {
+        found <<- c(found, col)
+      }
+      kids <- c(if (inherits(x, "gtable")) x$grobs, x$children)
+      for (k in kids) {
+        walk(k, col)
+      }
+    }
+    walk(g, NA_character_)
+    unique(found)
+  }
+  expect_identical(colour_of(plot_calibration_replicates(v, refs)), pal[["muted"]])
+  expect_identical(
+    colour_of(
+      plot_calibration_replicates(v, refs) +
+        ggplot2::theme(axis.text.y.right = ggplot2::element_text(colour = "black"))
+    ),
+    "black"
+  )
+  ## A floor without references draws the box alone from the floor.
+  built <- ggplot2::ggplot_build(plot_calibration_replicates(v, floor = 0))
+  expect_equal(built$layout$panel_params[[1]]$y.range, c(0, 39 * 1.05))
+  ## Data below the floor stop the plot rather than vanish.
+  expect_error(plot_calibration_replicates(c(-1, v), refs, floor = 0), "below `floor`")
+  ## A value below the floor by rounding only is drawn.
+  built <- expect_no_warning(ggplot2::ggplot_build(plot_calibration_replicates(
+    c(-1e-12, v),
+    refs,
+    floor = 0
+  )))
+  ## It is drawn at the floor, as a replicate beyond the lower whisker.
+  expect_true(0 %in% built$data[[3]]$y)
 })
 
 ## Two groups: A with draws on both sides, B with a single recorded value and an interval.

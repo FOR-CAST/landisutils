@@ -807,7 +807,10 @@ replicate_percentile <- function(sim, x) {
 #' median, whiskers at `whiskers`, the replicates beyond them as dots), with
 #' each reference beside it in a column of its own, labelled with its value and
 #' its [replicate_percentile()] among the replicates. Dashed lines at the
-#' whiskers' ends run across the panel, so each reference reads against them.
+#' whiskers' ends run across the panel, labelled on its right-hand axis, so
+#' each reference reads against them. Each reference's label stacks away from
+#' the nearer line, with room added above or below the data for a reference
+#' beyond a line.
 #'
 #' Whether the whiskers are an acceptance range or only a spread is the
 #' caller's to say: a calibration that scores pooled statistics, not
@@ -816,10 +819,35 @@ replicate_percentile <- function(sim, x) {
 #' @param values Numeric, one value per replicate.
 #' @param references Optional data frame with `name` and `value`, one row per
 #'   reference value (a recorded value, a target), in the order to draw them.
+#'   Optional columns: `percentile`, the percentile to print instead of the
+#'   computed one (`NA` leaves the percentile out of that reference's label),
+#'   and `note`, a last line for the label (`NA` or `""` for none).
 #' @param whiskers See [calibration_box_stats()].
 #' @param label Optional function turning a value into its label text; the
 #'   default prints three significant figures. Units are the caller's.
 #' @param name The label of the replicates' column.
+#' @param line_label Optional function turning a whisker end into the text of
+#'   its right-hand axis label; defaults to `label`.
+#' @param floor Optional lower bound of the vertical axis, such as 0 for a
+#'   quantity that cannot be negative. The axis then starts there, with no
+#'   break below it, and room is added below it only for a reference below the
+#'   lower line. A replicate or reference below `floor` (beyond rounding) is
+#'   an error. Without it the axis is fitted to the data.
+#' @param sizes Optional named numeric overriding the default sizes:
+#'   `reference` (the references' points, 4.2), `outlier` (the replicates
+#'   beyond the whiskers, 2.4) and `text` (the references' labels, 3.5).
+#' @param legend Optional named character, `simulated` and `reference`: draws
+#'   a one-column legend with these labels for the replicates beyond the
+#'   whiskers and the references' points. An entry shows only when its points
+#'   are drawn. Without it there is no legend.
+#' @param axis_label Optional function for the left axis's labels, such as
+#'   `scales::label_comma()`; without it, ggplot2 formats them.
+#'
+#' @details The lines' labels are the y scale's secondary axis, so adding
+#'   another y scale to the plot drops them; format the left axis with
+#'   `axis_label` instead. Without `legend` the points' colours are fixed; with
+#'   it, the plot holds a colour scale for them. `floor` needs the scales
+#'   package.
 #'
 #' @returns A ggplot object with no title or axis titles.
 #'
@@ -837,26 +865,93 @@ plot_calibration_replicates <- function(
   references = NULL,
   whiskers = c(0.05, 0.95),
   label = NULL,
-  name = "Simulated"
+  name = "Simulated",
+  line_label = NULL,
+  floor = NULL,
+  sizes = NULL,
+  legend = NULL,
+  axis_label = NULL
 ) {
   .need("ggplot2", "plot_calibration_replicates()")
+  if (!is.null(floor)) {
+    .need("scales", "plot_calibration_replicates(floor = )")
+  }
   bad_ref <- !is.null(references) &&
     (!is.data.frame(references) || !all(c("name", "value") %in% names(references)))
   if (bad_ref) {
     stop("`references` must be a data frame with `name` and `value`.", call. = FALSE)
   }
+  if (!is.null(floor) && (!is.numeric(floor) || length(floor) != 1L || !is.finite(floor))) {
+    stop("`floor` must be one finite number.", call. = FALSE)
+  }
+  size <- c(reference = 4.2, outlier = 2.4, text = 3.5)
+  unknown <- setdiff(names(sizes), names(size))
+  if (length(unknown) || (length(sizes) && is.null(names(sizes)))) {
+    stop("`sizes` takes only `reference`, `outlier` and `text`, by name.", call. = FALSE)
+  }
+  if (length(sizes) && (!is.numeric(sizes) || !all(is.finite(sizes) & sizes > 0))) {
+    stop("`sizes` must be positive numbers.", call. = FALSE)
+  }
+  size[names(sizes)] <- sizes
+  legend_ok <- is.character(legend) &&
+    length(legend) == 2L &&
+    setequal(names(legend), c("simulated", "reference")) &&
+    !anyNA(legend)
+  if (!is.null(legend) && !legend_ok) {
+    stop("`legend` must be a character vector named `simulated` and `reference`.", call. = FALSE)
+  }
+  if (!is.null(axis_label) && !is.function(axis_label)) {
+    stop("`axis_label` must be a function.", call. = FALSE)
+  }
+  pct_given <- !is.null(references) && "percentile" %in% names(references)
+  if (pct_given) {
+    p <- references[["percentile"]]
+    if (!(is.numeric(p) || all(is.na(p)))) {
+      stop("`references$percentile` must be numeric (NA leaves it out).", call. = FALSE)
+    }
+    p <- as.numeric(p)
+    if (any(is.finite(p) & (p < 0 | p > 100))) {
+      stop("`references$percentile` must lie between 0 and 100.", call. = FALSE)
+    }
+  }
+  ## Below the floor by more than rounding is an error; within rounding, a value is drawn at it.
+  if (!is.null(floor)) {
+    low <- floor - sqrt(.Machine$double.eps) * max(1, abs(floor))
+    if (any(c(values, references$value) < low, na.rm = TRUE)) {
+      stop("A replicate or reference lies below `floor`, which would hide it.", call. = FALSE)
+    }
+    values[values < floor & !is.na(values)] <- floor
+    if (!is.null(references)) {
+      references$value[references$value < floor & !is.na(references$value)] <- floor
+    }
+  }
   label <- label %||% function(v) format(signif(v, 3), trim = TRUE, drop0trailing = TRUE)
+  line_label <- line_label %||% label
   pal <- calibration_plot_palette()
   box <- calibration_box_stats(values, whiskers)
   n_ref <- if (is.null(references)) 0L else nrow(references)
   ref <- if (n_ref > 0L) {
+    pct <- if (pct_given) {
+      as.numeric(references[["percentile"]])
+    } else {
+      replicate_percentile(values, references$value)
+    }
+    note <- if ("note" %in% names(references)) {
+      as.character(references[["note"]])
+    } else {
+      NA_character_
+    }
     data.frame(
       x = 1L + seq_len(n_ref),
       y = references$value,
-      text = sprintf(
-        "%s\n%s percentile\nof the replicates",
+      text = paste0(
         label(references$value),
-        .calibration_ordinal(replicate_percentile(values, references$value))
+        ifelse(
+          is.finite(pct),
+          sprintf("\n%s percentile\nof the replicates", .calibration_ordinal(pct)),
+          ""
+        ),
+        ifelse(is.na(note) | !nzchar(note), "", paste0("\n", note))
       )
     )
   }
@@ -865,10 +960,85 @@ plot_calibration_replicates <- function(
     text = sprintf(
       "%s percentile, %s",
       .calibration_ordinal(100 * whiskers),
-      label(c(box$stats$ymin, box$stats$ymax))
+      line_label(c(box$stats$ymin, box$stats$ymax))
     )
   )
-  right <- n_ref + 1.6
+  ## Whisker ends that coincide get one axis label, not two drawn over each other.
+  axis_ends <- if (isTRUE(all.equal(ends$y[[1]], ends$y[[2]]))) {
+    data.frame(
+      y = ends$y[[1]],
+      text = sprintf(
+        "%s and %s percentiles, %s",
+        .calibration_ordinal(100 * whiskers[[1]]),
+        .calibration_ordinal(100 * whiskers[[2]]),
+        line_label(ends$y[[1]])
+      )
+    )
+  } else {
+    ends
+  }
+  ## Room right of the last reference for its label; with none, the box alone.
+  right <- if (n_ref > 0L) n_ref + 1.7 else 1.5
+  ## Each reference's label stacks away from the nearer dashed line, so it does not run across it:
+  ## up from a reference above the lower line and nearer it, or above the upper line; down from one
+  ## below the upper line and nearer it, or below the lower line. Room is added at the top or the
+  ## bottom for a label beyond a line. The lines themselves are labelled on a right-hand axis,
+  ## outside the panel, so no label meets the data.
+  above <- n_ref > 0L && any(ref$y > ends$y[[2]], na.rm = TRUE)
+  below <- n_ref > 0L && any(ref$y < ends$y[[1]], na.rm = TRUE)
+  if (n_ref > 0L) {
+    near_hi <- abs(ref$y - ends$y[[2]]) < abs(ref$y - ends$y[[1]])
+    down <- ref$y < ends$y[[1]] | (near_hi & ref$y <= ends$y[[2]])
+    ref$vjust <- ifelse(down %in% TRUE, 1, 0)
+  }
+  sec <- ggplot2::sec_axis(~., breaks = axis_ends$y, labels = axis_ends$text)
+  axis_label <- axis_label %||% ggplot2::waiver()
+  y_scale <- if (is.null(floor)) {
+    ggplot2::scale_y_continuous(
+      labels = axis_label,
+      expand = ggplot2::expansion(mult = c(if (below) 0.25 else 0.02, if (above) 0.25 else 0.06)),
+      sec.axis = sec
+    )
+  } else {
+    ## From the floor, as the data's top above it plus 5 %, raised by a fifth for a label above the
+    ## upper line; for one below the lower line, a fifth of that again below the floor, where the
+    ## axis has no breaks.
+    shown <- c(values, ref$y)
+    shown <- shown[is.finite(shown)]
+    top <- floor + (max(c(shown, floor)) - floor) * 1.05
+    ## Everything at the floor (a run that burned nothing) still needs a span to draw.
+    if (!(top > floor)) {
+      top <- floor + 1
+    }
+    if (above) {
+      top <- floor + (top - floor) * 1.2
+    }
+    bottom <- if (below) floor - 0.2 * (top - floor) else floor
+    breaks <- scales::breaks_extended()(c(bottom, top))
+    ggplot2::scale_y_continuous(
+      breaks = breaks[breaks >= floor],
+      labels = axis_label,
+      limits = c(bottom, top),
+      expand = ggplot2::expansion(0),
+      sec.axis = sec
+    )
+  }
+  ## With a legend the points' colours are mapped to a scale; without one they are fixed, so the
+  ## plot holds no colour scale for a caller's own to collide with.
+  keys <- c(if (length(box$out)) "simulated", if (n_ref > 0L) "reference")
+  mapped <- !is.null(legend)
+  point_layer <- function(data, key, colour, size) {
+    data$key <- rep(key, nrow(data))
+    if (mapped) {
+      ggplot2::geom_point(
+        data = data,
+        ggplot2::aes(.data$x, .data$y, colour = .data$key),
+        size = size
+      )
+    } else {
+      ggplot2::geom_point(data = data, ggplot2::aes(.data$x, .data$y), colour = colour, size = size)
+    }
+  }
   gg <- ggplot2::ggplot() +
     ggplot2::geom_hline(
       data = ends,
@@ -876,14 +1046,6 @@ plot_calibration_replicates <- function(
       colour = pal[["simulated"]],
       linewidth = 0.4,
       linetype = "22"
-    ) +
-    ggplot2::geom_text(
-      data = ends,
-      ggplot2::aes(x = right - 0.05, y = .data$y, label = .data$text),
-      hjust = 1,
-      vjust = -0.4,
-      size = 3.4,
-      colour = pal[["muted"]]
     ) +
     ggplot2::geom_boxplot(
       data = cbind(x = 1, box$stats),
@@ -903,27 +1065,37 @@ plot_calibration_replicates <- function(
       colour = pal[["simulated"]],
       linewidth = 0.8
     ) +
-    ggplot2::geom_point(
-      data = data.frame(x = rep(1, length(box$out)), y = box$out),
-      ggplot2::aes(.data$x, .data$y),
-      colour = pal[["simulated"]],
-      size = 2.4
+    point_layer(
+      data.frame(x = rep(1, length(box$out)), y = box$out),
+      "simulated",
+      pal[["simulated"]],
+      size[["outlier"]]
     )
   if (n_ref > 0L) {
     gg <- gg +
-      ggplot2::geom_point(
-        data = ref,
-        ggplot2::aes(.data$x, .data$y),
-        colour = pal[["observed"]],
-        size = 4.2
-      ) +
+      point_layer(ref, "reference", pal[["observed"]], size[["reference"]]) +
       ggplot2::geom_text(
         data = ref,
-        ggplot2::aes(.data$x, .data$y, label = .data$text),
+        ggplot2::aes(.data$x, .data$y, label = .data$text, vjust = .data$vjust),
         hjust = -0.18,
-        size = 3.5,
+        size = size[["text"]],
         lineheight = 0.9,
         colour = pal[["muted"]]
+      )
+  }
+  if (mapped) {
+    ## The legend lists only the entries whose points are drawn; with none, there is no legend.
+    legend_guide <- "none"
+    if (length(keys)) {
+      legend_guide <- ggplot2::guide_legend(ncol = 1)
+    }
+    gg <- gg +
+      ggplot2::scale_colour_manual(
+        values = c(simulated = pal[["simulated"]], reference = pal[["observed"]]),
+        breaks = keys,
+        labels = unname(legend[keys]),
+        name = NULL,
+        guide = legend_guide
       )
   }
   gg +
@@ -933,10 +1105,13 @@ plot_calibration_replicates <- function(
       limits = c(0.5, right),
       expand = ggplot2::expansion(0)
     ) +
-    ggplot2::scale_y_continuous(expand = ggplot2::expansion(mult = c(0.02, 0.06))) +
+    y_scale +
     ggplot2::labs(x = NULL, y = NULL) +
     .calibration_theme() +
-    ggplot2::theme(panel.grid.major.x = ggplot2::element_blank())
+    ggplot2::theme(
+      panel.grid.major.x = ggplot2::element_blank(),
+      axis.text.y.right = ggplot2::element_text(colour = pal[["muted"]])
+    )
 }
 
 #' Plot observed against simulated spreads, group by group
