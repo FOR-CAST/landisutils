@@ -4,7 +4,7 @@
 \alias{landCoverChange}
 \title{Construct a Land Cover Change for a \code{\link[=landUseType]{landUseType()}}}
 \usage{
-landCoverChange(type, repeatHarvest = FALSE, cohorts = NULL)
+landCoverChange(type, repeatHarvest = FALSE, cohorts = NULL, plant = NULL)
 }
 \arguments{
 \item{type}{Character. One of \code{"NoChange"}, \code{"RemoveTrees"},
@@ -14,7 +14,10 @@ landCoverChange(type, repeatHarvest = FALSE, cohorts = NULL)
 removal/defoliation is re-applied each timestep.}
 
 \item{cohorts}{(Required for \code{"RemoveTrees"} / \code{"InsectDefoliation"})
-List of \code{CohortSelector} objects (see \code{\link[=cohortSelector]{cohortSelector()}}).}
+List of \code{CohortSelector} objects (see \code{\link[=cohortSelector]{cohortSelector()}}), one per species.}
+
+\item{plant}{(Optional, \code{"RemoveTrees"} / \code{"InsectDefoliation"} only)
+Character vector of species codes to plant after this change, each once.}
 }
 \value{
 A list of class \code{"LandCoverChange"}.

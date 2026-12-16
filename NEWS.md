@@ -1,3 +1,15 @@
+# landisutils 0.0.202
+
+## Extension inputs
+
+* `landUseType()` checks its values against Land Use Plus's parser. `mapCode` must be a whole number from 0 to 65535; 0 used to be refused, though Land Use Plus reads it like any other code. The name must not contain `<<` or end in a backslash, and a `"` in it is escaped. A change type listed twice stops. `plant` now goes to the last change and stops when that change is `NoChange`.
+* `landCoverChange()` gains `plant`, for `RemoveTrees` and `InsectDefoliation` changes; it is written straight after the change's cohort lines, the only place Land Use Plus reads it. A species listed twice in the cohorts or in `plant` stops. `cohortSelector()` needs at least one age range, whole ages with 1 <= low <= high <= 65535, ranges that do not overlap, and percentages from 0 to 100.
+* `LandUsePlus` requires unique land-use names and map codes, an `InputMaps` template with `{timestep}` and no other variable, and log and script paths that are not blank. `$write()` warns when only one of `ExternalScript` and `ExternalExecutable` is set, as Land Use Plus then runs no script, and registers the land-use maps it finds with the extension's input files.
+* `ForestRoadsSimulation` checks its values against Forest Roads' parser: whole numbers of 0 or more for `SkiddingDistance`, the looping settings and the water costs; costs that are finite and 0 or more; `none` in any case for an unused optional raster; elevation cost ranges that each start where the one before ends; road-type IDs listed once per table, with `costMultiplier` increasing down the table; and an output map name of 4 characters or more. `elevationCostRange()` needs whole bounds, the lower below the upper, and a finite cost. With wood flux, `$write()` stops unless each road type's flux range is above its minimum and starts where the one before ends. It warns about a `LoopingMaxCost` of 0, a looping percentage above 100, the `Random` heuristic, with which this Forest Roads release builds no roads, an output map name not ending in `.tif` (naming the file Forest Roads writes instead), and a road ID in both road-type tables.
+* `validate_landis_scenario()` checks Land Use Plus and Forest Roads against the rest of the scenario:
+  - Land Use Plus: species in cohort and `Plant` lines must be core species. A land-use map must exist for year 0 and each `Timestep` up to `Duration`, of a pixel type LANDIS-II reads and the size of the ecoregions map, with only declared map codes on active cells. Land Use Plus does not check the size: it reads land uses for the wrong cells and runs on.
+  - Forest Roads: an initial road network with no exit road ID stops. Slopes and fine elevations on buildable cells outside every elevation cost range stop, where the maps leave no doubt. Road codes on active cells that are in neither road-type table warn, and so does Forest Roads without Biomass Harvest, as it then builds no roads.
+
 # landisutils 0.0.201
 
 ## Extension inputs

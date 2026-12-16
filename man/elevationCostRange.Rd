@@ -7,7 +7,8 @@
 elevationCostRange(lower, upper, value)
 }
 \arguments{
-\item{lower, upper}{Numeric. Inclusive elevation thresholds (m).}
+\item{lower, upper}{Integer. Thresholds, whole numbers with \code{lower < upper};
+the range holds values from \code{lower} up to, but not including, \code{upper}.}
 
 \item{value}{Numeric. Additive (for \code{CoarseElevationCosts}) or
 multiplicative (for \code{FineElevationCosts}) cost.}

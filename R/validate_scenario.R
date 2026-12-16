@@ -199,7 +199,12 @@ landis_directive <- function(file, directive, default = NA_character_) {
 #'     Land Use Plus `InsectDefoliation` change would turn into whole-cohort
 #'     removal. For Magic Harvest, that the scenario has a Biomass Harvest and
 #'     that the file it re-reads is one. Prescriptions that would never harvest
-#'     are warnings.
+#'     are warnings. For Land Use Plus, the species it names, and a land-use
+#'     map for every year it runs: there, readable, the size of the ecoregions
+#'     map, and holding only its map codes on active cells. For Forest Roads,
+#'     an exit road in the initial road network, and elevation cost tables
+#'     that cover the slopes and fine elevations of buildable cells; no Biomass
+#'     Harvest, and road codes in neither road table, are warnings.
 #' }
 #'
 #' @section Detecting a mirrored map:
@@ -985,6 +990,23 @@ validate_landis_scenario <- function(
       )
     } else if (ext == "Magic Harvest") {
       problems <- c(problems, .landis_check_magic_harvest(path, cfg, exts))
+    } else if (ext == "Land Use") {
+      problems <- c(
+        problems,
+        .landis_check_land_use(
+          path,
+          cfg,
+          refs,
+          masks,
+          core("Species"),
+          fs::path(path, scenario_file)
+        )
+      )
+    } else if (ext == "Forest Roads Simulation") {
+      problems <- c(
+        problems,
+        .landis_check_forest_roads(path, cfg, refs, masks, fs::path(path, scenario_file), exts)
+      )
     } else if (ext == "Biomass Succession") {
       problems <- c(
         problems,
@@ -4185,4 +4207,251 @@ InitialDeadCoarseRootsMapName  0       50000   FALSE  FALSE
     }
   }
   out
+}
+
+## Land Use Plus (LUP 48bd05c) against the rest of the scenario. The species its cohort and Plant
+## lines name must be core species (Library-Site-Harvest 525e886 src/BasicParameterParser.cs:89-98,
+## 377-415). src/Main.cs:152-176 reads the `InputMaps` map for year 0 and each Timestep up to
+## Duration: each must be there, readable, the size of the ecoregions map, and hold only declared
+## map codes on active cells. A `<<` comment and what follows it on a line is left out.
+.landis_check_land_use <- function(path, cfg, refs, masks, species_file, scenario) {
+  p <- .landisProblems()
+  file <- fs::path(path, cfg)
+  rows <- lapply(.landis_config_section(file, "LandisData") %||% list(), function(x) {
+    x[seq_len(match(TRUE, startsWith(x, "<<"), nomatch = length(x) + 1L) - 1L)]
+  })
+  keys <- c(
+    "Timestep",
+    "InputMaps",
+    "SiteLog",
+    "ExternalScript",
+    "ExternalExecutable",
+    "LandUse",
+    "MapCode",
+    "AllowHarvest?",
+    "PreventEstablishment",
+    "LandCoverChange",
+    "RepeatHarvest?",
+    "Plant"
+  )
+  codes <- numeric(0)
+  spp <- character(0)
+  in_list <- FALSE
+  for (x in Filter(length, rows)) {
+    k <- x[[1L]]
+    if (k == "LandCoverChange") {
+      in_list <- isTRUE(x[2L] %in% c("RemoveTrees", "InsectDefoliation"))
+    } else if (k == "Plant") {
+      spp <- c(spp, x[-1L])
+      in_list <- FALSE
+    } else if (k == "MapCode") {
+      codes <- c(codes, suppressWarnings(as.numeric(x[2L])))
+      in_list <- FALSE
+    } else if (k %in% keys) {
+      in_list <- in_list && k == "RepeatHarvest?"
+    } else if (in_list) {
+      spp <- c(spp, k)
+    }
+  }
+  if (!is.na(species_file)) {
+    bad <- unique(setdiff(spp, .landis_species_codes(species_file)))
+    p$add(rep(TRUE, length(bad)), "species not in the species file", bad)
+  }
+
+  template <- landis_directive(file, "InputMaps")
+  ts <- suppressWarnings(as.numeric(landis_directive(file, "Timestep")))
+  duration <- suppressWarnings(as.numeric(landis_directive(scenario, "Duration")))
+  em <- .landis_eco_mask(refs, masks)
+  if (!is.na(template) && isTRUE(ts >= 1 && duration >= 0)) {
+    years <- seq(0, duration, by = ts)
+    maps <- vapply(
+      years,
+      function(y) gsub("{timestep}", format(y, scientific = FALSE), template, fixed = TRUE),
+      ""
+    )
+    here <- fs::file_exists(fs::path(path, maps))
+    p$add(!here, "land-use maps not found", maps, paste("year", years))
+    type <- size <- unknown <- rep(NA_character_, length(maps))
+    for (i in which(here)) {
+      f <- fs::path(path, maps[[i]])
+      r <- suppressWarnings(tryCatch(terra::rast(f), error = function(e) NULL))
+      if (is.null(r)) {
+        type[[i]] <- "cannot be opened"
+        next
+      }
+      dt <- terra::datatype(r)[[1L]]
+      if (!dt %in% .LANDIS_DATATYPES) {
+        type[[i]] <- dt
+      }
+      if (is.null(em)) {
+        next
+      }
+      if (terra::nrow(r) != em$nrow || terra::ncol(r) != em$ncol) {
+        size[[i]] <- paste0(terra::nrow(r), "x", terra::ncol(r))
+        next
+      }
+      v <- .landis_raw_values(f)
+      if (!is.null(v) && length(v) == length(em$mask)) {
+        u <- unique(v[em$mask])
+        u <- u[!u %in% codes]
+        if (length(u) > 0L) unknown[[i]] <- toString(u[order(u)])
+      }
+    }
+    p$add(!is.na(type), "land-use maps of a pixel type LANDIS-II cannot read", maps, type)
+    ## Main.cs:162-166 reads one value per site in row order, with no size check: a map of another
+    ## size runs to the end, with land uses taken from the wrong cells or from no cell at all.
+    p$add(
+      !is.na(size),
+      paste0(
+        "land-use maps whose size differs from the ecoregions map (",
+        em$nrow,
+        "x",
+        em$ncol,
+        "; LANDIS-II does not check and reads land uses for the wrong cells)"
+      ),
+      maps,
+      size
+    )
+    p$add(!is.na(unknown), "codes on active cells that no land use has", maps, unknown)
+  }
+  paste0(cfg, ": ", p$messages(), recycle0 = TRUE)
+}
+
+## Forest Roads (FRS b2f1345) against the rest of the scenario.
+## - Without Biomass Harvest, which registers Harvest.TimeOfLastEvent when it loads (Library-
+##   Harvest-Mgmt src/SiteVars.cs:98), Forest Roads builds no roads and says so (PlugIn.cs:97-103).
+## - Initialize stops when no cell of the initial road network holds an exit road ID (PlugIn.cs:
+##   105-111, RoadType.cs:21-27); a code in neither road table is no road.
+## - The cost lookup stops on a slope or fine elevation outside every range (ElevationCostRanges.cs:
+##   69-76), computed as MapManager.cs:277-345 does on buildable cells that are not coarse water,
+##   with negative raster values read as 0 (:133-136). Only active cells are checked. The slope to
+##   an inactive neighbour cannot be known here, so a cell with one is checked only for a slope
+##   that is already above every range.
+.landis_check_forest_roads <- function(path, cfg, refs, masks, scenario, exts) {
+  p <- .landisProblems()
+  file <- fs::path(path, cfg)
+  warn <- function(...) warning(cfg, ": ", ..., call. = FALSE)
+  done <- function() paste0(cfg, ": ", p$messages(), recycle0 = TRUE)
+  if (!"Biomass Harvest" %in% exts) {
+    warn("no Biomass Harvest, so Forest Roads builds no roads")
+  }
+  em <- .landis_eco_mask(refs, masks)
+  if (is.null(em)) {
+    return(done())
+  }
+  given <- function(directive) {
+    m <- landis_directive(file, directive)
+    !is.na(m) && toupper(m) != "NONE"
+  }
+  read <- function(directive) {
+    m <- landis_directive(file, directive)
+    if (!given(directive) || !fs::file_exists(fs::path(path, m))) {
+      return(NULL)
+    }
+    v <- .landis_raw_values(fs::path(path, m))
+    if (is.null(v) || length(v) != length(em$mask)) {
+      return(NULL)
+    }
+    v[!is.na(v) & v < 0] <- 0
+    v
+  }
+
+  ## road IDs: the ID is the third column of RoadTypes with wood flux, else the first
+  flux <- tolower(landis_directive(file, "SimulationOfWoodFlux", "no")) %in% c("yes", "true")
+  rt <- .landis_config_section(file, "RoadTypes", "RoadTypesForExitingWood") %||% list()
+  ids <- suppressWarnings(as.numeric(vapply(rt, `[`, "", if (flux) 3L else 1L)))
+  ex <- .landis_config_section(file, "RoadTypesForExitingWood") %||% list()
+  ex <- suppressWarnings(as.numeric(vapply(ex, `[`, "", 1L)))
+  roads <- read("InitialRoadNetworkMap")
+  if (!is.null(roads) && length(ex) > 0L) {
+    p$add(
+      !any(roads %in% ex),
+      "no cell of the initial road network holds an exit road ID (RoadTypesForExitingWood)",
+      paste("exit IDs", toString(ex))
+    )
+    a <- roads[em$mask]
+    other <- unique(a[which(a != 0 & !a %in% c(ids, ex))])
+    if (length(other) > 0L) {
+      warn(
+        "road codes on active cells in neither RoadTypes nor RoadTypesForExitingWood, which ",
+        "Forest Roads reads as no road: ",
+        toString(sort(other))
+      )
+    }
+  }
+
+  zones <- read("RasterOfBuildableZones")
+  water <- if (given("CoarseWaterRaster")) read("CoarseWaterRaster") else 0
+  if (is.null(zones) || is.null(water)) {
+    return(done())
+  }
+  target <- em$mask & zones != 0 & water == 0
+  target <- !is.na(target) & target
+  covered <- function(x, tbl) {
+    lo <- suppressWarnings(as.numeric(vapply(tbl, `[`, "", 1L)))
+    hi <- suppressWarnings(as.numeric(vapply(tbl, `[`, "", 2L)))
+    if (length(lo) == 0L || anyNA(c(lo, hi))) {
+      return(NULL)
+    }
+    ok <- rep(FALSE, length(x))
+    for (j in seq_along(lo)) {
+      ok <- ok | (x >= lo[[j]] & x < hi[[j]])
+    }
+    list(ok = ok, top = max(hi))
+  }
+  ## a raster with fractions or NaN is not checked: how LANDIS-II rounds them is not known here
+  whole <- function(v) !is.null(v) && !anyNA(v) && all(v == round(v))
+  report <- function(bad, what) {
+    u <- unique(signif(sort(bad), 4L))
+    p$add(rep(TRUE, length(u)), what, format(u, trim = TRUE, scientific = FALSE))
+  }
+
+  z <- if (given("CoarseElevationRaster")) read("CoarseElevationRaster")
+  cl <- suppressWarnings(as.numeric(landis_directive(scenario, "CellLength")))
+  tbl <- .landis_config_section(file, "CoarseElevationCosts", "FineElevationRaster")
+  if (whole(z) && isTRUE(cl > 0) && length(tbl) > 0L) {
+    nr <- em$nrow
+    nc <- em$ncol
+    zm <- matrix(z, nr, nc, byrow = TRUE)
+    am <- matrix(em$mask, nr, nc, byrow = TRUE)
+    lb <- matrix(0, nr, nc) ## highest slope to an active neighbour
+    open <- matrix(FALSE, nr, nc) ## has an inactive neighbour in the grid
+    for (dr in -1:1) {
+      for (dc in -1:1) {
+        r0 <- max(1L, 1L - dr)
+        r1 <- min(nr, nr - dr)
+        c0 <- max(1L, 1L - dc)
+        c1 <- min(nc, nc - dc)
+        if ((dr == 0L && dc == 0L) || r0 > r1 || c0 > c1) {
+          next
+        }
+        nz <- na <- matrix(NA, nr, nc)
+        nz[r0:r1, c0:c1] <- zm[(r0:r1) + dr, (c0:c1) + dc]
+        na[r0:r1, c0:c1] <- am[(r0:r1) + dr, (c0:c1) + dc]
+        s <- (abs(zm - nz) / (sqrt(dr^2 + dc^2) * cl)) * 100
+        use <- !is.na(na) & na
+        lb[use] <- pmax(lb[use], s[use])
+        open <- open | (!is.na(na) & !na)
+      }
+    }
+    lb <- as.vector(t(lb))
+    open <- as.vector(t(open))
+    cov <- covered(lb, tbl)
+    if (!is.null(cov)) {
+      bad <- target & ifelse(open, lb >= cov$top, !cov$ok)
+      report(lb[bad], "CoarseElevationCosts: slopes (%) on buildable cells outside every range")
+    }
+  }
+  fz <- if (given("FineElevationRaster")) read("FineElevationRaster")
+  tbl <- .landis_config_section(file, "FineElevationCosts", "CoarseWaterRaster")
+  if (whole(fz) && length(tbl) > 0L) {
+    cov <- covered(fz, tbl)
+    if (!is.null(cov)) {
+      report(
+        fz[target & !cov$ok],
+        "FineElevationCosts: fine elevations on buildable cells outside every range"
+      )
+    }
+  }
+  done()
 }

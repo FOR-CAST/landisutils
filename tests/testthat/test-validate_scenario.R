@@ -4169,3 +4169,337 @@ test_that("a time since the last fire with no fire extension warns", {
   v <- .validate_with_warnings(dir)
   expect_match(v$warnings, "TimeSinceLastFire but no fire extension.*: Fire$", all = FALSE)
 })
+
+## A Land Use Plus config and its maps for years 0, 5 and 10 (Duration 10), listed after Dynamic
+## Fuels. `maps` holds the land-use code of each cell by year; NULL leaves that year's map out.
+.add_land_use_plus <- function(dir, uses = NULL, maps = NULL) {
+  nr <- 6L
+  nc <- 5L
+  act <- as.vector(t(.landis_test_mask(nr, nc)))
+  ok <- ifelse(act, rep(c(1L, 2L), length.out = nr * nc), 0L)
+  maps <- maps %||% list(`0` = ok, `5` = ok, `10` = ok)
+  fs::dir_create(fs::path(dir, "lu"))
+  for (y in names(maps)) {
+    if (!is.null(maps[[y]])) {
+      .landis_write_map(fs::path(dir, "lu", paste0("landuse-", y, ".tif")), maps[[y]], nr, nc)
+    }
+  }
+  writeLines(
+    c(
+      'LandisData  "Land Use"',
+      "Timestep    5",
+      "InputMaps    lu/landuse-{timestep}.tif",
+      uses %||%
+        c(
+          'LandUse    "forest"',
+          "MapCode    1",
+          "AllowHarvest?    yes",
+          "LandCoverChange    NoChange",
+          'LandUse    "cut"',
+          "MapCode    2",
+          "AllowHarvest?    yes",
+          "LandCoverChange    RemoveTrees",
+          "RepeatHarvest?    no",
+          "    abiebals 1-50(50%)",
+          "Plant    pinubank"
+        )
+    ),
+    fs::path(dir, "land-use.txt")
+  )
+  scen <- fs::path(dir, "scenario.txt")
+  s <- readLines(scen)
+  at <- grep("dynamic-fuels.txt", s, fixed = TRUE)
+  writeLines(append(s, '   "Land Use Change"    land-use.txt', after = at), scen)
+  invisible(dir)
+}
+
+test_that("a Land Use Plus scenario validates", {
+  skip_if_not_installed("terra")
+  dir <- .add_land_use_plus(local_landis_scenario())
+  expect_equal(.validate_with_warnings(dir), list(problems = character(0), warnings = character(0)))
+})
+
+test_that("Land Use Plus needs a readable map of its codes for every year it runs", {
+  skip_if_not_installed("terra")
+  ## LUP 48bd05c src/Main.cs:152-176 reads the map for year 0 and each Timestep, and stops on an
+  ## active site whose code no land use has
+  act <- as.vector(t(.landis_test_mask()))
+  bad <- ifelse(act, 1L, 0L)
+  bad[2] <- 7L
+  dir <- .add_land_use_plus(local_landis_scenario(), maps = list(`0` = NULL, `5` = bad, `10` = bad))
+  p <- validate_landis_scenario(dir, error = FALSE)
+  expect_match(
+    p,
+    "land-use.txt: land-use maps not found: lu/landuse-0.tif (year 0)",
+    fixed = TRUE,
+    all = FALSE
+  )
+  expect_match(
+    p,
+    "land-use.txt: codes on active cells that no land use has: lu/landuse-5.tif (7), lu/landuse-10.tif (7)",
+    fixed = TRUE,
+    all = FALSE
+  )
+
+  ## a map of another size or pixel type
+  dir <- .add_land_use_plus(local_landis_scenario())
+  .landis_write_map(fs::path(dir, "lu", "landuse-5.tif"), rep(1L, 35), 7L, 5L)
+  .landis_write_map(
+    fs::path(dir, "lu", "landuse-10.tif"),
+    ifelse(act, 1L, 0L),
+    6L,
+    5L,
+    datatype = "INT2U"
+  )
+  writeLines("not a map", fs::path(dir, "lu", "landuse-0.tif"))
+  p <- validate_landis_scenario(dir, error = FALSE)
+  expect_match(
+    p,
+    paste0(
+      "land-use maps whose size differs from the ecoregions map (6x5; LANDIS-II does not check ",
+      "and reads land uses for the wrong cells): lu/landuse-5.tif (7x5)"
+    ),
+    fixed = TRUE,
+    all = FALSE
+  )
+  expect_match(
+    p,
+    paste0(
+      "land-use maps of a pixel type LANDIS-II cannot read: lu/landuse-0.tif (cannot be opened), ",
+      "lu/landuse-10.tif (INT2U)"
+    ),
+    fixed = TRUE,
+    all = FALSE
+  )
+})
+
+test_that("Land Use Plus species must be in the species file", {
+  skip_if_not_installed("terra")
+  ## Library-Site-Harvest 525e886 src/BasicParameterParser.cs:89-98, 377-415
+  dir <- .add_land_use_plus(
+    local_landis_scenario(),
+    uses = c(
+      'LandUse    "cut"',
+      "MapCode    1",
+      "AllowHarvest?    yes",
+      "LandCoverChange    InsectDefoliation",
+      "    acersacc 1-50(50%) << not a core species",
+      "Plant    querrubr pinubank",
+      'LandUse    "other"',
+      "MapCode    2",
+      "AllowHarvest?    yes",
+      "LandCoverChange    NoChange"
+    )
+  )
+  expect_match(
+    validate_landis_scenario(dir, error = FALSE),
+    "land-use.txt: species not in the species file: acersacc, querrubr",
+    fixed = TRUE,
+    all = FALSE
+  )
+})
+
+## A Forest Roads config and its rasters, listed after Dynamic Fuels. `elev`, `roads`, `fine` and
+## `water` are cell values (row-major); `costs` and `fine_costs` are the cost-table rows. With
+## `wood_flux`, the road type's ID (1) is the third column, after its flux range.
+.add_forest_roads <- function(
+  dir,
+  elev = rep(100L, 30),
+  roads = c(5L, 1L, rep(0L, 28)),
+  fine = NULL,
+  costs = c("0    10    0", "10    1000    5"),
+  fine_costs = c("0    50    1"),
+  water = NULL,
+  wood_flux = FALSE
+) {
+  nr <- 6L
+  nc <- 5L
+  act <- as.vector(t(.landis_test_mask(nr, nc)))
+  .landis_write_map(fs::path(dir, "zones.tif"), ifelse(act, 1L, 0L), nr, nc)
+  .landis_write_map(fs::path(dir, "roads.tif"), roads, nr, nc)
+  .landis_write_map(fs::path(dir, "elev.tif"), elev, nr, nc)
+  if (!is.null(fine)) {
+    .landis_write_map(fs::path(dir, "fine.tif"), fine, nr, nc)
+  }
+  if (!is.null(water)) {
+    .landis_write_map(fs::path(dir, "water.tif"), water, nr, nc)
+  }
+  writeLines(
+    c(
+      'LandisData  "Forest Roads Simulation"',
+      "Timestep    10",
+      "HeuristicForNetworkConstruction    Closestfirst",
+      "SkiddingDistance    100",
+      "LoopingBehavior    no",
+      "OutputsOfRoadNetworkMaps    roads/roadNetwork.tif",
+      "OutputsOfRoadLog    roads/",
+      "RasterOfBuildableZones    zones.tif",
+      "InitialRoadNetworkMap    roads.tif",
+      "DistanceCost    1",
+      "CoarseElevationRaster    elev.tif",
+      "CoarseElevationCosts",
+      costs,
+      paste("FineElevationRaster   ", if (is.null(fine)) "none" else "fine.tif"),
+      if (!is.null(fine)) c("FineElevationCosts", fine_costs),
+      if (is.null(water)) {
+        "CoarseWaterRaster    none"
+      } else {
+        c("CoarseWaterRaster    water.tif", "CoarseWaterCost    1")
+      },
+      "FineWaterRaster    none",
+      "SoilsRaster    none",
+      "SimulationOfRoadAging    no",
+      paste("SimulationOfWoodFlux   ", if (wood_flux) "yes" else "no"),
+      "RoadTypes",
+      if (wood_flux) "0    100    1    1    main" else "1    1    main",
+      "RoadTypesForExitingWood",
+      "5    mill"
+    ),
+    fs::path(dir, "roads.txt")
+  )
+  scen <- fs::path(dir, "scenario.txt")
+  s <- readLines(scen)
+  at <- grep("dynamic-fuels.txt", s, fixed = TRUE)
+  writeLines(append(s, '   "Forest Roads Simulation"    roads.txt', after = at), scen)
+  invisible(dir)
+}
+
+test_that("a Forest Roads scenario with Biomass Harvest validates", {
+  skip_if_not_installed("terra")
+  dir <- .add_forest_roads(.add_biomass_harvest(local_landis_scenario()))
+  expect_equal(.validate_with_warnings(dir), list(problems = character(0), warnings = character(0)))
+})
+
+test_that("Forest Roads without a harvest extension, or with no exit road, is reported", {
+  skip_if_not_installed("terra")
+  ## FRS b2f1345 PlugIn.cs:97-103: no Harvest.TimeOfLastEvent, no roads; :105-111 stops without an
+  ## exit road
+  dir <- .add_forest_roads(local_landis_scenario(), roads = c(9L, 1L, rep(0L, 28)))
+  v <- .validate_with_warnings(dir)
+  expect_match(
+    v$problems,
+    "roads.txt: no cell of the initial road network holds an exit road ID (RoadTypesForExitingWood)",
+    fixed = TRUE,
+    all = FALSE
+  )
+  expect_match(
+    v$warnings,
+    "roads.txt: no Biomass Harvest, so Forest Roads builds no roads",
+    fixed = TRUE,
+    all = FALSE
+  )
+  expect_match(
+    v$warnings,
+    "roads.txt: road codes on active cells in neither RoadTypes nor RoadTypesForExitingWood, which Forest Roads reads as no road: 9",
+    fixed = TRUE,
+    all = FALSE
+  )
+})
+
+test_that("Forest Roads elevation cost tables must cover the landscape", {
+  skip_if_not_installed("terra")
+  ## FRS MapManager.cs:277-345, ElevationCostRanges.cs:69-76: the lookup stops on a value outside
+  ## every range. Cell (2, 2) is active with active neighbours; a step of 100 to (2, 3) is a slope
+  ## of 100%
+  elev <- rep(100L, 30)
+  elev[8] <- 200L
+  dir <- .add_forest_roads(
+    .add_biomass_harvest(local_landis_scenario()),
+    elev = elev,
+    costs = c("0    10    0", "10    50    5")
+  )
+  expect_match(
+    validate_landis_scenario(dir, error = FALSE),
+    "roads.txt: CoarseElevationCosts: slopes (%) on buildable cells outside every range: 70.71, 100",
+    fixed = TRUE,
+    all = FALSE
+  )
+  ## a flat cell whose neighbours are all active has a slope of 0
+  dir <- .add_forest_roads(
+    .add_biomass_harvest(local_landis_scenario()),
+    costs = c("5    1000    0")
+  )
+  expect_match(
+    validate_landis_scenario(dir, error = FALSE),
+    "roads.txt: CoarseElevationCosts: slopes (%) on buildable cells outside every range: 0",
+    fixed = TRUE,
+    all = FALSE
+  )
+  fine <- rep(10L, 30)
+  fine[7] <- 60L
+  dir <- .add_forest_roads(.add_biomass_harvest(local_landis_scenario()), fine = fine)
+  expect_match(
+    validate_landis_scenario(dir, error = FALSE),
+    "roads.txt: FineElevationCosts: fine elevations on buildable cells outside every range: 60",
+    fixed = TRUE,
+    all = FALSE
+  )
+})
+
+test_that("Forest Roads checks read road IDs and coarse water as Forest Roads does", {
+  skip_if_not_installed("terra")
+  ## with wood flux the ID follows the flux range (FRS RoadCatalogue.cs:104-113): code 1 is a road
+  dir <- .add_forest_roads(.add_biomass_harvest(local_landis_scenario()), wood_flux = TRUE)
+  expect_equal(.validate_with_warnings(dir), list(problems = character(0), warnings = character(0)))
+
+  ## MapManager.cs:277-345 leaves out coarse-water cells: here the 3x3 block around the 100% step
+  elev <- rep(100L, 30)
+  elev[8] <- 200L
+  water <- rep(0L, 30)
+  water[c(2:4, 7:9, 12:14)] <- 1L
+  dir <- .add_forest_roads(
+    .add_biomass_harvest(local_landis_scenario()),
+    elev = elev,
+    costs = c("0    10    0", "10    50    5"),
+    water = water
+  )
+  expect_equal(.validate_with_warnings(dir), list(problems = character(0), warnings = character(0)))
+})
+
+test_that("Forest Roads checks leave out maps and cost rows they cannot use", {
+  skip_if_not_installed("terra")
+  elev <- rep(100L, 30)
+  elev[8] <- 200L
+  costs <- c("0    10    0", "10    50    5")
+  ## a missing road network and a buildable-zone map of another size: the map checks report them
+  dir <- .add_forest_roads(
+    .add_biomass_harvest(local_landis_scenario()),
+    elev = elev,
+    roads = c(9L, rep(0L, 29)),
+    costs = costs
+  )
+  fs::file_delete(fs::path(dir, "roads.tif"))
+  .landis_write_map(fs::path(dir, "zones.tif"), rep(1L, 35), 7L, 5L)
+  p <- validate_landis_scenario(dir, error = FALSE)
+  expect_match(p, "roads.tif", fixed = TRUE, all = FALSE)
+  expect_match(p, "zones.tif", fixed = TRUE, all = FALSE)
+  expect_length(grep("exit road|CoarseElevationCosts", p, value = TRUE), 0L)
+
+  ## a cost table with a bound that is not a number is not checked, though slopes of 70.71 and 100
+  ## are above its last upper bound
+  dir <- .add_forest_roads(
+    .add_biomass_harvest(local_landis_scenario()),
+    elev = elev,
+    costs = c("0    10    0", "ten    50    5")
+  )
+  p <- validate_landis_scenario(dir, error = FALSE)
+  expect_length(grep("CoarseElevationCosts", p, value = TRUE), 0L)
+})
+
+test_that("Land Use Plus and Forest Roads map checks need a readable ecoregions map", {
+  skip_if_not_installed("terra")
+  act <- as.vector(t(.landis_test_mask()))
+  bad <- ifelse(act, 7L, 0L)
+  elev <- rep(100L, 30)
+  elev[8] <- 200L
+  dir <- .add_forest_roads(
+    .add_land_use_plus(local_landis_scenario(), maps = list(`0` = bad, `5` = bad, `10` = bad)),
+    elev = elev,
+    roads = c(9L, rep(0L, 29)),
+    costs = c("0    10    0", "10    50    5")
+  )
+  writeLines("not a map", fs::path(dir, "ecoregions.tif"))
+  v <- .validate_with_warnings(dir)
+  expect_length(grep("^(land-use|roads)[.]txt", v$problems, value = TRUE), 0L)
+  expect_equal(v$warnings, "roads.txt: no Biomass Harvest, so Forest Roads builds no roads")
+})
