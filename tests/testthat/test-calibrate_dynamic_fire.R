@@ -3545,6 +3545,11 @@ test_that("save_observed_fire_targets() writes the same bytes twice when compute
 
   ## the default still stamps the time
   expect_s3_class(readRDS(build(withr::local_tempfile(fileext = ".rds")))$computed_at, "POSIXct")
+
+  ## a date or a string would be stored as given and read back as something else
+  path <- withr::local_tempfile(fileext = ".rds")
+  expect_error(build(path, computed_at = "2026-12-16"), "must be POSIXct or NULL")
+  expect_false(file.exists(path))
 })
 
 test_that(".scenario_template_digest() tracks file CONTENTS, not names or mtimes", {
