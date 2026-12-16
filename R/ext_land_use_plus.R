@@ -549,12 +549,10 @@ insertCohortSelector <- function(sel) {
 }
 
 ## The files present for a `{timestep}` file-name template, relative to `dir`: each name with a
-## whole number in place of `{timestep}`. A template with `{timestep}` in its directory finds none.
+## whole number in place of `{timestep}`. A template with `{timestep}` in its directory finds none:
+## no directory has that name.
 .timestepFiles <- function(template, dir) {
-  sub <- if (is.null(template)) "{timestep}" else dirname(template)
-  if (grepl("{timestep}", sub, fixed = TRUE)) {
-    return(character(0))
-  }
+  sub <- dirname(template)
   esc <- gsub("([][{}()+*^$|\\\\?.])", "\\\\\\1", basename(template))
   rx <- paste0("^", gsub("\\{timestep\\}", "[0-9]+", esc, fixed = TRUE), "$")
   found <- list.files(file.path(dir, sub), pattern = rx)

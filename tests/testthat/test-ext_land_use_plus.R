@@ -405,4 +405,16 @@ testthat::test_that("LandUsePlus registers the land-use maps it finds", {
   )
   ext$write()
   testthat::expect_setequal(ext$files[-1], c("lu/landuse-0.tif", "lu/landuse-5.tif"))
+
+  ## with `{timestep}` in the directory the maps are not looked for
+  dir.create(file.path(tmp_pth, "lu-0"))
+  file.create(file.path(tmp_pth, "lu-0", "landuse.tif"))
+  ext <- LandUsePlus$new(
+    path = tmp_pth,
+    Timestep = 5L,
+    InputMaps = "lu-{timestep}/landuse.tif",
+    LandUses = landUseType("forest", 1L, changes = landCoverChange("NoChange"))
+  )
+  ext$write()
+  testthat::expect_identical(ext$files, "land-use.txt")
 })

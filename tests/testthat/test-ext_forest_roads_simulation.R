@@ -478,4 +478,13 @@ testthat::test_that("road types are ones the road catalogue accepts", {
     "road ID 1 is in both RoadTypes and RoadTypesForExitingWood",
     fixed = TRUE
   )
+  testthat::expect_warning(
+    .fr_new(
+      dir,
+      RoadTypes = list(roadType(1L, "a", 1), roadType(2L, "b", 2)),
+      RoadTypesForExitingWood = list(exitRoadType(1L, "mill"), exitRoadType(2L, "port"))
+    )$write(),
+    "road IDs 1, 2 are in both RoadTypes and RoadTypesForExitingWood",
+    fixed = TRUE
+  )
 })

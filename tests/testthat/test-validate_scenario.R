@@ -4251,6 +4251,7 @@ test_that("Land Use Plus needs a readable map of its codes for every year it run
     5L,
     datatype = "INT2U"
   )
+  writeLines("not a map", fs::path(dir, "lu", "landuse-0.tif"))
   p <- validate_landis_scenario(dir, error = FALSE)
   expect_match(
     p,
@@ -4263,7 +4264,10 @@ test_that("Land Use Plus needs a readable map of its codes for every year it run
   )
   expect_match(
     p,
-    "land-use maps of a pixel type LANDIS-II cannot read: lu/landuse-10.tif (INT2U)",
+    paste0(
+      "land-use maps of a pixel type LANDIS-II cannot read: lu/landuse-0.tif (cannot be opened), ",
+      "lu/landuse-10.tif (INT2U)"
+    ),
     fixed = TRUE,
     all = FALSE
   )
@@ -4295,15 +4299,18 @@ test_that("Land Use Plus species must be in the species file", {
   )
 })
 
-## A Forest Roads config and its rasters, listed after Dynamic Fuels. `elev`, `roads` and `fine`
-## are cell values (row-major); `costs` and `fine_costs` are the cost-table rows.
+## A Forest Roads config and its rasters, listed after Dynamic Fuels. `elev`, `roads`, `fine` and
+## `water` are cell values (row-major); `costs` and `fine_costs` are the cost-table rows. With
+## `wood_flux`, the road type's ID (1) is the third column, after its flux range.
 .add_forest_roads <- function(
   dir,
   elev = rep(100L, 30),
   roads = c(5L, 1L, rep(0L, 28)),
   fine = NULL,
   costs = c("0    10    0", "10    1000    5"),
-  fine_costs = c("0    50    1")
+  fine_costs = c("0    50    1"),
+  water = NULL,
+  wood_flux = FALSE
 ) {
   nr <- 6L
   nc <- 5L
@@ -4313,6 +4320,9 @@ test_that("Land Use Plus species must be in the species file", {
   .landis_write_map(fs::path(dir, "elev.tif"), elev, nr, nc)
   if (!is.null(fine)) {
     .landis_write_map(fs::path(dir, "fine.tif"), fine, nr, nc)
+  }
+  if (!is.null(water)) {
+    .landis_write_map(fs::path(dir, "water.tif"), water, nr, nc)
   }
   writeLines(
     c(
@@ -4331,13 +4341,17 @@ test_that("Land Use Plus species must be in the species file", {
       costs,
       paste("FineElevationRaster   ", if (is.null(fine)) "none" else "fine.tif"),
       if (!is.null(fine)) c("FineElevationCosts", fine_costs),
-      "CoarseWaterRaster    none",
+      if (is.null(water)) {
+        "CoarseWaterRaster    none"
+      } else {
+        c("CoarseWaterRaster    water.tif", "CoarseWaterCost    1")
+      },
       "FineWaterRaster    none",
       "SoilsRaster    none",
       "SimulationOfRoadAging    no",
-      "SimulationOfWoodFlux    no",
+      paste("SimulationOfWoodFlux   ", if (wood_flux) "yes" else "no"),
       "RoadTypes",
-      "1    1    main",
+      if (wood_flux) "0    100    1    1    main" else "1    1    main",
       "RoadTypesForExitingWood",
       "5    mill"
     ),
@@ -4420,4 +4434,72 @@ test_that("Forest Roads elevation cost tables must cover the landscape", {
     fixed = TRUE,
     all = FALSE
   )
+})
+
+test_that("Forest Roads checks read road IDs and coarse water as Forest Roads does", {
+  skip_if_not_installed("terra")
+  ## with wood flux the ID follows the flux range (FRS RoadCatalogue.cs:104-113): code 1 is a road
+  dir <- .add_forest_roads(.add_biomass_harvest(local_landis_scenario()), wood_flux = TRUE)
+  expect_equal(.validate_with_warnings(dir), list(problems = character(0), warnings = character(0)))
+
+  ## MapManager.cs:277-345 leaves out coarse-water cells: here the 3x3 block around the 100% step
+  elev <- rep(100L, 30)
+  elev[8] <- 200L
+  water <- rep(0L, 30)
+  water[c(2:4, 7:9, 12:14)] <- 1L
+  dir <- .add_forest_roads(
+    .add_biomass_harvest(local_landis_scenario()),
+    elev = elev,
+    costs = c("0    10    0", "10    50    5"),
+    water = water
+  )
+  expect_equal(.validate_with_warnings(dir), list(problems = character(0), warnings = character(0)))
+})
+
+test_that("Forest Roads checks leave out maps and cost rows they cannot use", {
+  skip_if_not_installed("terra")
+  elev <- rep(100L, 30)
+  elev[8] <- 200L
+  costs <- c("0    10    0", "10    50    5")
+  ## a missing road network and a buildable-zone map of another size: the map checks report them
+  dir <- .add_forest_roads(
+    .add_biomass_harvest(local_landis_scenario()),
+    elev = elev,
+    roads = c(9L, rep(0L, 29)),
+    costs = costs
+  )
+  fs::file_delete(fs::path(dir, "roads.tif"))
+  .landis_write_map(fs::path(dir, "zones.tif"), rep(1L, 35), 7L, 5L)
+  p <- validate_landis_scenario(dir, error = FALSE)
+  expect_match(p, "roads.tif", fixed = TRUE, all = FALSE)
+  expect_match(p, "zones.tif", fixed = TRUE, all = FALSE)
+  expect_length(grep("exit road|CoarseElevationCosts", p, value = TRUE), 0L)
+
+  ## a cost table with a bound that is not a number is not checked, though slopes of 70.71 and 100
+  ## are above its last upper bound
+  dir <- .add_forest_roads(
+    .add_biomass_harvest(local_landis_scenario()),
+    elev = elev,
+    costs = c("0    10    0", "ten    50    5")
+  )
+  p <- validate_landis_scenario(dir, error = FALSE)
+  expect_length(grep("CoarseElevationCosts", p, value = TRUE), 0L)
+})
+
+test_that("Land Use Plus and Forest Roads map checks need a readable ecoregions map", {
+  skip_if_not_installed("terra")
+  act <- as.vector(t(.landis_test_mask()))
+  bad <- ifelse(act, 7L, 0L)
+  elev <- rep(100L, 30)
+  elev[8] <- 200L
+  dir <- .add_forest_roads(
+    .add_land_use_plus(local_landis_scenario(), maps = list(`0` = bad, `5` = bad, `10` = bad)),
+    elev = elev,
+    roads = c(9L, rep(0L, 29)),
+    costs = c("0    10    0", "10    50    5")
+  )
+  writeLines("not a map", fs::path(dir, "ecoregions.tif"))
+  v <- .validate_with_warnings(dir)
+  expect_length(grep("^(land-use|roads)[.]txt", v$problems, value = TRUE), 0L)
+  expect_equal(v$warnings, "roads.txt: no Biomass Harvest, so Forest Roads builds no roads")
 })
