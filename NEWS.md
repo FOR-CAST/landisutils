@@ -1,3 +1,9 @@
+# landisutils 0.0.204
+
+## Extension inputs
+
+* Numeric extension settings must be finite. `Inf` and `-Inf` used to pass wherever a setting had no upper or lower bound, and were written as `Inf`, which LANDIS-II cannot read. This affected Dynamic Fire's `SeverityCalibrationFactor`; NECN's `InputCommunityMapFrequency`, `OutputMaps` frequencies and `VariableOverrides`; and Social Climate Fire's time-zero, prescribed-fire, ladder-fuel and suppression settings.
+
 # landisutils 0.0.203
 
 ## Calibration plots
