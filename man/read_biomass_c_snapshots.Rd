@@ -16,8 +16,9 @@ Each file must contain the ForCS per-cohort columns:
 \item{run_name}{Character. Scenario directory label attached as a \code{scenario} column.
 If \code{NULL} (default), \code{scenario} is set to \code{basename(dirname(dirname(paths[1])))}.}
 
-\item{cell_mask}{\code{data.frame} or \code{NULL}. If provided, must have integer columns \code{row}
-and \code{column} identifying the cells to \strong{retain} (all others are dropped).
+\item{cell_mask}{\code{data.frame} or \code{NULL}. If provided, must have whole-number columns
+\code{row} (below 2^22) and \code{column} (below 2^31)
+identifying the cells to \strong{retain} (all others are dropped).
 Use this to restrict results to the core study area when the simulation was
 run over a larger buffered extent.  The \code{row}/\code{column} values must correspond
 to 1-indexed raster coordinates within the \strong{buffered} simulation grid, not a
@@ -28,7 +29,8 @@ raster with the core study area boundary, then extract raster row/column.}
 \value{
 A \code{data.table} with columns
 \verb{scenario, replicate, Time, row, column, ecoregion, species, biomass}
-where \code{biomass} is total live biomass in Mg C ha^-1.
+where \code{biomass} is total live biomass in Mg C ha^-1, ordered by replicate (in
+the order of \code{paths}), then \verb{Time, row, column, ecoregion, species}.
 This is the canonical format accepted by all downstream functions
 (\code{\link[=leading_species]{leading_species()}}, \code{\link[=community_label]{community_label()}}, \code{\link[=biomass_landscape_summary]{biomass_landscape_summary()}}).
 }
@@ -36,7 +38,8 @@ This is the canonical format accepted by all downstream functions
 \strong{ForCS-specific fast path.} Reads one or more \code{log_BiomassC.csv} files
 (one per replicate) and returns per-cell, per-species total biomass at the
 requested snapshot years.
-Uses \code{awk} to pre-filter the files before parsing, keeping memory usage
+Arrow filters the files to \code{times} and \code{cell_mask} while reading them, and the
+cohorts are summed one block of the file at a time, keeping memory use
 manageable for large (multi-GB) CSV files.
 }
 \details{
@@ -48,6 +51,10 @@ For scenarios using a succession extension other than ForCS, use
 Biomass columns (\code{Wood}, \code{Leaf}, \code{CrsRoot}, \code{FineRoot}) are summed over all
 age cohorts of each species per cell, then converted from g C m^-2 to Mg C ha^-1
 (multiply by 0.01).
+
+A log from a ForCS run with a succession \code{Timestep} above 1 is refused: ForCS
+writes every cell's cohorts once per year of the timestep, all at the same
+\code{Time}, so their sum would count each cohort that many times.
 }
 \seealso{
 \code{\link[=read_biomass_output_rasters]{read_biomass_output_rasters()}} for the succession-agnostic alternative.
