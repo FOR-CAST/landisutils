@@ -83,6 +83,19 @@ testthat::test_that(".checkValue() names the range a value must fall in", {
     "x must be a whole number; got 1.5",
     fixed = TRUE
   )
+  ## LANDIS-II reads numbers with .NET's double.Parse and int.Parse (Library-Utilities 1293ebe,
+  ## src/input/InputValues.cs:22-36), which do not read the "Inf" R writes
+  testthat::expect_error(
+    chk(Inf, "x", lo = 0),
+    "x must be a finite number of 0 or more; got Inf",
+    fixed = TRUE
+  )
+  testthat::expect_error(chk(-Inf, "x"), "x must be a finite number; got -Inf", fixed = TRUE)
+  testthat::expect_error(
+    chk(Inf, "x", whole = TRUE),
+    "x must be a finite whole number; got Inf",
+    fixed = TRUE
+  )
 })
 
 ## The Landis.Utilities string reader (Library-Utilities 1293ebe, src/String.cs:50-96) reads a
