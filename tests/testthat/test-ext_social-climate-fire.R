@@ -373,6 +373,39 @@ testthat::test_that("SocialClimateFire refuses coefficients and scalars its pars
   )) {
     testthat::expect_error(ext[[case[[1L]]]] <- case[[2L]], case[[3L]], fixed = TRUE)
   }
+  ## the parser reads none of R's "Inf" or "-Inf" (Library-Utilities 1293ebe,
+  ## src/input/InputValues.cs:22-36)
+  for (f in c(
+    "TimeZeroPET",
+    "TimeZeroCWD",
+    "MaximumRxWindSpeed",
+    "MaximumRxFireWeatherIndex",
+    "MinimumRxFireWeatherIndex",
+    "MaximumRxTemperature",
+    "MinimumRxRelativeHumidity"
+  )) {
+    testthat::expect_error(
+      ext[[f]] <- Inf,
+      paste0(f, " must be a finite number; got Inf"),
+      fixed = TRUE
+    )
+  }
+  for (f in c(
+    "MaximumRxFireIntensity",
+    "NumberRxAnnualFires",
+    "NumberRxDailyFires",
+    "FirstDayRxFires",
+    "LastDayRxFires",
+    "TargetRxSize",
+    "LadderFuelMaxAge",
+    "SuppressionMaxWindSpeed"
+  )) {
+    testthat::expect_error(
+      ext[[f]] <- -Inf,
+      paste0(f, " must be a finite whole number; got -Inf"),
+      fixed = TRUE
+    )
+  }
 
   ## unset optional values stay unset, and the binomial pair may be left as NA under Poisson
   ext$MaximumRxTemperature <- NULL

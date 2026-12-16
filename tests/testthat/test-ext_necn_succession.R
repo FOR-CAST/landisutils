@@ -126,6 +126,11 @@ testthat::test_that("NECN Succession OutputMaps names are one word, with or with
     "OutputMaps$ANPPMapName must be one word; got NECN ANPP.tif",
     fixed = TRUE
   )
+  testthat::expect_error(
+    ext$OutputMaps <- list(ANPPMapName = "NECN/ANPP.tif", ANPPMapFrequency = Inf),
+    "OutputMaps$ANPPMapFrequency must be a finite whole number of 1 or more; got Inf",
+    fixed = TRUE
+  )
 
   valid_maps <- list(
     ANPPMapName = "NECN/ANPP.tif",
@@ -301,6 +306,11 @@ testthat::test_that("NECN Succession refuses optional-map and override keys it d
     "VariableOverrides$StormFlowOverride must be a number; got a",
     fixed = TRUE
   )
+  testthat::expect_error(
+    ext$VariableOverrides <- list(StormFlowOverride = -Inf),
+    "VariableOverrides$StormFlowOverride must be a finite number; got -Inf",
+    fixed = TRUE
+  )
 
   ext$DroughtMortalityParameters <- file.path(tmp_pth, "drought.csv")
   testthat::expect_equal(ext$DroughtMortalityParameters, "drought.csv")
@@ -385,6 +395,11 @@ testthat::test_that("NECN input community maps need a frequency of 1 or more", {
   testthat::expect_error(
     ext$InputCommunityMapFrequency <- 0,
     "InputCommunityMapFrequency must be a whole number of 1 or more; got 0",
+    fixed = TRUE
+  )
+  testthat::expect_error(
+    ext$InputCommunityMapFrequency <- Inf,
+    "InputCommunityMapFrequency must be a finite whole number of 1 or more; got Inf",
     fixed = TRUE
   )
   ext$InputCommunityMapFrequency <- 10L

@@ -90,17 +90,21 @@
 
 ## One number from `lo` to `hi`, the check a LANDIS-II parser's VerifyRange() makes; `whole` also
 ## requires a whole number. NULL passes, for an optional field left unset. Stops naming the field and
-## the value.
+## the value. The value must be finite: LANDIS-II reads numbers with .NET's double.Parse and
+## int.Parse (Library-Utilities 1293ebe, src/input/InputValues.cs:22-36), which do not read the
+## "Inf" R writes.
 .checkValue <- function(value, name, lo = -Inf, hi = Inf, whole = FALSE) {
   if (is.null(value)) {
     return(invisible(NULL))
   }
-  ok <- is.numeric(value) && length(value) == 1L && !is.na(value) && value >= lo && value <= hi
+  ok <- is.numeric(value) && length(value) == 1L && is.finite(value) && value >= lo && value <= hi
   if (!ok || (whole && value != round(value))) {
+    inf <- is.numeric(value) && length(value) == 1L && is.infinite(value)
     stop(
       name,
       " must be ",
-      if (whole) "a whole number" else "a number",
+      if (inf) "a finite " else "a ",
+      if (whole) "whole number" else "number",
       .rangeText(lo, hi),
       "; got ",
       paste(format(value), collapse = ", "),

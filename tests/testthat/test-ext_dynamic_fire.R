@@ -466,6 +466,11 @@ test_that("DynamicFire refuses scalars LANDIS-II would read differently or not a
     fixed = TRUE
   )
   testthat::expect_error(
+    ext$SeverityCalibrationFactor <- Inf,
+    "SeverityCalibrationFactor must be a finite number of 0 or more; got Inf",
+    fixed = TRUE
+  )
+  testthat::expect_error(
     ext$EventSizeType <- "size",
     "EventSizeType must be size_based or duration_based; got 'size'",
     fixed = TRUE
