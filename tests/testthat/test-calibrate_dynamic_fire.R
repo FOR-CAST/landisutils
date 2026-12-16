@@ -3508,6 +3508,45 @@ test_that("observed targets rebuilt from the same inputs keep the eval fingerpri
   expect_identical(fp(second), fp(first))
 })
 
+test_that("save_observed_fire_targets() writes the same bytes twice when computed_at = NULL", {
+  ## A {targets} file target hashes the file's bytes, and a timestamp inside it makes every
+  ## rebuild look like a change to whatever depends on the file.
+  r <- terra::rast(nrows = 10, ncols = 10, xmin = 0, xmax = 1000, ymin = 0, ymax = 1000)
+  terra::values(r) <- rep(c(rep(2L, 5), rep(8L, 5)), 10)
+  pts <- terra::vect(
+    data.frame(lon = c(250, 750), lat = c(500, 500), YEAR = c(2010L, 2015L), SIZE_HA = c(5, 100)),
+    geom = c("lon", "lat"),
+    crs = terra::crs(r)
+  )
+  polys <- terra::vect(
+    "POLYGON ((600 400, 900 400, 900 600, 600 600, 600 400))",
+    crs = terra::crs(r)
+  )
+  polys$YEAR <- 2015L
+  polys$SIZE_HA <- 100
+  build <- function(path, ...) {
+    save_observed_fire_targets(
+      primary_points = pts,
+      primary_polys = polys,
+      fire_years = 2010L:2020L,
+      fuel_types_rast = r,
+      path = path,
+      primary_label = "TEST_REGION",
+      ...
+    )
+  }
+  a <- build(withr::local_tempfile(fileext = ".rds"), computed_at = NULL)
+  ## past a whole second, so a stamp at one-second resolution would differ too
+  Sys.sleep(1.1)
+  b <- build(withr::local_tempfile(fileext = ".rds"), computed_at = NULL)
+  expect_identical(unname(tools::md5sum(a)), unname(tools::md5sum(b)))
+  expect_null(readRDS(a)$computed_at)
+  expect_true("computed_at" %in% names(readRDS(a)))
+
+  ## the default still stamps the time
+  expect_s3_class(readRDS(build(withr::local_tempfile(fileext = ".rds")))$computed_at, "POSIXct")
+})
+
 test_that(".scenario_template_digest() tracks file CONTENTS, not names or mtimes", {
   ## One root for the whole test, so every staged template outlives the digest call that reads it.
   root <- withr::local_tempdir()
@@ -3850,6 +3889,70 @@ test_that(".scenario_template_digest() changes when any template file changes", 
   after <- .scenario_template_digest(file.path(d, "scenario.txt"))
 
   expect_false(identical(before, after))
+})
+
+## Where this R collates C.UTF-8 by ICU, C and C.UTF-8 order these names differently. R on Windows
+## collates with ICU only when R_ICU_LOCALE is set, and an LC_ALL of C makes R collate by bytes
+## whatever Sys.setlocale() says; there the two agree and nothing can be told apart.
+skip_unless_collations_differ <- function(x) {
+  testthat::skip_on_os("windows")
+  for (loc in c("C", "C.UTF-8")) {
+    old <- Sys.getlocale("LC_COLLATE")
+    ok <- suppressWarnings(Sys.setlocale("LC_COLLATE", loc))
+    Sys.setlocale("LC_COLLATE", old)
+    skip_if(identical(ok, ""), paste("collation locale", loc, "is not available"))
+  }
+  skip_if(
+    identical(withr::with_collate("C", sort(x)), withr::with_collate("C.UTF-8", sort(x))),
+    "C and C.UTF-8 collate these names alike here"
+  )
+}
+
+test_that(".scenario_template_digest() is the same under byte and ICU collation", {
+  ## both names are in a real template
+  skip_unless_collations_differ(c("output_manifest.txt", "output-biomass-community.txt"))
+  d <- withr::local_tempdir()
+  writeLines("Duration 30", file.path(d, "scenario.txt"))
+  writeLines("a", file.path(d, "output_manifest.txt"))
+  writeLines("b", file.path(d, "output-biomass-community.txt"))
+  expect_identical(
+    withr::with_collate("C", .scenario_template_digest(d)),
+    withr::with_collate("C.UTF-8", .scenario_template_digest(d))
+  )
+})
+
+test_that(".eval_fingerprint() orders the loss weights the same under byte and ICU collation", {
+  ## a name the loss does not know is kept in the weights, with a warning elsewhere
+  w <- c(size = 1, "size-extra" = 0.5, size_tail = 1)
+  skip_unless_collations_differ(names(w))
+  fp <- function() {
+    .eval_fingerprint(
+      par_names = "NumFiresMultiplier",
+      weights = w,
+      n_reps = 2L,
+      sim_years = 10L,
+      base_seed = 1L,
+      simulator_name = "mock",
+      method = "docker",
+      image = "img",
+      observed = list(a = 1)
+    )
+  }
+  expect_identical(withr::with_collate("C", fp()), withr::with_collate("C.UTF-8", fp()))
+})
+
+test_that(".scenario_template_digest() ignores GDAL .aux.xml sidecars", {
+  d <- withr::local_tempdir()
+  writeLines("Duration 30", file.path(d, "scenario.txt"))
+  writeLines("raster bytes", file.path(d, "ecoregions.tif"))
+  before <- .scenario_template_digest(d)
+
+  writeLines("<PAMDataset/>", file.path(d, "ecoregions.tif.aux.xml"))
+  expect_identical(.scenario_template_digest(d), before)
+
+  ## the raster itself still counts
+  writeLines("other raster bytes", file.path(d, "ecoregions.tif"))
+  expect_false(identical(.scenario_template_digest(d), before))
 })
 
 test_that(".scenario_template_digest() warns instead of silently returning NULL", {
