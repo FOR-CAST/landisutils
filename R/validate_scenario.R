@@ -4298,7 +4298,20 @@ InitialDeadCoarseRootsMapName  0       50000   FALSE  FALSE
       }
     }
     p$add(!is.na(type), "land-use maps of a pixel type LANDIS-II cannot read", maps, type)
-    p$add(!is.na(size), "land-use maps whose size differs from the ecoregions map", maps, size)
+    ## Main.cs:162-166 reads one value per site in row order, with no size check: a map of another
+    ## size runs to the end, with land uses taken from the wrong cells or from no cell at all.
+    p$add(
+      !is.na(size),
+      paste0(
+        "land-use maps whose size differs from the ecoregions map (",
+        em$nrow,
+        "x",
+        em$ncol,
+        "; LANDIS-II does not check and reads land uses for the wrong cells)"
+      ),
+      maps,
+      size
+    )
     p$add(!is.na(unknown), "codes on active cells that no land use has", maps, unknown)
   }
   paste0(cfg, ": ", p$messages(), recycle0 = TRUE)

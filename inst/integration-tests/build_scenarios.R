@@ -1357,6 +1357,17 @@ build_pnet_all_extension <- function(scen_dir, allowed_classes) {
     changes = list(landCoverChange(type = "NoChange"))
   )
   ## Upstream LandUsePlus inputs ship `landuse-{0,5,10,...,50}.tif` (Timestep=5).
+  ## They are 5x2 on this 17x17 landscape: Land Use Plus does not check the size
+  ## and reads land uses for cells the maps do not have, which
+  ## validate_landis_scenario() refuses. Write each map again on the ecoregion
+  ## grid, its 10 codes repeated in row order.
+  eco_grid <- terra::rast(file.path(scen_dir, "ecoregion.img"))
+  for (f in list.files(scen_dir, "^landuse-[0-9]+[.]tif$", full.names = TRUE)) {
+    v <- terra::values(terra::rast(f), mat = FALSE)
+    lu_map <- terra::rast(eco_grid)
+    terra::values(lu_map) <- rep_len(v, terra::ncell(lu_map))
+    terra::writeRaster(lu_map, f, overwrite = TRUE, datatype = landis_datatype(max(v)))
+  }
   ext_lup <- LandUsePlus$new(
     path = scen_dir,
     Timestep = 5L,

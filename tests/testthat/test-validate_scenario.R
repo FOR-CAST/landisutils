@@ -4254,7 +4254,10 @@ test_that("Land Use Plus needs a readable map of its codes for every year it run
   p <- validate_landis_scenario(dir, error = FALSE)
   expect_match(
     p,
-    "land-use maps whose size differs from the ecoregions map: lu/landuse-5.tif (7x5)",
+    paste0(
+      "land-use maps whose size differs from the ecoregions map (6x5; LANDIS-II does not check ",
+      "and reads land uses for the wrong cells): lu/landuse-5.tif (7x5)"
+    ),
     fixed = TRUE,
     all = FALSE
   )
