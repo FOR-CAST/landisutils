@@ -9,14 +9,22 @@ plot_calibration_replicates(
   references = NULL,
   whiskers = c(0.05, 0.95),
   label = NULL,
-  name = "Simulated"
+  name = "Simulated",
+  line_label = NULL,
+  floor = NULL,
+  sizes = NULL,
+  legend = NULL,
+  axis_label = NULL
 )
 }
 \arguments{
 \item{values}{Numeric, one value per replicate.}
 
 \item{references}{Optional data frame with \code{name} and \code{value}, one row per
-reference value (a recorded value, a target), in the order to draw them.}
+reference value (a recorded value, a target), in the order to draw them.
+Optional columns: \code{percentile}, the percentile to print instead of the
+computed one (\code{NA} leaves the percentile out of that reference's label),
+and \code{note}, a last line for the label (\code{NA} or \code{""} for none).}
 
 \item{whiskers}{See \code{\link[=calibration_box_stats]{calibration_box_stats()}}.}
 
@@ -24,6 +32,27 @@ reference value (a recorded value, a target), in the order to draw them.}
 default prints three significant figures. Units are the caller's.}
 
 \item{name}{The label of the replicates' column.}
+
+\item{line_label}{Optional function turning a whisker end into the text of
+its right-hand axis label; defaults to \code{label}.}
+
+\item{floor}{Optional lower bound of the vertical axis, such as 0 for a
+quantity that cannot be negative. The axis then starts there, with no
+break below it, and room is added below it only for a reference below the
+lower line. A replicate or reference below \code{floor} (beyond rounding) is
+an error. Without it the axis is fitted to the data.}
+
+\item{sizes}{Optional named numeric overriding the default sizes:
+\code{reference} (the references' points, 4.2), \code{outlier} (the replicates
+beyond the whiskers, 2.4) and \code{text} (the references' labels, 3.5).}
+
+\item{legend}{Optional named character, \code{simulated} and \code{reference}: draws
+a one-column legend with these labels for the replicates beyond the
+whiskers and the references' points. An entry shows only when its points
+are drawn. Without it there is no legend.}
+
+\item{axis_label}{Optional function for the left axis's labels, such as
+\code{scales::label_comma()}; without it, ggplot2 formats them.}
 }
 \value{
 A ggplot object with no title or axis titles.
@@ -33,12 +62,21 @@ One box of per-replicate values (\code{\link[=calibration_box_stats]{calibration
 median, whiskers at \code{whiskers}, the replicates beyond them as dots), with
 each reference beside it in a column of its own, labelled with its value and
 its \code{\link[=replicate_percentile]{replicate_percentile()}} among the replicates. Dashed lines at the
-whiskers' ends run across the panel, so each reference reads against them.
+whiskers' ends run across the panel, labelled on its right-hand axis, so
+each reference reads against them. Each reference's label stacks away from
+the nearer line, with room added above or below the data for a reference
+beyond a line.
 }
 \details{
 Whether the whiskers are an acceptance range or only a spread is the
 caller's to say: a calibration that scores pooled statistics, not
 replicates, should say the box is a spread.
+
+The lines' labels are the y scale's secondary axis, so adding
+another y scale to the plot drops them; format the left axis with
+\code{axis_label} instead. Without \code{legend} the points' colours are fixed; with
+it, the plot holds a colour scale for them. \code{floor} needs the scales
+package.
 }
 \examples{
 if (requireNamespace("ggplot2", quietly = TRUE)) {

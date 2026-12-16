@@ -1,3 +1,10 @@
+# landisutils 0.0.203
+
+## Calibration plots
+
+* `plot_calibration_replicates()` labels the dashed lines at the whiskers' ends on a right-hand axis, outside the panel, where the labels had run into the last reference's label. Each reference's label stacks away from the nearer line, with room added above or below the data for a reference beyond a line; a centred label could run across a line.
+* `plot_calibration_replicates()` takes `floor` (an axis from a fixed lower bound, with no break below it; data below the floor stop the plot), `line_label` (its own function for the lines' labels), `axis_label` (the left axis's labels), `sizes` (the points' and labels' sizes) and `legend` (labels for a legend of the points), and reads optional `percentile` and `note` columns of `references`, so a caller can reproduce a figure drawn on an axis from 0. `floor` needs the scales package, now in Suggests. The right-hand axis's grey is set in the plot's theme, so a complete theme added to the plot (such as `theme_minimal()`) restyles it. The lines' labels are now the y scale's secondary axis, so adding another y scale drops them; use `axis_label` to format the left axis.
+
 # landisutils 0.0.202
 
 ## Extension inputs
