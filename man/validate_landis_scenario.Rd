@@ -79,7 +79,12 @@ stands that span two management areas; and percentage thinning that a
 Land Use Plus \code{InsectDefoliation} change would turn into whole-cohort
 removal. For Magic Harvest, that the scenario has a Biomass Harvest and
 that the file it re-reads is one. Prescriptions that would never harvest
-are warnings.
+are warnings. For Land Use Plus, the species it names, and a land-use
+map for every year it runs: there, readable, the size of the ecoregions
+map, and holding only its map codes on active cells. For Forest Roads,
+an exit road in the initial road network, and elevation cost tables
+that cover the slopes and fine elevations of buildable cells; no Biomass
+Harvest, and road codes in neither road table, are warnings.
 }
 }
 \section{Detecting a mirrored map}{
