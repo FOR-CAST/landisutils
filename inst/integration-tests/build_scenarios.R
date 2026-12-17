@@ -854,7 +854,7 @@ build_necn_all_extension <- function(scen_dir, allowed_classes) {
     MinimumWindSpeedforDamage = 60,
     ExposureMaps = hu_exp,
     WindSpeedVulnerabilities = hu_vulns,
-    LogFile = "hurricane-log.csv",
+    LogFile = file.path(scen_dir, "hurricane/hurricane-log.csv"),
     WindReductionTableCSV = file.path(scen_dir, "EvennessWindReductions.csv")
   )
 
@@ -1295,7 +1295,7 @@ build_pnet_all_extension <- function(scen_dir, allowed_classes) {
     MinimumWindSpeedforDamage = 60,
     ExposureMaps = hu_exp,
     WindSpeedVulnerabilities = hu_vulns,
-    LogFile = "hurricane-log.csv",
+    LogFile = file.path(scen_dir, "hurricane/hurricane-log.csv"),
     WindReductionTableCSV = file.path(scen_dir, "EvennessWindReductions.csv")
   )
 
