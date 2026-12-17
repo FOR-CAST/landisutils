@@ -29,6 +29,175 @@ test_that("landis_directive() reads a directive, unquoted, ignoring comments", {
   expect_equal(landis_directive("no-such-file.txt", "Species", default = "d.txt"), "d.txt")
 })
 
+## --- the ecoregions file ----------------------------------------------------
+##
+## The core reads it with Library-Core's ecoregions DatasetParser (branch v8, 6da4194): Active with
+## Bool.ParseYesNo, MapCode as a ushort, each MapCode and Name once, four columns; and every value
+## on the ecoregions map must have a row (InputGrid.cs:49-57).
+
+test_that("an ecoregion is active where Active reads y or yes, in any case", {
+  eco <- withr::local_tempfile(fileext = ".txt")
+  writeLines(
+    c(
+      'LandisData  "Ecoregions"',
+      "Y 1 a x",
+      "yes 2 b x",
+      "N 3 c x",
+      "- 4 d x",
+      "No 5 e x",
+      "yes 1,000 f x",
+      "no 7 NA x"
+    ),
+    eco
+  )
+  expect_equal(
+    .landis_ecoregion_table(eco),
+    stats::setNames(c(TRUE, TRUE, FALSE, FALSE, FALSE, TRUE, FALSE), c(letters[1:6], "NA"))
+  )
+  expect_equal(.landis_active_codes(eco), c(1, 2, 1000))
+})
+
+test_that("map codes are read as LANDIS-II reads a ushort", {
+  expect_equal(
+    .landis_map_code(c("1", "+13", "1,000", "-0", "65535", "65536", "4.0", "-1", "1e3", '"5"', NA)),
+    c(1, 13, 1000, 0, 65535, NA, NA, NA, NA, NA, NA)
+  )
+})
+
+test_that("the ecoregions file is checked as LANDIS-II reads it", {
+  skip_if_not_installed("terra")
+  dir <- local_landis_scenario()
+  eco <- fs::path(dir, "ecoregions.txt")
+  writeLines(
+    c(
+      readLines(eco),
+      "   true    3     eco3   third",
+      "   no      4.0   eco4   fourth",
+      "   no      70000 eco5   fifth",
+      "   no      1     eco6   sixth",
+      "   no      6     eco1   again",
+      '   no      7     ""     blank',
+      "   no      8     eco8",
+      "   no      9     eco9   two words",
+      "   no      10    eco10  note  << a comment",
+      "   No      1,1   eco11  thousands",
+      "   -       12    eco12  dash",
+      "   N       +13   eco13  sign",
+      '   "no"    14    eco14  quoted',
+      '   no      "15"  eco15  quoted',
+      "   << a line that is all comment",
+      "   no      16    eco16  first<<note x",
+      '   no      17    eco17  "a >> b"',
+      "   no      18    eco18  desc >> note",
+      "   no      19    NA     first",
+      "   no      20    NA     second"
+    ),
+    eco
+  )
+  pre <- "ecoregions.txt: "
+  expect_setequal(
+    validate_landis_scenario(dir, error = FALSE),
+    paste0(
+      pre,
+      c(
+        'Active must be yes, y, no, n or -: eco3 (true), eco14 ("no")',
+        'MapCode must be a whole number from 0 to 65535: eco4 (4.0), eco5 (70000), eco15 ("15")',
+        "MapCode is duplicated: 1",
+        "Name is duplicated: eco1, NA",
+        'Name must not be blank: no 7 "" blank',
+        "rows with fewer than 4 columns (Active, MapCode, Name, Description): no 8 eco8",
+        paste0(
+          "words after the Description column (quote a Description that has spaces): ",
+          "no 9 eco9 two words, no 18 eco18 desc >> note"
+        )
+      )
+    )
+  )
+})
+
+test_that("an ecoregions row with a quote and no end quote is caught", {
+  skip_if_not_installed("terra")
+  dir <- local_landis_scenario()
+  eco <- fs::path(dir, "ecoregions.txt")
+  writeLines(c(readLines(eco), '   no      3     eco3   "third'), eco)
+
+  expect <- 'ecoregions.txt: quoted values with no end quote: no 3 eco3 "third'
+  expect_equal(validate_landis_scenario(dir, error = FALSE), expect)
+  ## R's warning for an open quote is translated, so it cannot be what finds one
+  withr::local_language("fr")
+  expect_no_warning(problems <- validate_landis_scenario(dir, error = FALSE))
+  expect_equal(problems, expect)
+})
+
+test_that("an ecoregions file with bytes that are not UTF-8 is still checked", {
+  eco <- withr::local_tempfile(fileext = ".txt")
+  latin1 <- as.raw(c(0xc9, 0x72, 0x61, 0x62, 0x6c, 0x65))
+  writeBin(
+    c(
+      charToRaw('LandisData "Ecoregions"\n   yes 1 eco1 '),
+      latin1,
+      charToRaw("\n   yes 1 eco2 x\n")
+    ),
+    eco
+  )
+  refs <- data.frame(
+    config = "scenario.txt",
+    directive = "Ecoregions",
+    value = "ecoregions.txt",
+    abs = eco
+  )
+  expect_equal(
+    .landis_check_ecoregions(refs, "scenario.txt"),
+    "ecoregions.txt: MapCode is duplicated: 1"
+  )
+})
+
+test_that("a scenario whose ecoregions file has bytes that are not UTF-8 validates", {
+  skip_if_not_installed("terra")
+  dir <- local_landis_scenario()
+  latin1 <- as.raw(c(0xc9, 0x72, 0x61, 0x62, 0x6c, 0x65))
+  con <- file(fs::path(dir, "ecoregions.txt"), open = "ab")
+  writeBin(c(charToRaw("   no      3     eco3   "), latin1, charToRaw("\n")), con)
+  close(con)
+
+  expect_equal(validate_landis_scenario(dir, error = FALSE), character(0))
+})
+
+test_that("ecoregions map values are looked up as LANDIS-II reads them, modulo 65536", {
+  skip_if_not_installed("terra")
+  dir <- local_landis_scenario()
+  m <- fs::path(dir, "ecoregions.tif")
+  r <- terra::rast(m)
+  v <- terra::values(r, mat = FALSE)
+  v[v == 2] <- 65538
+  v[which(v == 1)[[1L]]] <- 65539
+  .landis_write_map(m, v, terra::nrow(r), terra::ncol(r), "INT4S")
+
+  expect_equal(
+    validate_landis_scenario(dir, error = FALSE),
+    paste0(
+      "ecoregions.txt: codes on the ecoregions map with no row (LANDIS-II stops with ",
+      "\"Unknown map code for ecoregion\"): 65539 (read as 3)"
+    )
+  )
+})
+
+test_that("every code on the ecoregions map needs a row in the ecoregions file", {
+  skip_if_not_installed("terra")
+  dir <- local_landis_scenario()
+  eco <- fs::path(dir, "ecoregions.txt")
+  x <- readLines(eco)
+  writeLines(x[!grepl("none", x)], eco)
+
+  expect_equal(
+    validate_landis_scenario(dir, error = FALSE),
+    paste0(
+      "ecoregions.txt: codes on the ecoregions map with no row (LANDIS-II stops with ",
+      "\"Unknown map code for ecoregion\"): 0"
+    )
+  )
+})
+
 ## --- the mirrored-map check -------------------------------------------------
 ##
 ## This is the check the whole exercise exists for. A vertically mirrored map has the right
@@ -1157,7 +1326,10 @@ test_that("an ERDAS IMAGINE (.img) scenario validates like a GeoTIFF one", {
     data.frame(MapCode = 2L, SpeciesName = "abc", CohortAge = 10L, CohortBiomass = 5L),
     fs::path(dir, "initial-communities.csv")
   )
-  writeLines(c('LandisData  "Ecoregions"', "  yes 1 eco1 x"), fs::path(dir, "ecoregion.txt"))
+  writeLines(
+    c('LandisData  "Ecoregions"', "  no 0 none x", "  yes 1 eco1 x"),
+    fs::path(dir, "ecoregion.txt")
+  )
   writeLines(c('LandisData  "Species"', "  abc 100"), fs::path(dir, "species.txt"))
   writeLines(
     c(
@@ -3655,7 +3827,7 @@ test_that("the oldest PnET cohort is 0 where no community gives an age", {
       fs::path(dir, "ecoregions.tif")
     )
   )
-  expect_equal(unname(age), c(0, 0))
+  expect_equal(unname(age[c("eco1", "eco2")]), c(0, 0))
 })
 
 test_that("PnET climate a disturbance could read gives a warning", {
@@ -3798,7 +3970,7 @@ test_that("PnET climate and cohort readers give up on files they cannot use", {
   ic <- fs::path(dir, "initial-communities.csv")
   args <- list(ic, fs::path(dir, "initial-communities.tif"), fs::path(dir, "ecoregions.txt"))
   oldest <- function(eco_map = fs::path(dir, "ecoregions.tif")) {
-    unname(do.call(.landis_pnet_oldest, c(args, eco_map)))
+    unname(do.call(.landis_pnet_oldest, c(args, eco_map))[c("eco1", "eco2")])
   }
   expect_equal(oldest(fs::path(dir, "none.tif")), c(NA_real_, NA_real_))
   .landis_write_map(fs::path(dir, "small.tif"), rep(1L, 4L), 2L, 2L)

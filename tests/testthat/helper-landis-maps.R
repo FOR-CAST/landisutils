@@ -75,6 +75,7 @@ local_landis_scenario <- function(nr = 6L, nc = 5L, .local_envir = parent.frame(
     c(
       'LandisData  "Ecoregions"',
       ">> Active  Code  Name   Description",
+      "   no      0     none   inactive",
       "   yes     1     eco1   first",
       "   yes     2     eco2   second"
     ),
