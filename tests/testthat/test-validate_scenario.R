@@ -4511,7 +4511,8 @@ test_that("Land Use Plus and Forest Roads map checks need a readable ecoregions 
 .add_winds <- function(dir, ow = NULL, lw = NULL, vuln = NULL, exposure = NULL, reductions = NULL) {
   act <- as.vector(t(.landis_test_mask()))
   exposure <- exposure %||% ifelse(act, 9L, 0L)
-  .landis_write_map(fs::path(dir, "exposure-135.tif"), exposure, 6L, 5L, datatype = "INT2S")
+  type <- if (all(exposure == round(exposure))) "INT2S" else "FLT4S"
+  .landis_write_map(fs::path(dir, "exposure-135.tif"), exposure, 6L, 5L, datatype = type)
   writeLines(
     reductions %||% c("RangeMaximum,FractionWindReduction", "0.5,0.1", "1,0.2"),
     fs::path(dir, "wind-reductions.csv")
@@ -4610,7 +4611,7 @@ test_that("a scenario with both wind extensions and Hurricane validates", {
   expect_equal(.validate_with_warnings(dir), list(problems = character(0), warnings = character(0)))
 })
 
-test_that("wind ecoregions must be in the ecoregions file, each once and every active one", {
+test_that("wind ecoregions must be in the ecoregions file, each once, and every mapped active one", {
   skip_if_not_installed("terra")
   ## Extension-Base-Wind 84ab061 src/InputParameterParser.cs:54-66 (names in the ecoregions file,
   ## each once); src/Event.cs:139-145 reads the parameters of every active site's ecoregion.
@@ -4624,11 +4625,18 @@ test_that("wind ecoregions must be in the ecoregions file, each once and every a
     ),
     lw = c("eco3    0.5", "eco1    0.1", "eco1    0.2")
   )
+  ## an active ecoregion with no cells on the map has no site to read parameters for
+  eco <- fs::path(dir, "ecoregions.txt")
+  writeLines(c(readLines(eco), "   yes     4     eco4   unmapped"), eco)
   p <- validate_landis_scenario(dir, error = FALSE)
+  expect_match(
+    p,
+    "^original-wind.txt: no event-table row for active ecoregions on the map .*: eco2$",
+    all = FALSE
+  )
   for (msg in c(
     "original-wind.txt: event-table ecoregions not in the ecoregions file: eco3",
     "original-wind.txt: event-table ecoregions listed more than once: eco1",
-    "original-wind.txt: no event-table row for active ecoregions (the run stops at the first wind timestep): eco2",
     "linear-wind.txt [EcoregionModifiers]: ecoregions not in the ecoregions file: eco3",
     "linear-wind.txt [EcoregionModifiers]: ecoregions listed more than once: eco1"
   )) {
@@ -4644,8 +4652,9 @@ test_that("Hurricane species, exposure maps and wind reductions are ones it read
   ## src/InputParameterParser.cs:225-238 and src/WindSpeedModificationTable.cs:35-55 (the two
   ## columns, as numbers of 0 or more)
   act <- as.vector(t(.landis_test_mask()))
-  exposure <- ifelse(act, 9L, 0L)
-  exposure[c(1, 2)] <- c(12L, -1L)
+  ## LANDIS-II reads exposure as whole numbers; fractions that round or truncate into 0-9 pass
+  exposure <- ifelse(act, 9, 0)
+  exposure[c(1, 2, 3, 4)] <- c(12, -1, 9.4, -0.4)
   dir <- .add_winds(
     local_landis_scenario(),
     vuln = c("   abiebals    800    60:0.05", "   querrubr    800    60:0.05"),

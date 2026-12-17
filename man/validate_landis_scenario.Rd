@@ -87,9 +87,10 @@ that cover the slopes and fine elevations of buildable cells; no Biomass
 Harvest, and road codes in neither road table, are warnings.
 \item \strong{Wind and hurricanes}: for Original Wind and Linear Wind, the
 ecoregions their tables name, each once, and for Original Wind a row for
-every active ecoregion. For Hurricane, the species in its vulnerability
-table (a species with no row is a warning), exposure maps holding 0-9 on
-active cells, and the two columns of its wind-reduction table.
+every active ecoregion on the ecoregions map. For Hurricane, the species
+in its vulnerability table (a species with no row is a warning), exposure
+maps holding 0-9 on active cells, and the two columns of its
+wind-reduction table.
 }
 }
 \section{Detecting a mirrored map}{

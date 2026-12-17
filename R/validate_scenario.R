@@ -207,9 +207,10 @@ landis_directive <- function(file, directive, default = NA_character_) {
 #'     Harvest, and road codes in neither road table, are warnings.
 #'   \item **Wind and hurricanes**: for Original Wind and Linear Wind, the
 #'     ecoregions their tables name, each once, and for Original Wind a row for
-#'     every active ecoregion. For Hurricane, the species in its vulnerability
-#'     table (a species with no row is a warning), exposure maps holding 0-9 on
-#'     active cells, and the two columns of its wind-reduction table.
+#'     every active ecoregion on the ecoregions map. For Hurricane, the species
+#'     in its vulnerability table (a species with no row is a warning), exposure
+#'     maps holding 0-9 on active cells, and the two columns of its
+#'     wind-reduction table.
 #' }
 #'
 #' @section Detecting a mirrored map:
@@ -1008,7 +1009,10 @@ validate_landis_scenario <- function(
         )
       )
     } else if (ext == "Original Wind") {
-      problems <- c(problems, .landis_check_original_wind(path, cfg, core("Ecoregions")))
+      problems <- c(
+        problems,
+        .landis_check_original_wind(path, cfg, refs, masks, core("Ecoregions"))
+      )
     } else if (ext == "Linear Wind") {
       problems <- c(problems, .landis_check_linear_wind(path, cfg, core("Ecoregions")))
     } else if (ext == "Hurricane") {
@@ -4479,22 +4483,32 @@ InitialDeadCoarseRootsMapName  0       50000   FALSE  FALSE
   nm
 }
 
-## Original Wind (Extension-Base-Wind 84ab061) against the ecoregions file. The event table runs from
-## Timestep to WindSeverities, with no keyword of its own. An active ecoregion with no row stops the
-## run at the first wind timestep: Event.Initiate reads the parameters of every active site's
-## ecoregion, and those of an ecoregion with no row are null (Event.cs:139-145).
-.landis_check_original_wind <- function(path, cfg, eco_file) {
+## Original Wind (Extension-Base-Wind 84ab061) against the ecoregions file and map. The event table
+## runs from Timestep to WindSeverities, with no keyword of its own. An active ecoregion on the map
+## with no row stops the run at the first wind timestep: Event.Initiate reads the parameters of
+## every active site's ecoregion, and those of an ecoregion with no row are null (Event.cs:139-145).
+## An active ecoregion with no cells has no site, and is not checked; nor is any when the map cannot
+## be read (the map checks report that).
+.landis_check_original_wind <- function(path, cfg, refs, masks, eco_file) {
   p <- .landisProblems()
   if (!is.na(eco_file)) {
     eco <- .landis_ecoregion_table(eco_file)
     rows <- .landis_config_section(fs::path(path, cfg), "Timestep", "WindSeverities") %||% list()
     nm <- .landis_wind_ecoregions(p, Filter(length, rows), eco, "event-table ecoregions")
-    active <- names(eco)[eco]
-    p$add(
-      !active %in% nm,
-      "no event-table row for active ecoregions (the run stops at the first wind timestep)",
-      active
-    )
+    m <- refs$value[refs$directive == "EcoregionsMap"]
+    on_map <- if (length(m) > 0L) {
+      .landis_active_values(path, m[[1L]], .landis_eco_mask(refs, masks))
+    }
+    if (!is.null(on_map)) {
+      tok <- .landis_ecoregion_rows(eco_file)
+      code <- suppressWarnings(as.numeric(vapply(tok, `[[`, "", 2L)))
+      mapped <- vapply(tok, `[[`, "", 3L)[eco & code %in% on_map]
+      p$add(
+        !mapped %in% nm,
+        "no event-table row for active ecoregions on the map (the run stops at the first wind timestep)",
+        mapped
+      )
+    }
   }
   paste0(cfg, ": ", p$messages(), recycle0 = TRUE)
 }
@@ -4521,7 +4535,9 @@ InitialDeadCoarseRootsMapName  0       50000   FALSE  FALSE
 ## - WindSpeedVulnerabilities species are in the species file (InputParameterParser.cs:262-271). A
 ##   species with no row stops the run when a damaging storm reaches one of its cohorts
 ##   (HurricaneWindMortalityTable.cs:23), so that warns.
-## - Exposure maps hold 0-9 on active sites (PlugIn.cs:256-268).
+## - Exposure maps hold 0-9 on active sites (PlugIn.cs:256-268), read as whole numbers. How a
+##   fraction is made whole is not known here, so a value is reported only when it is outside 0-9
+##   whether rounded or truncated.
 ## - WindReductionTableCSV has RangeMaximum and FractionWindReduction, numbers of 0 or more
 ##   (InputParameterParser.cs:225-238, WindSpeedModificationTable.cs:35-55), read by a CSVParser
 ##   that types each column from its first 5 rows (CSVParser.cs).
@@ -4563,8 +4579,8 @@ InitialDeadCoarseRootsMapName  0       50000   FALSE  FALSE
     maps,
     function(m) {
       v <- .landis_active_values(path, m, em)
-      v <- sort(unique(v[v < 0 | v > 9]))
-      if (length(v) > 0L) toString(v) else NA_character_
+      v <- sort(unique(signif(v[v <= -1 | v >= 10], 4L)))
+      if (length(v) > 0L) toString(format(v, trim = TRUE, scientific = FALSE)) else NA_character_
     },
     ""
   )
