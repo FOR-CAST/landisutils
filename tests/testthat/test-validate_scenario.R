@@ -4507,8 +4507,16 @@ test_that("Land Use Plus and Forest Roads map checks need a readable ecoregions 
 ## Original Wind, Linear Wind and Hurricane configs, listed after Dynamic Fuels, with a Hurricane
 ## exposure map and wind-reduction CSV. `ow` replaces the Original Wind event rows, `lw` the Linear
 ## Wind ecoregion-modifier rows, `vuln` the Hurricane vulnerability rows, `exposure` the exposure
-## map's values and `reductions` the CSV's lines.
-.add_winds <- function(dir, ow = NULL, lw = NULL, vuln = NULL, exposure = NULL, reductions = NULL) {
+## map's values, `reductions` the CSV's lines and `speeds` the landfall wind speeds.
+.add_winds <- function(
+  dir,
+  ow = NULL,
+  lw = NULL,
+  vuln = NULL,
+  exposure = NULL,
+  reductions = NULL,
+  speeds = c(51, 165, 161)
+) {
   act <- as.vector(t(.landis_test_mask()))
   exposure <- exposure %||% ifelse(act, 9L, 0L)
   type <- if (all(exposure == round(exposure))) "INT2S" else "FLT4S"
@@ -4565,9 +4573,9 @@ test_that("Land Use Plus and Forest Roads map checks need a readable ecoregions 
       "0\t0.5",
       "1\t0.5",
       "",
-      "LowBoundLandfallWindSpeed    51",
-      "ModeLandfallWindSpeed    165",
-      "HighBoundLandfallWindSpeed    161",
+      paste("LowBoundLandfallWindSpeed   ", speeds[[1]]),
+      paste("ModeLandfallWindSpeed   ", speeds[[2]]),
+      paste("HighBoundLandfallWindSpeed   ", speeds[[3]]),
       "MinimumWindSpeedforDamage    60",
       "ExposureMaps  << table",
       "135\texposure-135.tif",
@@ -4646,9 +4654,10 @@ test_that("wind ecoregions must be in the ecoregions file, each once, and every 
 
 test_that("Hurricane species, exposure maps and wind reductions are ones it reads", {
   skip_if_not_installed("terra")
-  ## Extension-Biomass-Hurricane a6afe3f: src/InputParameterParser.cs:262-271 (species in the
-  ## species file); src/HurricaneWindMortalityTable.cs:23 (a species with no row stops the run when
-  ## a damaging storm reaches it); src/PlugIn.cs:256-268 (exposure 0-9 on active sites);
+  ## Extension-Biomass-Hurricane a6afe3f: src/InputParameterParser.cs:175, :250-258 (species in the
+  ## species file); src/HurricaneWindMortalityTable.cs:23 (a species with no row stops the run at
+  ## the first damaging storm, which looks up every cohort on every active site);
+  ## src/PlugIn.cs:256-268 (exposure 0-9 on active sites);
   ## src/InputParameterParser.cs:225-238 and src/WindSpeedModificationTable.cs:35-55 (the two
   ## columns, as numbers of 0 or more)
   act <- as.vector(t(.landis_test_mask()))
@@ -4673,7 +4682,7 @@ test_that("Hurricane species, exposure maps and wind reductions are ones it read
     v$warnings,
     paste0(
       "hurricane.txt [WindSpeedVulnerabilities]: no row for species picemari, pinubank; ",
-      "Hurricane stops if a damaging storm reaches one of their cohorts"
+      "Hurricane stops at the first damaging storm if any of their cohorts is on the landscape"
     ),
     fixed = TRUE,
     all = FALSE
@@ -4686,6 +4695,28 @@ test_that("Hurricane species, exposure maps and wind reductions are ones it read
   expect_match(
     validate_landis_scenario(dir, error = FALSE),
     "hurricane.txt [WindReductionTableCSV]: FractionWindReduction must be a number of 0 or more: 0.5 (-0.1)",
+    fixed = TRUE,
+    all = FALSE
+  )
+})
+
+test_that("Hurricane landfall wind speeds that hang the run stop validation", {
+  skip_if_not_installed("terra")
+  ## Extension-Biomass-Hurricane a6afe3f src/HurricaneEvent.cs:400-431, as checked by Hurricane$write()
+  p <- validate_landis_scenario(
+    .add_winds(local_landis_scenario(), speeds = c(51, 165, 40)),
+    error = FALSE
+  )
+  expect_match(
+    p,
+    "hurricane.txt: LowBound/Mode/HighBoundLandfallWindSpeed (51, 165, 40) would hang the run",
+    fixed = TRUE,
+    all = FALSE
+  )
+  v <- .validate_with_warnings(.add_winds(local_landis_scenario(), speeds = c(51, 165, 67)))
+  expect_match(
+    v$warnings,
+    "hurricane.txt: LowBound/Mode/HighBoundLandfallWindSpeed (51, 165, 67): a landfall wind speed",
     fixed = TRUE,
     all = FALSE
   )

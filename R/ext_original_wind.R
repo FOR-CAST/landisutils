@@ -242,7 +242,9 @@ insertWindEventParametersTable <- function(df) {
 #' Specify the `WindSeverities` table for the Original Wind extension
 #'
 #' @param df `data.frame` with columns `Severity`, `LowerAge`, `UpperAge`,
-#'   `MortalityProbability`. Rows must be ordered by decreasing `Severity`.
+#'   `MortalityProbability`, checked by `.checkWindSeverities()`: `Severity`
+#'   5, 4, 3, 2, 1 in that order, with age bands running from 0 to 100 without
+#'   gaps.
 #'
 #' @template return_insert
 #'

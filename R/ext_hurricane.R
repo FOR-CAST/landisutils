@@ -14,14 +14,16 @@ Hurricane <- R6Class(
   public = list(
     #' @param path Character. Directory path.
     #' @param Timestep Integer. Years.
-    #' @param InputUnitsEnglish Logical (or `"yes"`/`"no"`). When `TRUE`,
-    #'   wind speeds are in mph; otherwise km/h.
+    #' @param InputUnitsEnglish Logical (or `"yes"`/`"no"`). When `TRUE`, the
+    #'   landfall wind speeds and the `WindSpeedVulnerabilities` wind speeds are
+    #'   in mph; otherwise km/h. `MinimumWindSpeedforDamage` is in km/h either way.
     #' @param HurricaneRandomNumberSeed Optional integer. Seed for the
     #'   hurricane-specific RNG; lets hurricanes vary independently of the
     #'   Core RNG. Omit to fall back to the Core seed.
     #' @param StormOccurrenceProbabilities `data.frame` with columns
-    #'   `Storms` (`0, 1, 2, ...` in order) and `Probability` (numeric); the
-    #'   probabilities must sum to `1.0`.
+    #'   `Storms` (whole numbers, `0, 1, 2, ...` in order) and `Probability`
+    #'   (numeric); the probabilities must sum to `1.0`. LANDIS-II counts storms
+    #'   by row, so other `Storms` values warn.
     #' @param LowBoundLandfallWindSpeed,ModeLandfallWindSpeed,HighBoundLandfallWindSpeed
     #'   Whole numbers. Landfall wind-speed distribution parameters (units per
     #'   `InputUnitsEnglish`). `ModeLandfallWindSpeed` must be at least
@@ -642,7 +644,8 @@ defaultHurricaneMortalityCurve <- function() {
 
 ## Hurricane's storm-count table (Extension-Biomass-Hurricane a6afe3f
 ## src/InputParameterParser.cs:66-79 reads the count as an int and discards it; src/PlugIn.cs:147-163
-## counts storms by row, from 0).
+## counts storms by row, from 0). A count that is not an int stops the parse; one that differs from
+## its row number runs, with the row number in its place, so that warns.
 .checkStormOccurrence <- function(df) {
   subject <- "StormOccurrenceProbabilities"
   cols <- c("Storms", "Probability")
@@ -654,14 +657,26 @@ defaultHurricaneMortalityCurve <- function() {
 
   n <- df$Storms
   probs$add(
-    !identical(as.numeric(n), as.numeric(seq_along(n) - 1L)),
-    "Storms must be 0, 1, 2, ... in order (Hurricane counts storms by row)",
-    paste(n, collapse = ", ")
+    !is.finite(n) | n != round(n) | abs(n) > .Machine$integer.max,
+    "Storms must be whole numbers",
+    n
   )
   p <- df$Probability
   probs$add(is.na(p) | p < 0 | p > 1, "Probability must be from 0 to 1", paste("storms", n), p)
   probs$add(!isTRUE(all.equal(sum(p), 1)), "Probability must sum to 1", format(sum(p)))
   probs$stop_if_any(subject)
+  if (!identical(as.numeric(n), as.numeric(seq_along(n) - 1L))) {
+    warning(
+      subject,
+      ": Storms (",
+      toString(n),
+      ") are not 0, 1, 2, ... in order; Hurricane ignores the column and counts storms by row, ",
+      "so these rows give ",
+      toString(seq_along(n) - 1L),
+      " storms a year",
+      call. = FALSE
+    )
+  }
   invisible(df)
 }
 

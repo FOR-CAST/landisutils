@@ -252,10 +252,19 @@ testthat::test_that("Hurricane storm counts and exposure maps are ones its parse
   ext <- .hu_core8(tmp_pth)
 
   testthat::expect_error(
-    ext$StormOccurrenceProbabilities <- data.frame(Storms = 1:3, Probability = c(0.5, 0.3, 0.2)),
+    ext$StormOccurrenceProbabilities <- data.frame(Storms = c(0, 1.5), Probability = c(0.5, 0.5)),
     paste0(
       "StormOccurrenceProbabilities that LANDIS-II would reject:\n",
-      "  Storms must be 0, 1, 2, ... in order (Hurricane counts storms by row): 1, 2, 3"
+      "  Storms must be whole numbers: 1.5"
+    ),
+    fixed = TRUE
+  )
+  ## numbered otherwise, the run goes on with counts from the row order
+  testthat::expect_warning(
+    ext$StormOccurrenceProbabilities <- data.frame(Storms = 1:3, Probability = c(0.5, 0.3, 0.2)),
+    paste0(
+      "StormOccurrenceProbabilities: Storms (1, 2, 3) are not 0, 1, 2, ... in order; Hurricane ",
+      "ignores the column and counts storms by row, so these rows give 0, 1, 2 storms a year"
     ),
     fixed = TRUE
   )

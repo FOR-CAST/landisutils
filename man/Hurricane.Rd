@@ -124,14 +124,16 @@ are NOT included here; they are discovered by \code{\link[=tar_landis]{tar_landi
     \describe{
       \item{\code{path}}{Character. Directory path.}
       \item{\code{Timestep}}{Integer. Years.}
-      \item{\code{InputUnitsEnglish}}{Logical (or \code{"yes"}/\code{"no"}). When \code{TRUE},
-wind speeds are in mph; otherwise km/h.}
+      \item{\code{InputUnitsEnglish}}{Logical (or \code{"yes"}/\code{"no"}). When \code{TRUE}, the
+landfall wind speeds and the \code{WindSpeedVulnerabilities} wind speeds are
+in mph; otherwise km/h. \code{MinimumWindSpeedforDamage} is in km/h either way.}
       \item{\code{HurricaneRandomNumberSeed}}{Optional integer. Seed for the
 hurricane-specific RNG; lets hurricanes vary independently of the
 Core RNG. Omit to fall back to the Core seed.}
       \item{\code{StormOccurrenceProbabilities}}{\code{data.frame} with columns
-\code{Storms} (\verb{0, 1, 2, ...} in order) and \code{Probability} (numeric); the
-probabilities must sum to \code{1.0}.}
+\code{Storms} (whole numbers, \verb{0, 1, 2, ...} in order) and \code{Probability}
+(numeric); the probabilities must sum to \code{1.0}. LANDIS-II counts storms
+by row, so other \code{Storms} values warn.}
       \item{\code{LowBoundLandfallWindSpeed, ModeLandfallWindSpeed, HighBoundLandfallWindSpeed}}{Whole numbers. Landfall wind-speed distribution parameters (units per
 \code{InputUnitsEnglish}). \code{ModeLandfallWindSpeed} must be at least
 \code{LowBoundLandfallWindSpeed}, and \code{HighBoundLandfallWindSpeed} far

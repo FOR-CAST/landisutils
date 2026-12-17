@@ -4532,9 +4532,13 @@ InitialDeadCoarseRootsMapName  0       50000   FALSE  FALSE
 ## Hurricane (Extension-Biomass-Hurricane a6afe3f) against the rest of the scenario. The generic map
 ## checks cover each exposure map's file, pixel type and size; the CSV existence check covers
 ## WindReductionTableCSV.
-## - WindSpeedVulnerabilities species are in the species file (InputParameterParser.cs:262-271). A
-##   species with no row stops the run when a damaging storm reaches one of its cohorts
-##   (HurricaneWindMortalityTable.cs:23), so that warns.
+## - The landfall wind speeds, as Hurricane$write() checks them (.checkLandfallWindSpeeds()).
+##   InputUnitsEnglish is read as y/yes in any case (Library-Utilities Bool.cs ParseYesNo).
+## - WindSpeedVulnerabilities species are in the species file (InputParameterParser.cs:175,
+##   :250-258). A species with no row stops the run at the first damaging storm if any of its
+##   cohorts is on the landscape: that storm looks up every cohort on every active site
+##   (HurricaneEvent.cs:167-179, HurricaneWindMortalityTable.cs:23). The run may never see such a
+##   storm, so that warns.
 ## - Exposure maps hold 0-9 on active sites (PlugIn.cs:256-268), read as whole numbers. How a
 ##   fraction is made whole is not known here, so a value is reported only when it is outside 0-9
 ##   whether rounded or truncated.
@@ -4546,6 +4550,29 @@ InitialDeadCoarseRootsMapName  0       50000   FALSE  FALSE
   out <- character(0)
   report <- function(table, p) {
     out <<- c(out, paste0(cfg, " [", table, "]: ", p, recycle0 = TRUE))
+  }
+
+  speeds <- suppressWarnings(as.numeric(vapply(
+    paste0(c("LowBound", "Mode", "HighBound"), "LandfallWindSpeed"),
+    function(d) landis_directive(file, d),
+    ""
+  )))
+  if (all(is.finite(speeds))) {
+    english <- tolower(landis_directive(file, "InputUnitsEnglish", "no")) %in% c("y", "yes")
+    hang <- tryCatch(
+      withCallingHandlers(
+        {
+          .checkLandfallWindSpeeds(speeds[[1L]], speeds[[2L]], speeds[[3L]], english)
+          character(0)
+        },
+        warning = function(w) {
+          warning(cfg, ": ", conditionMessage(w), call. = FALSE)
+          invokeRestart("muffleWarning")
+        }
+      ),
+      error = conditionMessage
+    )
+    out <- c(out, paste0(cfg, ": ", hang, recycle0 = TRUE))
   }
 
   p <- .landisProblems()
@@ -4561,7 +4588,7 @@ InitialDeadCoarseRootsMapName  0       50000   FALSE  FALSE
         cfg,
         " [WindSpeedVulnerabilities]: no row for species ",
         paste(missing, collapse = ", "),
-        "; Hurricane stops if a damaging storm reaches one of their cohorts",
+        "; Hurricane stops at the first damaging storm if any of their cohorts is on the landscape",
         call. = FALSE
       )
     }
