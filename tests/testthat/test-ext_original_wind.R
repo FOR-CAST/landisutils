@@ -186,6 +186,12 @@ testthat::test_that("Original Wind severities run 5 to 1 over contiguous age ban
     fixed = TRUE
   )
 
+  testthat::expect_error(
+    ext$WindSeverities <- defaultWindSeverities()[0, ],
+    "  Severity must be 5, 4, 3, 2, 1 in that order: none given",
+    fixed = TRUE
+  )
+
   ## a fractional band is written as given
   sev <- defaultWindSeverities()
   sev$UpperAge[1] <- sev$LowerAge[2] <- 12.5

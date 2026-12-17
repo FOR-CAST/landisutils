@@ -220,6 +220,14 @@ testthat::test_that("Hurricane landfall wind speeds are ones its draw can return
     fixed = TRUE
   )
 
+  ## Mode at Low draws Low every time: fine unless High is below it
+  testthat::expect_no_error(.hu_core8(tmp_pth, ModeLandfallWindSpeed = 51)$write())
+  testthat::expect_error(
+    .hu_core8(tmp_pth, ModeLandfallWindSpeed = 51, HighBoundLandfallWindSpeed = 50)$write(),
+    "and with these values no draw is",
+    fixed = TRUE
+  )
+
   ## Mode above High is fine: Core8 uses 51, 165, 161
   testthat::expect_no_error(.hu_core8(tmp_pth)$write())
 })
