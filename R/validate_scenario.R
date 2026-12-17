@@ -172,6 +172,11 @@ landis_directive <- function(file, directive, default = NA_character_) {
 #'   \item **Orientation**: a map stored in the wrong row order relative to the
 #'     ecoregions map is detected by comparing per-cell mask agreement against
 #'     the agreement its vertically flipped self would achieve. See below.
+#'   \item **Ecoregions file**, as LANDIS-II reads it: four columns per row, an
+#'     unquoted `Active` value of yes, y, no, n or - (in any case), unquoted map
+#'     codes that are whole numbers from 0 to 65535, no map code or name used
+#'     twice, no blank name, no quote without an end quote, and a row for every
+#'     value on the ecoregions map, inactive cells included.
 #'   \item **Initial-communities integrity**: every map code present in the
 #'     raster resolves to rows in the initial-communities CSV, allowing the one
 #'     deliberately row-less empty-community code that
@@ -362,6 +367,12 @@ validate_landis_scenario <- function(
     problems <- c(problems, .landis_check_geometry(maps, eco$abs[[1L]], masks))
   }
 
+  ## --- the ecoregions file -----------------------------------------------------------------------
+  problems <- c(
+    problems,
+    .landis_check_ecoregions(refs, scenario_file, if (nrow(eco) > 0L) eco$abs[[1L]])
+  )
+
   ## --- initial communities -----------------------------------------------------------------------
   ## The ecoregion mask scopes the map-code check to cells LANDIS-II will actually initialise.
   .eco_mask <- if (nrow(eco) > 0L) masks[[eco$abs[[1L]]]] else NULL
@@ -418,13 +429,15 @@ validate_landis_scenario <- function(
   unique(ext[nzchar(ext)])
 }
 
-## Strip `>>` comments and blank lines from a config file.
+## Strip `>>` comments and blank lines from a config file. Bytes that are not UTF-8 (a Latin-1
+## name or description) are kept as `<xx>` text, as sub() stops on them and LANDIS-II reads past.
 #' @keywords internal
 .landis_config_lines <- function(file) {
   if (!fs::file_exists(file)) {
     return(character(0))
   }
-  lines <- sub(">>.*$", "", readLines(file, warn = FALSE))
+  lines <- iconv(readLines(file, warn = FALSE), "UTF-8", "UTF-8", sub = "byte")
+  lines <- sub(">>.*$", "", lines)
   lines[nzchar(trimws(lines))]
 }
 
@@ -886,11 +899,12 @@ validate_landis_scenario <- function(
 }
 
 ## Every ecoregion in a core `LandisData "Ecoregions"` file, as a logical vector named by ecoregion
-## and TRUE where the ecoregion is active.
+## and TRUE where the ecoregion is active: where Active reads y or yes, in any case, as
+## Library-Utilities' Bool.ParseYesNo reads it.
 .landis_ecoregion_table <- function(file) {
   tok <- .landis_ecoregion_rows(file)
   stats::setNames(
-    vapply(tok, function(x) tolower(x[[1L]]) %in% c("yes", "true"), logical(1)),
+    vapply(tok, function(x) tolower(x[[1L]]) %in% c("y", "yes"), logical(1)),
     vapply(tok, `[[`, "", 3L)
   )
 }
@@ -898,16 +912,117 @@ validate_landis_scenario <- function(
 ## Map codes of the active ecoregions in a core `LandisData "Ecoregions"` file.
 .landis_active_codes <- function(file) {
   tok <- .landis_ecoregion_rows(file)
-  active <- vapply(tok, function(x) tolower(x[[1L]]) %in% c("yes", "true"), logical(1))
-  suppressWarnings(as.numeric(vapply(tok, `[[`, "", 2L)))[active]
+  active <- vapply(tok, function(x) tolower(x[[1L]]) %in% c("y", "yes"), logical(1))
+  .landis_map_code(vapply(tok, `[[`, "", 2L))[active]
 }
 
 ## Token rows (Active, MapCode, Name, Description) of a core `LandisData "Ecoregions"` file.
 .landis_ecoregion_rows <- function(file) {
   lines <- .landis_config_lines(file)
   lines <- lines[!grepl("^[[:space:]]*LandisData", lines)]
-  tok <- lapply(lines, function(l) scan(text = l, what = "", quiet = TRUE))
+  ## an open quote makes scan() warn; .landis_check_ecoregions() reports it. A Name of NA is text.
+  tok <- lapply(lines, function(l) {
+    suppressWarnings(scan(text = l, what = "", quiet = TRUE, na.strings = character(0)))
+  })
   Filter(function(x) length(x) >= 3L, tok)
+}
+
+## Map codes as LANDIS-II reads them into a ushort, with NumberStyles.Integer and AllowThousands
+## (Library-Utilities src/input/InputValues.cs): a whole number from 0 to 65535, which may have a sign
+## and thousands commas. NA for any other word.
+.landis_map_code <- function(x) {
+  num <- suppressWarnings(as.numeric(gsub(",", "", x, fixed = TRUE)))
+  ok <- grepl("^[+-]?[0-9][0-9,]*$", x) & !is.na(num) & num >= 0 & num <= 65535
+  ifelse(ok, num, NA_real_)
+}
+
+## The core `LandisData "Ecoregions"` file as LANDIS-II reads it (Library-Core branch v8, 6da4194,
+## src/Implementation/ecoregions/):
+## - DatasetParser.cs:49-77: four columns, Active, MapCode, Name and Description, after the core
+##   cuts each line at its first `<<`, then skips a line left blank or starting with `>>`
+##   (Library-Utilities LineReader.cs:157-170). Only this check reads lines that way:
+##   .landis_config_lines() keeps `<<` and cuts at `>>` anywhere on a line;
+## - Active and MapCode are read as words, quotes included (Library-Utilities
+##   src/input/ParseMethodWrapper.cs, TextReader.cs ReadWord); Name and Description as strings, which
+##   may be quoted and then need an end quote (src/String.cs);
+## - Active is a yes/no value, which Library-Utilities' Bool.ParseYesNo reads as y, yes, n, no or -,
+##   in any case;
+## - MapCode is a ushort (.landis_map_code()), and each MapCode and Name is used once
+##   (DatasetParser.cs:54-67);
+## - EditableParameters.cs:26-29: Name is not blank;
+## - InputGrid.cs:49-57: every value on the ecoregions map, on active and inactive cells alike, has a
+##   row. The value is cast to a ushort, which wraps it modulo 65536. `eco_map` is NULL when there is
+##   no readable map.
+## .ecoregionsTable() checks the same when it writes the file.
+.landis_check_ecoregions <- function(refs, scenario_file, eco_map = NULL) {
+  i <- which(refs$config == scenario_file & refs$directive == "Ecoregions")
+  if (length(i) == 0L) {
+    return(character(0))
+  }
+  file <- refs$abs[[i[[1L]]]]
+  if (!fs::file_exists(file) || fs::file_size(file) == 0) {
+    return(character(0))
+  }
+  ## bytes that are not UTF-8 (a Latin-1 Description) would stop sub(); LANDIS-II reads past them
+  lines <- iconv(readLines(file, warn = FALSE), "UTF-8", "UTF-8", sub = "byte")
+  lines <- sub("<<.*$", "", lines)
+  lines <- lines[!grepl("^[[:space:]]*(>>|LandisData|$)", lines)]
+  ## scan() reads quotes as the core's String.Read does, and a Name of NA as text. A quote with no
+  ## end quote leaves the line's end in the last word; scan() also warns, but in the session's
+  ## language.
+  tok <- lapply(lines, function(l) {
+    suppressWarnings(scan(text = l, what = "", quiet = TRUE, na.strings = character(0)))
+  })
+  open <- vapply(tok, function(x) any(grepl("\n", x, fixed = TRUE)), logical(1))
+  words <- strsplit(trimws(lines), "[[:space:]]+")
+  word <- function(x, k) vapply(x, function(y) if (length(y) >= k) y[[k]] else NA_character_, "")
+  active <- word(words, 1L)
+  code <- word(words, 2L)
+  name <- word(tok, 3L)
+  row <- gsub("[[:space:]]+", " ", trimws(lines))
+  fmt <- function(x) vapply(x, format, "", trim = TRUE, scientific = FALSE)
+  id <- ifelse(is.na(name), row, name)
+  num <- .landis_map_code(code)
+  ok_code <- !is.na(num)
+  dup_code <- ok_code & duplicated(num)
+
+  p <- .landisProblems()
+  p$add(
+    lengths(tok) < 4L,
+    "rows with fewer than 4 columns (Active, MapCode, Name, Description)",
+    row
+  )
+  p$add(
+    lengths(tok) > 4L,
+    "words after the Description column (quote a Description that has spaces)",
+    row
+  )
+  p$add(open, "quoted values with no end quote", row)
+  p$add(
+    !is.na(active) & !tolower(active) %in% c("y", "yes", "n", "no", "-"),
+    "Active must be yes, y, no, n or -",
+    id,
+    active
+  )
+  p$add(!is.na(code) & !ok_code, "MapCode must be a whole number from 0 to 65535", id, code)
+  p$add(dup_code, "MapCode is duplicated", fmt(num))
+  p$add(!is.na(name) & !nzchar(trimws(name)), "Name must not be blank", row)
+  p$add(!is.na(name) & duplicated(name) & nzchar(trimws(name)), "Name is duplicated", name)
+  v <- if (!is.null(eco_map)) .landis_raw_values(eco_map)
+  if (!is.null(v)) {
+    u <- unique(v[!is.na(v)])
+    unknown <- sort(u[!u %% 65536 %in% num[ok_code]])
+    read <- unknown %% 65536
+    p$add(
+      rep(TRUE, length(unknown)),
+      paste0(
+        "codes on the ecoregions map with no row ",
+        "(LANDIS-II stops with \"Unknown map code for ecoregion\")"
+      ),
+      ifelse(read == unknown, fmt(unknown), paste0(fmt(unknown), " (read as ", fmt(read), ")"))
+    )
+  }
+  paste0(refs$value[[i[[1L]]]], ": ", p$messages(), recycle0 = TRUE)
 }
 
 ## Longevity by species from a core `LandisData "Species"` file: the first two tokens of each row.
@@ -3215,7 +3330,7 @@ InitialDeadCoarseRootsMapName  0       50000   FALSE  FALSE
 ) {
   rows <- .landis_ecoregion_rows(eco_file)
   name <- vapply(rows, `[[`, "", 3L)
-  code <- suppressWarnings(as.numeric(vapply(rows, `[[`, "", 2L)))
+  code <- .landis_map_code(vapply(rows, `[[`, "", 2L))
   age <- stats::setNames(rep(NA_real_, length(name)), name)
   ok <- function(f) !is.na(f) && fs::file_exists(f)
   if (!ok(ic_csv) || !ok(ic_map) || !ok(eco_map)) {
@@ -4501,7 +4616,7 @@ InitialDeadCoarseRootsMapName  0       50000   FALSE  FALSE
     }
     if (!is.null(on_map)) {
       tok <- .landis_ecoregion_rows(eco_file)
-      code <- suppressWarnings(as.numeric(vapply(tok, `[[`, "", 2L)))
+      code <- .landis_map_code(vapply(tok, `[[`, "", 2L))
       mapped <- vapply(tok, `[[`, "", 3L)[eco & code %in% on_map]
       p$add(
         !mapped %in% nm,

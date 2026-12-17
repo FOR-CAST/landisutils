@@ -1,3 +1,10 @@
+# landisutils 0.0.209
+
+## Scenario inputs
+
+* `validate_landis_scenario()` checks the core ecoregions file as LANDIS-II reads it, as the ecoregions writer already does: four columns per row, an unquoted `Active` value of yes, y, no, n or - in any case, unquoted map codes that are whole numbers from 0 to 65535, no map code or name used twice, no blank name, no quote without an end quote, and a row for every value on the ecoregions map, inactive cells included (otherwise LANDIS-II stops with "Unknown map code for ecoregion"). Its checks that read the `Active` column counted an ecoregion as active where it was `yes` or `true`; they now count `y` or `yes`, in any case, as LANDIS-II does.
+* `validate_landis_scenario()` reads config files with bytes that are not UTF-8, such as a Latin-1 ecoregion description, instead of stopping with an R error.
+
 # landisutils 0.0.208
 
 ## Extension inputs

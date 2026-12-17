@@ -52,6 +52,11 @@ GDAL \code{Byte}, \code{Int16}, \code{Int32}, \code{Float32} and \code{Float64}.
 \item \strong{Orientation}: a map stored in the wrong row order relative to the
 ecoregions map is detected by comparing per-cell mask agreement against
 the agreement its vertically flipped self would achieve. See below.
+\item \strong{Ecoregions file}, as LANDIS-II reads it: four columns per row, an
+unquoted \code{Active} value of yes, y, no, n or - (in any case), unquoted map
+codes that are whole numbers from 0 to 65535, no map code or name used
+twice, no blank name, no quote without an end quote, and a row for every
+value on the ecoregions map, inactive cells included.
 \item \strong{Initial-communities integrity}: every map code present in the
 raster resolves to rows in the initial-communities CSV, allowing the one
 deliberately row-less empty-community code that
