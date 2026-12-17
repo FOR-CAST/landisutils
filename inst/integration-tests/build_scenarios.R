@@ -823,8 +823,18 @@ build_necn_all_extension <- function(scen_dir, allowed_classes) {
     MapName = c("test_135_wind_fix.tif", "test_180_wind_fix.tif", "test_225_wind_fix.tif")
   )
   hu_curve <- defaultHurricaneMortalityCurve()
-  hu_vulns <- lapply(c("abiebals", "pinubank"), function(sp) {
-    windSpeedVulnerability(species = sp, maxAge = 800, mortality = hu_curve)
+  ## one row per species: Hurricane stops at the first damaging storm if a cohort of a species
+  ## with none is on the landscape. A row applies to cohorts older than its age, so 20 lets
+  ## storms kill; an age above every longevity would kill nothing.
+  hu_spp_lines <- grep(
+    "^\\s*(LandisData|>>|$)",
+    readLines(file.path(scen_dir, "species.txt"), warn = FALSE),
+    value = TRUE,
+    invert = TRUE
+  )
+  hu_spp <- vapply(strsplit(trimws(hu_spp_lines), "\\s+"), `[[`, "", 1L)
+  hu_vulns <- lapply(hu_spp, function(sp) {
+    windSpeedVulnerability(species = sp, maxAge = 20, mortality = hu_curve)
   })
   ext_hu <- Hurricane$new(
     path = scen_dir,
@@ -844,7 +854,7 @@ build_necn_all_extension <- function(scen_dir, allowed_classes) {
     MinimumWindSpeedforDamage = 60,
     ExposureMaps = hu_exp,
     WindSpeedVulnerabilities = hu_vulns,
-    LogFile = "hurricane-log.csv",
+    LogFile = file.path(scen_dir, "hurricane/hurricane-log.csv"),
     WindReductionTableCSV = file.path(scen_dir, "EvennessWindReductions.csv")
   )
 
@@ -1254,8 +1264,18 @@ build_pnet_all_extension <- function(scen_dir, allowed_classes) {
     MapName = c("ecoregion.img", "ecoregion.img", "ecoregion.img")
   )
   hu_curve <- defaultHurricaneMortalityCurve()
-  hu_vulns <- lapply(c("abiebals", "pinubank"), function(sp) {
-    windSpeedVulnerability(species = sp, maxAge = 800, mortality = hu_curve)
+  ## one row per species: Hurricane stops at the first damaging storm if a cohort of a species
+  ## with none is on the landscape. A row applies to cohorts older than its age, so 20 lets
+  ## storms kill; an age above every longevity would kill nothing.
+  hu_spp_lines <- grep(
+    "^\\s*(LandisData|>>|$)",
+    readLines(file.path(scen_dir, "species.txt"), warn = FALSE),
+    value = TRUE,
+    invert = TRUE
+  )
+  hu_spp <- vapply(strsplit(trimws(hu_spp_lines), "\\s+"), `[[`, "", 1L)
+  hu_vulns <- lapply(hu_spp, function(sp) {
+    windSpeedVulnerability(species = sp, maxAge = 20, mortality = hu_curve)
   })
   ext_hu <- Hurricane$new(
     path = scen_dir,
@@ -1275,7 +1295,7 @@ build_pnet_all_extension <- function(scen_dir, allowed_classes) {
     MinimumWindSpeedforDamage = 60,
     ExposureMaps = hu_exp,
     WindSpeedVulnerabilities = hu_vulns,
-    LogFile = "hurricane-log.csv",
+    LogFile = file.path(scen_dir, "hurricane/hurricane-log.csv"),
     WindReductionTableCSV = file.path(scen_dir, "EvennessWindReductions.csv")
   )
 

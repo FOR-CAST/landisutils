@@ -227,9 +227,7 @@ MapNames <- function(type, ext_type, path = ".") {
     return(character(0))
   }
   rows <- paste("row", seq_len(nrow(df)))
-  num <- function(x) {
-    vapply(x, format, "", digits = 15, scientific = FALSE, trim = TRUE, drop0trailing = TRUE)
-  }
+  num <- .landisNumber
   probs <- .landisProblems()
   cells <- lapply(names(df), function(col) {
     x <- df[[col]]
@@ -301,4 +299,67 @@ MapNames <- function(type, ext_type, path = ".") {
   )
   probs$stop_if_any("FireDamageTable")
   df
+}
+
+## Numbers as LANDIS-II reads them: no exponent (.NET int.Parse rejects one) and no trailing zeros,
+## each formatted on its own so one long value does not pad the rest.
+.landisNumber <- function(x) {
+  vapply(x, format, "", digits = 15, scientific = FALSE, trim = TRUE, drop0trailing = TRUE)
+}
+
+## The severity table Original Wind and Linear Wind share (Extension-Base-Wind 84ab061
+## src/InputParameterParser.cs:101-173, src/Severity.cs:128-146; Linear Wind fde2947 reads it the
+## same way): severities numbered 5 down to 1, age bands that start at 0%, each starting where the
+## one before ends and the last ending at 100%, and a last column `last` from 0 to 1. Bands are
+## compared as written, since the parser compares the values it reads.
+.checkWindSeverities <- function(df, last, subject = "WindSeverities") {
+  cols <- c("Severity", "LowerAge", "UpperAge", last)
+  .checkTableColumns(df, cols, subject)
+  df <- as.data.frame(df) ## data.table reads df[cols] as a join
+  probs <- .landisProblems()
+  probs$add(!vapply(df[cols], is.numeric, NA), "columns must be numeric", cols)
+  probs$stop_if_any(subject)
+
+  sev <- df[["Severity"]]
+  lo <- df[["LowerAge"]]
+  hi <- df[["UpperAge"]]
+  n <- length(sev)
+  ids <- paste("severity", sev)
+  probs$add(
+    !identical(as.numeric(sev), c(5, 4, 3, 2, 1)),
+    "Severity must be 5, 4, 3, 2, 1 in that order",
+    if (n > 0L) paste(sev, collapse = ", ") else "none given"
+  )
+  probs$add(
+    is.na(lo) | is.na(hi) | lo < 0 | hi > 100 | lo > hi,
+    "ages must be from 0 to 100, with LowerAge <= UpperAge",
+    ids,
+    paste(lo, "to", hi)
+  )
+  if (n > 0L) {
+    wlo <- .landisNumber(lo)
+    whi <- .landisNumber(hi)
+    probs$add(wlo[1] != "0", "the first LowerAge must be 0", ids[1], wlo[1])
+    probs$add(
+      c(FALSE, wlo[-1] != whi[-n]),
+      "each LowerAge must equal the UpperAge before it",
+      ids,
+      paste0(wlo, ", after ", c(NA, whi[-n]))
+    )
+    probs$add(whi[n] != "100", "the last UpperAge must be 100", ids[n], whi[n])
+  }
+  p <- df[[last]]
+  probs$add(is.na(p) | p < 0 | p > 1, paste(last, "must be from 0 to 1"), ids, p)
+  probs$stop_if_any(subject)
+  invisible(df)
+}
+
+## Severity table rows for both wind extensions: `5    0% to 20%    0.05`.
+.windSeverityLines <- function(df, last) {
+  rows <- data.frame(
+    Severity = df[["Severity"]],
+    Ages = paste0(.landisNumber(df[["LowerAge"]]), "% to ", .landisNumber(df[["UpperAge"]]), "%"),
+    Last = df[[last]]
+  )
+  paste0("    ", .landisTableLines(rows, ints = "Severity", subject = "WindSeverities"))
 }
