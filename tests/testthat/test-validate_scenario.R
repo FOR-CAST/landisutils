@@ -4584,9 +4584,9 @@ test_that("Land Use Plus and Forest Roads map checks need a readable ecoregions 
       ">> Species    MaxAge    Mortality Probabilities (windspeed:probability)",
       vuln %||%
         c(
-          "   abiebals    800    60:0.05    75:0.18",
-          "   picemari    800    60:0.05",
-          "   pinubank    800    60:0.05"
+          "   abiebals    20    60:0.05    75:0.18",
+          "   picemari    20    60:0.05",
+          "   pinubank    20    60:0.05"
         ),
       "",
       "MapNames    hurricane/max-windspeed-{timestep}.tif",
@@ -4698,6 +4698,39 @@ test_that("Hurricane species, exposure maps and wind reductions are ones it read
     fixed = TRUE,
     all = FALSE
   )
+})
+
+test_that("Hurricane vulnerability rows and wind reductions that kill nothing warn", {
+  skip_if_not_installed("terra")
+  ## Extension-Biomass-Hurricane a6afe3f src/HurricaneWindMortalityTable.cs:36-48 (a row applies to
+  ## cohorts older than its age, and a row aged 0 to none); src/HurricaneEvent.cs:155-171, :211-226
+  ## (every site's wind speed times the FractionWindReduction of the last row with RangeMaximum
+  ## above 0, or 0 without one)
+  rows <- c(
+    "   abiebals    800    60:0.05",
+    "   picemari    20    60:0.05",
+    "   picemari    300    60:0.05",
+    "   pinubank    100    60:0.05",
+    "   pinubank    0    60:0.05"
+  )
+  ages <- paste0(
+    "hurricane.txt [WindSpeedVulnerabilities]: species abiebals, pinubank have no row aged above 0 ",
+    "and below their longevity; a row applies only to cohorts older than its age (and one aged 0 to ",
+    "none), so Hurricane kills none of their cohorts"
+  )
+  reduce <- paste0(
+    "hurricane.txt [WindReductionTableCSV]: Hurricane multiplies every site's wind speed by the ",
+    "FractionWindReduction of the last row with RangeMaximum above 0, or by 0 if there is none; ",
+    "here that is 0, so no storm does damage"
+  )
+  for (red in list(
+    c("RangeMaximum,FractionWindReduction", "0,0.5"),
+    c("RangeMaximum,FractionWindReduction", "0.5,0.3", "1,0", "0,0.4")
+  )) {
+    v <- .validate_with_warnings(.add_winds(local_landis_scenario(), vuln = rows, reductions = red))
+    expect_equal(v$problems, character(0))
+    expect_equal(v$warnings, c(ages, reduce))
+  }
 })
 
 test_that("Hurricane landfall wind speeds that hang the run stop validation", {

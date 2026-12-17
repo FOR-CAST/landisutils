@@ -4538,13 +4538,17 @@ InitialDeadCoarseRootsMapName  0       50000   FALSE  FALSE
 ##   :250-258). A species with no row stops the run at the first damaging storm if any of its
 ##   cohorts is on the landscape: that storm looks up every cohort on every active site
 ##   (HurricaneEvent.cs:167-179, HurricaneWindMortalityTable.cs:23). The run may never see such a
-##   storm, so that warns.
+##   storm, so that warns. A row applies only to cohorts older than its age, and a row aged 0 to
+##   none (HurricaneWindMortalityTable.cs:36-48); no cohort outlives its species' longevity, so a
+##   species with no row aged above 0 and below it loses no cohorts to storms, which warns.
 ## - Exposure maps hold 0-9 on active sites (PlugIn.cs:256-268), read as whole numbers. How a
 ##   fraction is made whole is not known here, so a value is reported only when it is outside 0-9
 ##   whether rounded or truncated.
 ## - WindReductionTableCSV has RangeMaximum and FractionWindReduction, numbers of 0 or more
 ##   (InputParameterParser.cs:225-238, WindSpeedModificationTable.cs:35-55), read by a CSVParser
-##   that types each column from its first 5 rows (CSVParser.cs).
+##   that types each column from its first 5 rows (CSVParser.cs). Hurricane multiplies every
+##   site's wind speed by the FractionWindReduction of the last row with RangeMaximum above 0, or by
+##   0 without one (HurricaneEvent.cs:155-171, :211-226); 0 means no storm does damage, which warns.
 .landis_check_hurricane <- function(path, cfg, refs, masks, species_file) {
   file <- fs::path(path, cfg)
   out <- character(0)
@@ -4592,6 +4596,22 @@ InitialDeadCoarseRootsMapName  0       50000   FALSE  FALSE
         call. = FALSE
       )
     }
+    lon <- .landis_species_longevity(species_file)
+    rows <- Filter(function(x) length(x) >= 2L, rows)
+    sp <- vapply(rows, `[[`, "", 1L)
+    age <- suppressWarnings(as.numeric(vapply(rows, `[[`, "", 2L)))
+    kills <- sp[which(age > 0 & age < lon[sp])]
+    none <- setdiff(intersect(sp, names(lon)), kills)
+    if (length(none) > 0L) {
+      warning(
+        cfg,
+        " [WindSpeedVulnerabilities]: species ",
+        toString(none),
+        " have no row aged above 0 and below their longevity; a row applies only to cohorts older ",
+        "than its age (and one aged 0 to none), so Hurricane kills none of their cohorts",
+        call. = FALSE
+      )
+    }
   }
   report("WindSpeedVulnerabilities", p$messages())
 
@@ -4618,6 +4638,20 @@ InitialDeadCoarseRootsMapName  0       50000   FALSE  FALSE
   if (!is.null(df)) {
     chk <- .landis_check_csv_columns(df, .HURRICANE_REDUCTION_COLUMNS, "RangeMaximum")
     report("WindReductionTableCSV", chk$problems)
+    if (length(chk$problems) == 0L) {
+      rm <- as.numeric(.landis_csv_column(df, "RangeMaximum"))
+      fr <- as.numeric(.landis_csv_column(df, "FractionWindReduction"))
+      last <- utils::tail(which(rm > 0), 1L)
+      if (length(last) == 0L || fr[[last]] == 0) {
+        warning(
+          cfg,
+          " [WindReductionTableCSV]: Hurricane multiplies every site's wind speed by the ",
+          "FractionWindReduction of the last row with RangeMaximum above 0, or by 0 if there is ",
+          "none; here that is 0, so no storm does damage",
+          call. = FALSE
+        )
+      }
+    }
   }
   out
 }

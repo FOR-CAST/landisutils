@@ -413,12 +413,16 @@ Hurricane <- R6Class(
 
 #' Construct a per-species wind-speed vulnerability curve
 #'
-#' Bundles a species code, its maximum cohort age, and a set of
+#' Bundles a species code, a cohort age, and a set of
 #' wind-speed -> mortality-probability pairs into a single object. One or
-#' more of these is passed to [Hurricane] via `WindSpeedVulnerabilities`.
+#' more of these is passed to [Hurricane] via `WindSpeedVulnerabilities`;
+#' a species may have several, with different ages.
 #'
 #' @param species Character. Species code (e.g. `"poputrem"`).
-#' @param maxAge Integer. Maximum cohort age considered.
+#' @param maxAge Integer. The curve applies to the species' cohorts older than
+#'   this age; of several curves, a cohort takes the one with the largest age
+#'   below its own. Cohorts no older than every curve's age are never killed,
+#'   so an age at or above the species' longevity kills none.
 #' @param mortality Named numeric vector mapping wind-speed thresholds
 #'   (names) to mortality probabilities in `[0, 1]` (values). Names will be
 #'   coerced to numeric.

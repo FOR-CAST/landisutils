@@ -824,7 +824,8 @@ build_necn_all_extension <- function(scen_dir, allowed_classes) {
   )
   hu_curve <- defaultHurricaneMortalityCurve()
   ## one row per species: Hurricane stops at the first damaging storm if a cohort of a species
-  ## with none is on the landscape
+  ## with none is on the landscape. A row applies to cohorts older than its age, so 20 lets
+  ## storms kill; an age above every longevity would kill nothing.
   hu_spp_lines <- grep(
     "^\\s*(LandisData|>>|$)",
     readLines(file.path(scen_dir, "species.txt"), warn = FALSE),
@@ -833,7 +834,7 @@ build_necn_all_extension <- function(scen_dir, allowed_classes) {
   )
   hu_spp <- vapply(strsplit(trimws(hu_spp_lines), "\\s+"), `[[`, "", 1L)
   hu_vulns <- lapply(hu_spp, function(sp) {
-    windSpeedVulnerability(species = sp, maxAge = 800, mortality = hu_curve)
+    windSpeedVulnerability(species = sp, maxAge = 20, mortality = hu_curve)
   })
   ext_hu <- Hurricane$new(
     path = scen_dir,
@@ -1264,7 +1265,8 @@ build_pnet_all_extension <- function(scen_dir, allowed_classes) {
   )
   hu_curve <- defaultHurricaneMortalityCurve()
   ## one row per species: Hurricane stops at the first damaging storm if a cohort of a species
-  ## with none is on the landscape
+  ## with none is on the landscape. A row applies to cohorts older than its age, so 20 lets
+  ## storms kill; an age above every longevity would kill nothing.
   hu_spp_lines <- grep(
     "^\\s*(LandisData|>>|$)",
     readLines(file.path(scen_dir, "species.txt"), warn = FALSE),
@@ -1273,7 +1275,7 @@ build_pnet_all_extension <- function(scen_dir, allowed_classes) {
   )
   hu_spp <- vapply(strsplit(trimws(hu_spp_lines), "\\s+"), `[[`, "", 1L)
   hu_vulns <- lapply(hu_spp, function(sp) {
-    windSpeedVulnerability(species = sp, maxAge = 800, mortality = hu_curve)
+    windSpeedVulnerability(species = sp, maxAge = 20, mortality = hu_curve)
   })
   ext_hu <- Hurricane$new(
     path = scen_dir,
