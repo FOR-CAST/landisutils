@@ -107,6 +107,95 @@ testthat::test_that("Original Wind rejects WindSeverities not in decreasing orde
   withr::deferred_run()
 })
 
+testthat::test_that("Original Wind event parameters are ones its parser and run accept", {
+  ## Extension-Base-Wind 84ab061 src/InputParameterParser.cs:45-87 (sizes as doubles, the rotation
+  ## period as an int, each ecoregion once); src/Event.cs:143-145, 161 divide by both
+  ## RotationPeriod and MeanSize
+  tmp_pth <- withr::local_tempdir("test_OriginalWind_")
+  wep <- data.frame(
+    Ecoregion = c("101", "102", "102", "a b"),
+    MaxSize = c(400, 600, 600, 10),
+    MeanSize = c(0, 200, 200, 20),
+    MinSize = c(0, 6, 6, 1),
+    WindRotationPeriod = c(100.5, 0, 50, 50)
+  )
+  testthat::expect_error(
+    OriginalWind$new(path = tmp_pth, Timestep = 5L, WindEventParametersTable = wep),
+    paste0(
+      "WindEventParametersTable that LANDIS-II would reject:\n",
+      "  Ecoregion must be one word: 'a b'\n",
+      "  Ecoregion listed more than once: 102\n",
+      "  sizes must have MinSize <= MeanSize <= MaxSize: a b (1, 20, 10)\n",
+      "  MeanSize must be above 0 (Original Wind divides by it): 101 (0)\n",
+      "  WindRotationPeriod must be a whole number of 1 or more (Original Wind divides by it): ",
+      "101 (100.5), 102 (0)"
+    ),
+    fixed = TRUE
+  )
+
+  ## numbers are written as LANDIS-II reads them: no exponent, no decimals on whole numbers
+  ok <- data.frame(
+    Ecoregion = "101",
+    MaxSize = 1e5,
+    MeanSize = 100,
+    MinSize = 4,
+    WindRotationPeriod = 1e5
+  )
+  ext <- OriginalWind$new(path = tmp_pth, Timestep = 5L, WindEventParametersTable = ok)
+  ext$write()
+  contents <- readLines(file.path(tmp_pth, ext$files[1]))
+  testthat::expect_true("101    100000    100    4    100000" %in% contents)
+})
+
+testthat::test_that("Original Wind severities run 5 to 1 over contiguous age bands", {
+  ## Extension-Base-Wind 84ab061 src/InputParameterParser.cs:101-173 (severity numbers 5 down to 1;
+  ## the first band starts at 0%, each starts where the one before ends, the last ends at 100%),
+  ## src/Severity.cs:128-146 (ages 0-100%, probability 0-1)
+  tmp_pth <- withr::local_tempdir("test_OriginalWind_")
+  wep <- data.frame(
+    Ecoregion = "101",
+    MaxSize = 400,
+    MeanSize = 100,
+    MinSize = 4,
+    WindRotationPeriod = 100L
+  )
+  ext <- OriginalWind$new(path = tmp_pth, Timestep = 5L, WindEventParametersTable = wep)
+  testthat::expect_error(
+    ext$WindSeverities <- data.frame(
+      Severity = c(4L, 3L, 2L, 1L),
+      LowerAge = c(5, 20, 60, 85),
+      UpperAge = c(20, 50, 85, 90),
+      MortalityProbability = c(0.05, 0.1, 1.5, 0.95)
+    ),
+    paste0(
+      "WindSeverities that LANDIS-II would reject:\n",
+      "  Severity must be 5, 4, 3, 2, 1 in that order: 4, 3, 2, 1\n",
+      "  the first LowerAge must be 0: severity 4 (5)\n",
+      "  each LowerAge must equal the UpperAge before it: severity 2 (60, after 50)\n",
+      "  the last UpperAge must be 100: severity 1 (90)\n",
+      "  MortalityProbability must be from 0 to 1: severity 2 (1.5)"
+    ),
+    fixed = TRUE
+  )
+  testthat::expect_error(
+    ext$WindSeverities <- transform(defaultWindSeverities(), LowerAge = c(0, 20, 50, 90, 85)),
+    paste0(
+      "  ages must be from 0 to 100, with LowerAge <= UpperAge: severity 2 (90 to 85)\n",
+      "  each LowerAge must equal the UpperAge before it: severity 2 (90, after 70)"
+    ),
+    fixed = TRUE
+  )
+
+  ## a fractional band is written as given
+  sev <- defaultWindSeverities()
+  sev$UpperAge[1] <- sev$LowerAge[2] <- 12.5
+  ext$WindSeverities <- sev
+  ext$write()
+  contents <- readLines(file.path(tmp_pth, ext$files[1]))
+  testthat::expect_true("    5    0% to 12.5%    0.05" %in% contents)
+  testthat::expect_true("    4    12.5% to 50%    0.1" %in% contents)
+})
+
 testthat::test_that("prepWindEventParametersTable keeps the five parameter columns, in order", {
   eco <- data.frame(
     WindRotationPeriod = c(500, 600),
