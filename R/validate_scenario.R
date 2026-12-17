@@ -205,6 +205,11 @@ landis_directive <- function(file, directive, default = NA_character_) {
 #'     an exit road in the initial road network, and elevation cost tables
 #'     that cover the slopes and fine elevations of buildable cells; no Biomass
 #'     Harvest, and road codes in neither road table, are warnings.
+#'   \item **Wind and hurricanes**: for Original Wind and Linear Wind, the
+#'     ecoregions their tables name, each once, and for Original Wind a row for
+#'     every active ecoregion. For Hurricane, the species in its vulnerability
+#'     table (a species with no row is a warning), exposure maps holding 0-9 on
+#'     active cells, and the two columns of its wind-reduction table.
 #' }
 #'
 #' @section Detecting a mirrored map:
@@ -1002,6 +1007,12 @@ validate_landis_scenario <- function(
           fs::path(path, scenario_file)
         )
       )
+    } else if (ext == "Original Wind") {
+      problems <- c(problems, .landis_check_original_wind(path, cfg, core("Ecoregions")))
+    } else if (ext == "Linear Wind") {
+      problems <- c(problems, .landis_check_linear_wind(path, cfg, core("Ecoregions")))
+    } else if (ext == "Hurricane") {
+      problems <- c(problems, .landis_check_hurricane(path, cfg, refs, masks, core("Species")))
     } else if (ext == "Forest Roads Simulation") {
       problems <- c(
         problems,
@@ -4455,3 +4466,125 @@ InitialDeadCoarseRootsMapName  0       50000   FALSE  FALSE
   }
   done()
 }
+
+## Wind ecoregion names: in the ecoregions file and each once (Extension-Base-Wind 84ab061
+## src/InputParameterParser.cs:54-66; Extension-LinearWind fde2947 src/InputParameterParser.cs:
+## 172-189). `what` names the table in the messages.
+.landis_wind_ecoregions <- function(p, rows, eco, what) {
+  nm <- vapply(rows, `[[`, "", 1L)
+  bad <- unique(nm[!nm %in% names(eco)])
+  p$add(rep(TRUE, length(bad)), paste(what, "not in the ecoregions file"), bad)
+  dup <- unique(nm[duplicated(nm)])
+  p$add(rep(TRUE, length(dup)), paste(what, "listed more than once"), dup)
+  nm
+}
+
+## Original Wind (Extension-Base-Wind 84ab061) against the ecoregions file. The event table runs from
+## Timestep to WindSeverities, with no keyword of its own. An active ecoregion with no row stops the
+## run at the first wind timestep: Event.Initiate reads the parameters of every active site's
+## ecoregion, and those of an ecoregion with no row are null (Event.cs:139-145).
+.landis_check_original_wind <- function(path, cfg, eco_file) {
+  p <- .landisProblems()
+  if (!is.na(eco_file)) {
+    eco <- .landis_ecoregion_table(eco_file)
+    rows <- .landis_config_section(fs::path(path, cfg), "Timestep", "WindSeverities") %||% list()
+    nm <- .landis_wind_ecoregions(p, Filter(length, rows), eco, "event-table ecoregions")
+    active <- names(eco)[eco]
+    p$add(
+      !active %in% nm,
+      "no event-table row for active ecoregions (the run stops at the first wind timestep)",
+      active
+    )
+  }
+  paste0(cfg, ": ", p$messages(), recycle0 = TRUE)
+}
+
+## Linear Wind (Extension-LinearWind fde2947): its optional EcoregionModifiers table, which runs to
+## WindSeverities, against the ecoregions file.
+.landis_check_linear_wind <- function(path, cfg, eco_file) {
+  p <- .landisProblems()
+  rows <- .landis_config_section(fs::path(path, cfg), "EcoregionModifiers", "WindSeverities")
+  if (!is.na(eco_file) && length(rows) > 0L) {
+    .landis_wind_ecoregions(
+      p,
+      Filter(length, rows),
+      .landis_ecoregion_table(eco_file),
+      "ecoregions"
+    )
+  }
+  paste0(cfg, " [EcoregionModifiers]: ", p$messages(), recycle0 = TRUE)
+}
+
+## Hurricane (Extension-Biomass-Hurricane a6afe3f) against the rest of the scenario. The generic map
+## checks cover each exposure map's file, pixel type and size; the CSV existence check covers
+## WindReductionTableCSV.
+## - WindSpeedVulnerabilities species are in the species file (InputParameterParser.cs:262-271). A
+##   species with no row stops the run when a damaging storm reaches one of its cohorts
+##   (HurricaneWindMortalityTable.cs:23), so that warns.
+## - Exposure maps hold 0-9 on active sites (PlugIn.cs:256-268).
+## - WindReductionTableCSV has RangeMaximum and FractionWindReduction, numbers of 0 or more
+##   (InputParameterParser.cs:225-238, WindSpeedModificationTable.cs:35-55), read by a CSVParser
+##   that types each column from its first 5 rows (CSVParser.cs).
+.landis_check_hurricane <- function(path, cfg, refs, masks, species_file) {
+  file <- fs::path(path, cfg)
+  out <- character(0)
+  report <- function(table, p) {
+    out <<- c(out, paste0(cfg, " [", table, "]: ", p, recycle0 = TRUE))
+  }
+
+  p <- .landisProblems()
+  rows <- .landis_config_section(file, "WindSpeedVulnerabilities", "MapNames") %||% list()
+  spp <- unique(vapply(Filter(length, rows), `[[`, "", 1L))
+  if (!is.na(species_file)) {
+    codes <- .landis_species_codes(species_file)
+    bad <- spp[!spp %in% codes]
+    p$add(rep(TRUE, length(bad)), "species not in the species file", bad)
+    missing <- setdiff(codes, spp)
+    if (length(missing) > 0L) {
+      warning(
+        cfg,
+        " [WindSpeedVulnerabilities]: no row for species ",
+        paste(missing, collapse = ", "),
+        "; Hurricane stops if a damaging storm reaches one of their cohorts",
+        call. = FALSE
+      )
+    }
+  }
+  report("WindSpeedVulnerabilities", p$messages())
+
+  p <- .landisProblems()
+  em <- .landis_eco_mask(refs, masks)
+  ex <- Filter(
+    function(x) length(x) >= 2L,
+    .landis_config_section(file, "ExposureMaps", "WindSpeedVulnerabilities") %||% list()
+  )
+  maps <- vapply(ex, `[[`, "", 2L)
+  vals <- vapply(
+    maps,
+    function(m) {
+      v <- .landis_active_values(path, m, em)
+      v <- sort(unique(v[v < 0 | v > 9]))
+      if (length(v) > 0L) toString(v) else NA_character_
+    },
+    ""
+  )
+  p$add(!is.na(vals), "values outside 0-9 on active cells", maps, vals)
+  report("ExposureMaps", p$messages())
+
+  df <- .landis_read_csv(path, landis_directive(file, "WindReductionTableCSV"))
+  if (!is.null(df)) {
+    chk <- .landis_check_csv_columns(df, .HURRICANE_REDUCTION_COLUMNS, "RangeMaximum")
+    report("WindReductionTableCSV", chk$problems)
+  }
+  out
+}
+
+## The columns of Hurricane's WindReductionTableCSV (see .landis_check_hurricane()); RangeMaximum is
+## required as the row identifier.
+.HURRICANE_REDUCTION_COLUMNS <- data.frame(
+  column = c("RangeMaximum", "FractionWindReduction"),
+  type = "num",
+  lo = 0,
+  hi = Inf,
+  required = c(FALSE, TRUE)
+)

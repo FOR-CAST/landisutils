@@ -4503,3 +4503,181 @@ test_that("Land Use Plus and Forest Roads map checks need a readable ecoregions 
   expect_length(grep("^(land-use|roads)[.]txt", v$problems, value = TRUE), 0L)
   expect_equal(v$warnings, "roads.txt: no Biomass Harvest, so Forest Roads builds no roads")
 })
+
+## Original Wind, Linear Wind and Hurricane configs, listed after Dynamic Fuels, with a Hurricane
+## exposure map and wind-reduction CSV. `ow` replaces the Original Wind event rows, `lw` the Linear
+## Wind ecoregion-modifier rows, `vuln` the Hurricane vulnerability rows, `exposure` the exposure
+## map's values and `reductions` the CSV's lines.
+.add_winds <- function(dir, ow = NULL, lw = NULL, vuln = NULL, exposure = NULL, reductions = NULL) {
+  act <- as.vector(t(.landis_test_mask()))
+  exposure <- exposure %||% ifelse(act, 9L, 0L)
+  .landis_write_map(fs::path(dir, "exposure-135.tif"), exposure, 6L, 5L, datatype = "INT2S")
+  writeLines(
+    reductions %||% c("RangeMaximum,FractionWindReduction", "0.5,0.1", "1,0.2"),
+    fs::path(dir, "wind-reductions.csv")
+  )
+  severities <- c(
+    "WindSeverities",
+    "    5    0% to 20%    0.05",
+    "    4    20% to 50%    0.1",
+    "    3    50% to 70%    0.5",
+    "    2    70% to 85%    0.85",
+    "    1    85% to 100%    0.95",
+    ""
+  )
+  writeLines(
+    c(
+      'LandisData  "Original Wind"',
+      "Timestep    5",
+      ">> Ecoregion    Max    Mean    Min    Rotation",
+      ow %||% c("eco1    400    100    4    100", "eco2    600    200    6    50"),
+      "",
+      severities,
+      "MapNames    wind/severity-{timestep}.tif"
+    ),
+    fs::path(dir, "original-wind.txt")
+  )
+  writeLines(
+    c(
+      'LandisData  "Linear Wind"',
+      "Timestep    10",
+      "WindDirectionTable",
+      "    0    >> N-S",
+      "    30    >> NE-SW",
+      "    60    >> E-W",
+      "    10    >> SE-NW",
+      "",
+      "EcoregionModifiers",
+      ">> Ecoregion    Modifier",
+      lw %||% "eco1    -0.5",
+      "",
+      severities,
+      "LogFile    linearwind/log.csv"
+    ),
+    fs::path(dir, "linear-wind.txt")
+  )
+  writeLines(
+    c(
+      'LandisData  "Hurricane"',
+      "Timestep    1",
+      "StormOccurrenceProbabilities",
+      "0\t0.5",
+      "1\t0.5",
+      "",
+      "LowBoundLandfallWindSpeed    51",
+      "ModeLandfallWindSpeed    165",
+      "HighBoundLandfallWindSpeed    161",
+      "MinimumWindSpeedforDamage    60",
+      "ExposureMaps  << table",
+      "135\texposure-135.tif",
+      "",
+      "WindSpeedVulnerabilities",
+      ">> Species    MaxAge    Mortality Probabilities (windspeed:probability)",
+      vuln %||%
+        c(
+          "   abiebals    800    60:0.05    75:0.18",
+          "   picemari    800    60:0.05",
+          "   pinubank    800    60:0.05"
+        ),
+      "",
+      "MapNames    hurricane/max-windspeed-{timestep}.tif",
+      "LogFile    hurricane/log.csv",
+      "WindReductionTableCSV    wind-reductions.csv"
+    ),
+    fs::path(dir, "hurricane.txt")
+  )
+  scen <- fs::path(dir, "scenario.txt")
+  s <- readLines(scen)
+  at <- grep("dynamic-fuels.txt", s, fixed = TRUE)
+  writeLines(
+    append(
+      s,
+      c(
+        '   "Original Wind"    original-wind.txt',
+        '   "Linear Wind"    linear-wind.txt',
+        '   "Hurricane"    hurricane.txt'
+      ),
+      after = at
+    ),
+    scen
+  )
+  invisible(dir)
+}
+
+test_that("a scenario with both wind extensions and Hurricane validates", {
+  skip_if_not_installed("terra")
+  dir <- .add_winds(local_landis_scenario())
+  expect_equal(.validate_with_warnings(dir), list(problems = character(0), warnings = character(0)))
+})
+
+test_that("wind ecoregions must be in the ecoregions file, each once and every active one", {
+  skip_if_not_installed("terra")
+  ## Extension-Base-Wind 84ab061 src/InputParameterParser.cs:54-66 (names in the ecoregions file,
+  ## each once); src/Event.cs:139-145 reads the parameters of every active site's ecoregion.
+  ## Extension-LinearWind fde2947 src/InputParameterParser.cs:172-189.
+  dir <- .add_winds(
+    local_landis_scenario(),
+    ow = c(
+      "eco1    400    100    4    100",
+      "eco3    600    200    6    50",
+      "eco1    1    1    1    1"
+    ),
+    lw = c("eco3    0.5", "eco1    0.1", "eco1    0.2")
+  )
+  p <- validate_landis_scenario(dir, error = FALSE)
+  for (msg in c(
+    "original-wind.txt: event-table ecoregions not in the ecoregions file: eco3",
+    "original-wind.txt: event-table ecoregions listed more than once: eco1",
+    "original-wind.txt: no event-table row for active ecoregions (the run stops at the first wind timestep): eco2",
+    "linear-wind.txt [EcoregionModifiers]: ecoregions not in the ecoregions file: eco3",
+    "linear-wind.txt [EcoregionModifiers]: ecoregions listed more than once: eco1"
+  )) {
+    expect_match(p, msg, fixed = TRUE, all = FALSE)
+  }
+})
+
+test_that("Hurricane species, exposure maps and wind reductions are ones it reads", {
+  skip_if_not_installed("terra")
+  ## Extension-Biomass-Hurricane a6afe3f: src/InputParameterParser.cs:262-271 (species in the
+  ## species file); src/HurricaneWindMortalityTable.cs:23 (a species with no row stops the run when
+  ## a damaging storm reaches it); src/PlugIn.cs:256-268 (exposure 0-9 on active sites);
+  ## src/InputParameterParser.cs:225-238 and src/WindSpeedModificationTable.cs:35-55 (the two
+  ## columns, as numbers of 0 or more)
+  act <- as.vector(t(.landis_test_mask()))
+  exposure <- ifelse(act, 9L, 0L)
+  exposure[c(1, 2)] <- c(12L, -1L)
+  dir <- .add_winds(
+    local_landis_scenario(),
+    vuln = c("   abiebals    800    60:0.05", "   querrubr    800    60:0.05"),
+    exposure = exposure,
+    reductions = c("RangeMaximum,Fraction", "0.5,0.1")
+  )
+  v <- .validate_with_warnings(dir)
+  for (msg in c(
+    "hurricane.txt [WindSpeedVulnerabilities]: species not in the species file: querrubr",
+    "hurricane.txt [ExposureMaps]: values outside 0-9 on active cells: exposure-135.tif (-1, 12)",
+    "hurricane.txt [WindReductionTableCSV]: columns missing: FractionWindReduction"
+  )) {
+    expect_match(v$problems, msg, fixed = TRUE, all = FALSE)
+  }
+  expect_match(
+    v$warnings,
+    paste0(
+      "hurricane.txt [WindSpeedVulnerabilities]: no row for species picemari, pinubank; ",
+      "Hurricane stops if a damaging storm reaches one of their cohorts"
+    ),
+    fixed = TRUE,
+    all = FALSE
+  )
+
+  dir <- .add_winds(
+    local_landis_scenario(),
+    reductions = c("RangeMaximum,FractionWindReduction", "0.5,-0.1", "1,0.2")
+  )
+  expect_match(
+    validate_landis_scenario(dir, error = FALSE),
+    "hurricane.txt [WindReductionTableCSV]: FractionWindReduction must be a number of 0 or more: 0.5 (-0.1)",
+    fixed = TRUE,
+    all = FALSE
+  )
+})

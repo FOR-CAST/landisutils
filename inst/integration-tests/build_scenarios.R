@@ -823,7 +823,16 @@ build_necn_all_extension <- function(scen_dir, allowed_classes) {
     MapName = c("test_135_wind_fix.tif", "test_180_wind_fix.tif", "test_225_wind_fix.tif")
   )
   hu_curve <- defaultHurricaneMortalityCurve()
-  hu_vulns <- lapply(c("abiebals", "pinubank"), function(sp) {
+  ## one row per species: Hurricane stops when a damaging storm reaches a cohort of a species
+  ## with none
+  hu_spp_lines <- grep(
+    "^\\s*(LandisData|>>|$)",
+    readLines(file.path(scen_dir, "species.txt")),
+    value = TRUE,
+    invert = TRUE
+  )
+  hu_spp <- vapply(strsplit(trimws(hu_spp_lines), "\\s+"), `[[`, "", 1L)
+  hu_vulns <- lapply(hu_spp, function(sp) {
     windSpeedVulnerability(species = sp, maxAge = 800, mortality = hu_curve)
   })
   ext_hu <- Hurricane$new(
@@ -1254,7 +1263,16 @@ build_pnet_all_extension <- function(scen_dir, allowed_classes) {
     MapName = c("ecoregion.img", "ecoregion.img", "ecoregion.img")
   )
   hu_curve <- defaultHurricaneMortalityCurve()
-  hu_vulns <- lapply(c("abiebals", "pinubank"), function(sp) {
+  ## one row per species: Hurricane stops when a damaging storm reaches a cohort of a species
+  ## with none
+  hu_spp_lines <- grep(
+    "^\\s*(LandisData|>>|$)",
+    readLines(file.path(scen_dir, "species.txt")),
+    value = TRUE,
+    invert = TRUE
+  )
+  hu_spp <- vapply(strsplit(trimws(hu_spp_lines), "\\s+"), `[[`, "", 1L)
+  hu_vulns <- lapply(hu_spp, function(sp) {
     windSpeedVulnerability(species = sp, maxAge = 800, mortality = hu_curve)
   })
   ext_hu <- Hurricane$new(
