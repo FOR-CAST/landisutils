@@ -32,11 +32,11 @@ Other Hurricane helpers:
     \item{\code{StormOccurrenceProbabilities}}{\code{data.frame} with columns \code{Storms},
 \code{Probability}.}
 
-    \item{\code{LowBoundLandfallWindSpeed}}{Numeric.}
+    \item{\code{LowBoundLandfallWindSpeed}}{Whole number.}
 
-    \item{\code{ModeLandfallWindSpeed}}{Numeric.}
+    \item{\code{ModeLandfallWindSpeed}}{Whole number.}
 
-    \item{\code{HighBoundLandfallWindSpeed}}{Numeric.}
+    \item{\code{HighBoundLandfallWindSpeed}}{Whole number.}
 
     \item{\code{CoastalSlope}}{Numeric.}
 
@@ -50,7 +50,7 @@ Other Hurricane helpers:
 
     \item{\code{StormDirectionSigma}}{Numeric.}
 
-    \item{\code{MinimumWindSpeedforDamage}}{Numeric.}
+    \item{\code{MinimumWindSpeedforDamage}}{Whole number.}
 
     \item{\code{ExposureMaps}}{\code{data.frame} with columns \code{Degree}, \code{MapName}.}
 
@@ -130,20 +130,24 @@ wind speeds are in mph; otherwise km/h.}
 hurricane-specific RNG; lets hurricanes vary independently of the
 Core RNG. Omit to fall back to the Core seed.}
       \item{\code{StormOccurrenceProbabilities}}{\code{data.frame} with columns
-\code{Storms} (integer) and \code{Probability} (numeric); the probabilities
-must sum to \code{1.0}.}
-      \item{\code{LowBoundLandfallWindSpeed, ModeLandfallWindSpeed, HighBoundLandfallWindSpeed}}{Numeric. Landfall wind-speed distribution parameters (units per
-\code{InputUnitsEnglish}).}
+\code{Storms} (\verb{0, 1, 2, ...} in order) and \code{Probability} (numeric); the
+probabilities must sum to \code{1.0}.}
+      \item{\code{LowBoundLandfallWindSpeed, ModeLandfallWindSpeed, HighBoundLandfallWindSpeed}}{Whole numbers. Landfall wind-speed distribution parameters (units per
+\code{InputUnitsEnglish}). \code{ModeLandfallWindSpeed} must be at least
+\code{LowBoundLandfallWindSpeed}, and \code{HighBoundLandfallWindSpeed} far
+enough above it that LANDIS-II's draw can return a speed.}
       \item{\code{CoastalSlope}}{Numeric. Slope factor relative to landscape.}
       \item{\code{MeanStormIntersectionX, MeanStormIntersectionY}}{Numeric. Mean
 storm-centre coordinates.}
       \item{\code{LandfallSigma}}{Numeric. Variance of landfalls around the mean.}
       \item{\code{StormDirectionMu, StormDirectionSigma}}{Numeric. Mean and standard
 deviation of storm direction (degrees).}
-      \item{\code{MinimumWindSpeedforDamage}}{Numeric. Damage threshold; should
-match the smallest wind threshold in \code{WindSpeedVulnerabilities}.}
-      \item{\code{ExposureMaps}}{\code{data.frame} with columns \code{Degree} (integer) and
-\code{MapName} (character).}
+      \item{\code{MinimumWindSpeedforDamage}}{Whole number. Damage threshold, in km/h
+even when \code{InputUnitsEnglish} is \code{TRUE} (LANDIS-II does not convert it);
+LANDIS-II lowers it to the smallest wind speed in
+\code{WindSpeedVulnerabilities}.}
+      \item{\code{ExposureMaps}}{\code{data.frame} with columns \code{Degree} (whole numbers, each
+once) and \code{MapName} (character); at least one row.}
       \item{\code{WindSpeedVulnerabilities}}{List of \code{WindSpeedVulnerability}
 sub-objects (see \code{\link[=windSpeedVulnerability]{windSpeedVulnerability()}}).}
       \item{\code{MapNames}}{Character. Output filename pattern; must contain

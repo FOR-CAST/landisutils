@@ -20,21 +20,25 @@ Hurricane <- R6Class(
     #'   hurricane-specific RNG; lets hurricanes vary independently of the
     #'   Core RNG. Omit to fall back to the Core seed.
     #' @param StormOccurrenceProbabilities `data.frame` with columns
-    #'   `Storms` (integer) and `Probability` (numeric); the probabilities
-    #'   must sum to `1.0`.
+    #'   `Storms` (`0, 1, 2, ...` in order) and `Probability` (numeric); the
+    #'   probabilities must sum to `1.0`.
     #' @param LowBoundLandfallWindSpeed,ModeLandfallWindSpeed,HighBoundLandfallWindSpeed
-    #'   Numeric. Landfall wind-speed distribution parameters (units per
-    #'   `InputUnitsEnglish`).
+    #'   Whole numbers. Landfall wind-speed distribution parameters (units per
+    #'   `InputUnitsEnglish`). `ModeLandfallWindSpeed` must be at least
+    #'   `LowBoundLandfallWindSpeed`, and `HighBoundLandfallWindSpeed` far
+    #'   enough above it that LANDIS-II's draw can return a speed.
     #' @param CoastalSlope Numeric. Slope factor relative to landscape.
     #' @param MeanStormIntersectionX,MeanStormIntersectionY Numeric. Mean
     #'   storm-centre coordinates.
     #' @param LandfallSigma Numeric. Variance of landfalls around the mean.
     #' @param StormDirectionMu,StormDirectionSigma Numeric. Mean and standard
     #'   deviation of storm direction (degrees).
-    #' @param MinimumWindSpeedforDamage Numeric. Damage threshold; should
-    #'   match the smallest wind threshold in `WindSpeedVulnerabilities`.
-    #' @param ExposureMaps `data.frame` with columns `Degree` (integer) and
-    #'   `MapName` (character).
+    #' @param MinimumWindSpeedforDamage Whole number. Damage threshold, in km/h
+    #'   even when `InputUnitsEnglish` is `TRUE` (LANDIS-II does not convert it);
+    #'   LANDIS-II lowers it to the smallest wind speed in
+    #'   `WindSpeedVulnerabilities`.
+    #' @param ExposureMaps `data.frame` with columns `Degree` (whole numbers, each
+    #'   once) and `MapName` (character); at least one row.
     #' @param WindSpeedVulnerabilities List of `WindSpeedVulnerability`
     #'   sub-objects (see [windSpeedVulnerability()]).
     #' @param MapNames Character. Output filename pattern; must contain
@@ -122,6 +126,16 @@ Hurricane <- R6Class(
         !is.null(self$MapNames),
         !is.null(self$LogFile)
       )
+      english <- identical(self$InputUnitsEnglish, "Y")
+      .checkLandfallWindSpeeds(
+        self$LowBoundLandfallWindSpeed,
+        self$ModeLandfallWindSpeed,
+        self$HighBoundLandfallWindSpeed,
+        english
+      )
+      if (english) {
+        .warnDamageThresholdUnits(self$MinimumWindSpeedforDamage, self$WindSpeedVulnerabilities)
+      }
 
       lines <- c(
         insertLandisData(private$.LandisData),
@@ -201,10 +215,8 @@ Hurricane <- R6Class(
       if (missing(value)) {
         return(private$.HurricaneRandomNumberSeed)
       } else {
-        if (!is.null(value)) {
-          stopifnot(as.integer(value) > 0L)
-        }
-        private$.HurricaneRandomNumberSeed <- as.integer(value)
+        .checkValue(value, "HurricaneRandomNumberSeed", 1, .Machine$integer.max, whole = TRUE)
+        private$.HurricaneRandomNumberSeed <- if (!is.null(value)) as.integer(value)
       }
     },
 
@@ -215,40 +227,38 @@ Hurricane <- R6Class(
         return(private$.StormOccurrenceProbabilities)
       } else {
         if (!is.null(value)) {
-          stopifnot(
-            is.data.frame(value),
-            all(c("Storms", "Probability") %in% colnames(value)),
-            all(value$Probability >= 0, value$Probability <= 1),
-            isTRUE(all.equal(sum(value$Probability), 1.0))
-          )
+          .checkStormOccurrence(value)
         }
         private$.StormOccurrenceProbabilities <- value
       }
     },
 
-    #' @field LowBoundLandfallWindSpeed Numeric.
+    #' @field LowBoundLandfallWindSpeed Whole number.
     LowBoundLandfallWindSpeed = function(value) {
       if (missing(value)) {
         private$.LowBoundLandfallWindSpeed
       } else {
+        .checkValue(value, "LowBoundLandfallWindSpeed", 0, .Machine$integer.max, whole = TRUE)
         private$.LowBoundLandfallWindSpeed <- value
       }
     },
 
-    #' @field ModeLandfallWindSpeed Numeric.
+    #' @field ModeLandfallWindSpeed Whole number.
     ModeLandfallWindSpeed = function(value) {
       if (missing(value)) {
         private$.ModeLandfallWindSpeed
       } else {
+        .checkValue(value, "ModeLandfallWindSpeed", 0, .Machine$integer.max, whole = TRUE)
         private$.ModeLandfallWindSpeed <- value
       }
     },
 
-    #' @field HighBoundLandfallWindSpeed Numeric.
+    #' @field HighBoundLandfallWindSpeed Whole number.
     HighBoundLandfallWindSpeed = function(value) {
       if (missing(value)) {
         private$.HighBoundLandfallWindSpeed
       } else {
+        .checkValue(value, "HighBoundLandfallWindSpeed", 0, .Machine$integer.max, whole = TRUE)
         private$.HighBoundLandfallWindSpeed <- value
       }
     },
@@ -258,6 +268,7 @@ Hurricane <- R6Class(
       if (missing(value)) {
         private$.CoastalSlope
       } else {
+        .checkValue(value, "CoastalSlope")
         private$.CoastalSlope <- value
       }
     },
@@ -267,6 +278,7 @@ Hurricane <- R6Class(
       if (missing(value)) {
         private$.MeanStormIntersectionX
       } else {
+        .checkValue(value, "MeanStormIntersectionX")
         private$.MeanStormIntersectionX <- value
       }
     },
@@ -276,6 +288,7 @@ Hurricane <- R6Class(
       if (missing(value)) {
         private$.MeanStormIntersectionY
       } else {
+        .checkValue(value, "MeanStormIntersectionY")
         private$.MeanStormIntersectionY <- value
       }
     },
@@ -285,6 +298,7 @@ Hurricane <- R6Class(
       if (missing(value)) {
         private$.LandfallSigma
       } else {
+        .checkValue(value, "LandfallSigma")
         private$.LandfallSigma <- value
       }
     },
@@ -294,6 +308,7 @@ Hurricane <- R6Class(
       if (missing(value)) {
         private$.StormDirectionMu
       } else {
+        .checkValue(value, "StormDirectionMu")
         private$.StormDirectionMu <- value
       }
     },
@@ -303,15 +318,17 @@ Hurricane <- R6Class(
       if (missing(value)) {
         private$.StormDirectionSigma
       } else {
+        .checkValue(value, "StormDirectionSigma")
         private$.StormDirectionSigma <- value
       }
     },
 
-    #' @field MinimumWindSpeedforDamage Numeric.
+    #' @field MinimumWindSpeedforDamage Whole number.
     MinimumWindSpeedforDamage = function(value) {
       if (missing(value)) {
         private$.MinimumWindSpeedforDamage
       } else {
+        .checkValue(value, "MinimumWindSpeedforDamage", 0, .Machine$integer.max, whole = TRUE)
         private$.MinimumWindSpeedforDamage <- value
       }
     },
@@ -322,11 +339,7 @@ Hurricane <- R6Class(
         return(private$.ExposureMaps)
       } else {
         if (!is.null(value)) {
-          stopifnot(
-            is.data.frame(value),
-            all(c("Degree", "MapName") %in% colnames(value)),
-            is.character(value$MapName)
-          )
+          .checkExposureMaps(value)
         }
         private$.ExposureMaps <- value
       }
@@ -425,9 +438,12 @@ windSpeedVulnerability <- function(species, maxAge, mortality) {
     is.character(species),
     length(species) == 1L,
     nzchar(species),
+    !grepl("\\s", species),
     is.numeric(maxAge),
     length(maxAge) == 1L,
     maxAge > 0,
+    maxAge <= .Machine$integer.max,
+    maxAge == round(maxAge),
     is.numeric(mortality),
     !is.null(names(mortality)),
     all(nzchar(names(mortality))),
@@ -455,11 +471,14 @@ windSpeedVulnerability <- function(species, maxAge, mortality) {
 #'
 #' @keywords internal
 insertStormOccurrenceProbabilities <- function(df) {
-  stopifnot(is.data.frame(df), all(c("Storms", "Probability") %in% colnames(df)))
-
-  rows <- apply(df[, c("Storms", "Probability"), drop = FALSE], 1, function(x) {
-    glue::glue("{x[['Storms']]}\t{x[['Probability']]}")
-  })
+  cols <- c("Storms", "Probability")
+  .checkTableColumns(df, cols, "StormOccurrenceProbabilities")
+  rows <- .landisTableLines(
+    df[, cols, drop = FALSE],
+    ints = "Storms",
+    sep = "\t",
+    subject = "StormOccurrenceProbabilities"
+  )
 
   c(
     glue::glue(">> Likelihood a given year will have this number of storms"),
@@ -482,11 +501,14 @@ insertStormOccurrenceProbabilities <- function(df) {
 #'
 #' @keywords internal
 insertExposureMaps <- function(df) {
-  stopifnot(is.data.frame(df), all(c("Degree", "MapName") %in% colnames(df)))
-
-  rows <- apply(df[, c("Degree", "MapName"), drop = FALSE], 1, function(x) {
-    glue::glue("{x[['Degree']]}\t{x[['MapName']]}")
-  })
+  cols <- c("Degree", "MapName")
+  .checkTableColumns(df, cols, "ExposureMaps")
+  rows <- .landisTableLines(
+    df[, cols, drop = FALSE],
+    ints = "Degree",
+    sep = "\t",
+    subject = "ExposureMaps"
+  )
 
   c(
     glue::glue("ExposureMaps  << table"),
@@ -517,19 +539,9 @@ insertWindSpeedVulnerabilities <- function(vulns) {
   rows <- vapply(
     vulns,
     function(v) {
-      pairs <- paste(
-        vapply(
-          seq_along(v$mortality),
-          function(i) {
-            sprintf("%s:%s", names(v$mortality)[i], v$mortality[[i]])
-          },
-          character(1)
-        ),
-        collapse = "    "
-      )
-      as.character(glue::glue(
-        "   {format(v$species, width = -20)}{format(v$maxAge, width = 6)}    {pairs}"
-      ))
+      speeds <- .landisNumber(as.numeric(names(v$mortality)))
+      pairs <- paste0(speeds, ":", .landisNumber(unname(v$mortality)), collapse = "    ")
+      paste0("   ", v$species, "    ", .landisNumber(v$maxAge), "    ", pairs)
     },
     character(1)
   )
@@ -555,4 +567,115 @@ insertWindSpeedVulnerabilities <- function(vulns) {
 #' @export
 defaultHurricaneMortalityCurve <- function() {
   c("60" = 0.05, "75" = 0.18, "110" = 0.75, "140" = 1.0)
+}
+
+## Hurricane draws a storm's landfall wind speed as round(adjust * T) + Low, T ~ lognormal(0, 0.4)
+## and adjust = (Mode - Low) / exp(-0.16), and redraws until the speed is at or below High
+## (Extension-Biomass-Hurricane a6afe3f src/HurricaneEvent.cs:400-431), after converting all three
+## from mph under English units (src/PlugIn.cs:102-108). Below Low, Mode makes `adjust` negative and
+## the speeds fall under Low; a High too close to Low leaves the loop almost no draw to return.
+.checkLandfallWindSpeeds <- function(low, mode, high, english = FALSE) {
+  if (mode < low) {
+    stop(
+      "ModeLandfallWindSpeed (",
+      mode,
+      ") must be at least LowBoundLandfallWindSpeed (",
+      low,
+      "): below it, Hurricane draws landfall wind speeds under the low bound",
+      call. = FALSE
+    )
+  }
+  k <- if (english) 1.60934 else 1
+  adjust <- k * (mode - low) / exp(-0.16)
+  ## round(adjust * T) <= High - Low exactly when adjust * T < floor(High - Low) + 0.5
+  room <- floor(k * (high - low)) + 0.5
+  p <- if (adjust == 0) as.numeric(room > 0) else stats::plnorm(room / adjust, 0, 0.4)
+  if (p < 1e-9) {
+    stop(
+      "LowBound/Mode/HighBoundLandfallWindSpeed (",
+      paste(low, mode, high, sep = ", "),
+      ") would hang the run: Hurricane redraws each storm's landfall wind speed until one is at ",
+      "or below HighBoundLandfallWindSpeed, and with these values ",
+      if (p > 0) paste("about 1 draw in", format(signif(1 / p, 2))) else "no draw",
+      " is",
+      call. = FALSE
+    )
+  }
+  invisible(p)
+}
+
+## Under English units Hurricane converts the landfall and vulnerability wind speeds from mph but
+## reads MinimumWindSpeedforDamage as km/h (Extension-Biomass-Hurricane a6afe3f
+## src/InputParameterParser.cs:137-140, :195-198), then lowers it to the lowest vulnerability speed.
+## It takes effect, in the wrong unit, only below that speed. Mortality is zero below each
+## species' lowest table speed (src/HurricaneWindMortalityTable.cs:48-60), so it changes which
+## storms count as damaging, not which cohorts die.
+.warnDamageThresholdUnits <- function(threshold, vulns) {
+  lowest <- 1.60934 * min(vapply(vulns, function(v) min(as.numeric(names(v$mortality))), 0))
+  if (threshold < lowest) {
+    warning(
+      "MinimumWindSpeedforDamage (",
+      threshold,
+      ") is read in km/h even with InputUnitsEnglish = yes (Hurricane converts only the ",
+      "landfall and vulnerability wind speeds from mph); storms peaking from ",
+      threshold,
+      " to ",
+      format(round(lowest, 1)),
+      " km/h will count as damaging, though they kill no cohorts",
+      call. = FALSE
+    )
+  }
+  invisible(NULL)
+}
+
+## Hurricane's storm-count table (Extension-Biomass-Hurricane a6afe3f
+## src/InputParameterParser.cs:66-79 reads the count as an int and discards it; src/PlugIn.cs:147-163
+## counts storms by row, from 0).
+.checkStormOccurrence <- function(df) {
+  subject <- "StormOccurrenceProbabilities"
+  cols <- c("Storms", "Probability")
+  .checkTableColumns(df, cols, subject)
+  probs <- .landisProblems()
+  probs$add(!vapply(df[cols], is.numeric, NA), "columns must be numeric", cols)
+  probs$stop_if_any(subject)
+
+  n <- df$Storms
+  probs$add(
+    !identical(as.numeric(n), as.numeric(seq_along(n) - 1L)),
+    "Storms must be 0, 1, 2, ... in order (Hurricane counts storms by row)",
+    paste(n, collapse = ", ")
+  )
+  p <- df$Probability
+  probs$add(is.na(p) | p < 0 | p > 1, "Probability must be from 0 to 1", paste("storms", n), p)
+  probs$add(!isTRUE(all.equal(sum(p), 1)), "Probability must sum to 1", format(sum(p)))
+  probs$stop_if_any(subject)
+  invisible(df)
+}
+
+## Hurricane's exposure maps (Extension-Biomass-Hurricane a6afe3f
+## src/InputParameterParser.cs:145-157 reads each degree as an int into a dictionary, so no repeats;
+## src/HurricaneEvent.cs:96-108 reads every site's exposure from them, so at least one).
+.checkExposureMaps <- function(df) {
+  subject <- "ExposureMaps"
+  .checkTableColumns(df, c("Degree", "MapName"), subject)
+  probs <- .landisProblems()
+  probs$add(!is.numeric(df$Degree), "columns must be numeric", "Degree")
+  probs$add(!is.character(df$MapName), "columns must be text", "MapName")
+  probs$add(
+    nrow(df) == 0L,
+    "at least one map is needed (Hurricane reads every site's exposure from them)",
+    "none given"
+  )
+  probs$stop_if_any(subject)
+
+  d <- df$Degree
+  probs$add(
+    !is.finite(d) | d != round(d) | abs(d) > .Machine$integer.max,
+    "Degree must be a whole number",
+    d
+  )
+  dup <- unique(d[duplicated(d) & !is.na(d)])
+  probs$add(rep(TRUE, length(dup)), "Degree listed more than once", dup)
+  probs$stop_if_any(subject)
+  invisible(df)
 }
