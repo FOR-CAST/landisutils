@@ -675,3 +675,11 @@ test_that("insertSeasonTable refuses proportions that sum to 0", {
     fixed = TRUE
   )
 })
+
+testthat::test_that("prepInitialWeatherDatabase accepts a data.table", {
+  tmp <- withr::local_tempdir("test_DynamicFire_weather_dt_")
+  wx <- .core8_weather()
+  f_df <- prepInitialWeatherDatabase(wx, tmp, "df.csv")
+  f_dt <- prepInitialWeatherDatabase(data.table::as.data.table(wx), tmp, "dt.csv")
+  testthat::expect_identical(readLines(f_dt), readLines(f_df))
+})

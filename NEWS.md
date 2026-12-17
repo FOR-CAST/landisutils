@@ -1,3 +1,14 @@
+# landisutils 0.0.208
+
+## Extension inputs
+
+* Tables passed as a `data.table` are read as data frames by `insertHarvestImplementations()`, the NECN and DGS `FireReductionParameters` and `HarvestReductionParameters` writers, the species tables of `BiomassBrowse`, `bdaAgent()` and `edaAgent()`, `prepInitialWeatherDatabase()`, `prepPNEToutputsites()` and `prepSuppression_CSV_File()`. Inside the package a data.table reads `df[, cols]` as a column named `cols` and `df[i]` as rows, so most of these stopped with a misleading message. `prepSuppression_CSV_File()` instead wrote its FWI breaks without a decimal point, which lets LANDIS-II type the column as whole numbers and stop at a later fraction.
+* `Hurricane`'s `LogFile` documentation now says that LANDIS-II requires the line but does not use it: Hurricane writes `hurricane-events-log.csv` and `hurricane-summary-log.csv` in the scenario directory.
+
+## Growth calibration
+
+* `growth_climatic_distance()` accepts `climate` as a `data.table`.
+
 # landisutils 0.0.207
 
 ## Extension inputs
@@ -408,7 +419,7 @@
 
 # landisutils 0.0.157
 
-* Every extension's log-file default is now a full path rather than a bare relative one, so the defaults are usable as written. `SummaryLogFile`, `EventLogFile`, `EventLog` and `LogFile` are stored through active bindings that apply `.relPath(value, self$path)`, so a default of `"wind/summary-log.csv"` was made relative a SECOND time: against a scenario directory of `LANDIS-II/ForCS_wind` it became `../../wind/summary-log.csv`, two levels above the replicate, and the extension wrote its log outside the run. Nothing caught it because no caller relied on the defaults -- `BiomassHarvest` already built full paths in `initialize()`, and callers of the other extensions worked around it one call site at a time. Ten extensions and fourteen parameters were affected: `BiomassBrowse`, `ClimateBDA`, `DynamicFire`, `EDA`, `Hurricane`, `LinearWind`, `OriginalFire`, `OriginalWind`, `OutputLandscapeHabitat` and `RootRot`. A caller that already passes a full path is unaffected, and the written config is unchanged for every such caller.
+* Every extension's log-file default is now a full path rather than a bare relative one, so the defaults are usable as written. `SummaryLogFile`, `EventLogFile`, `EventLog` and `LogFile` are stored through active bindings that apply `.relPath(value, self$path)`, so a default of `"wind/summary-log.csv"` was made relative a SECOND time: against a scenario directory of `LANDIS-II/ForCS_wind` it became `../../wind/summary-log.csv`, two levels above the replicate, and the extension wrote its log outside the run. Nothing caught it because no caller relied on the defaults -- `BiomassHarvest` already built full paths in `initialize()`, and callers of the other extensions worked around it one call site at a time. Ten extensions and fourteen parameters were affected: `BiomassBrowse`, `ClimateBDA`, `DynamicFire`, `EDA`, `Hurricane`, `LinearWind`, `OriginalFire`, `OriginalWind`, `OutputLandscapeHabitat` and `RootRot`. For `Hurricane` only the written `LogFile` line was wrong: Hurricane does not use it and writes its logs in the scenario directory. A caller that already passes a full path is unaffected, and the written config is unchanged for every such caller.
 
 # landisutils 0.0.156
 

@@ -380,3 +380,23 @@ testthat::test_that("DGS reduction tables name the columns they are missing", {
     fixed = TRUE
   )
 })
+
+testthat::test_that("DGS reduction tables accept a data.table", {
+  fire <- prepDGSFireReductionParameters()
+  testthat::expect_identical(
+    insertDGSFireReductionParameters(data.table::as.data.table(fire)),
+    insertDGSFireReductionParameters(fire)
+  )
+  harvest <- data.frame(
+    PrescriptionName = c("CC", "PC"),
+    DeadWoodReduction = c(0.5, 0.2),
+    DeadLitterReduction = c(0.15, 0.1),
+    SOMReduction = c(0.2, 0),
+    CohortWoodRemoval = c(0.8, 0.3),
+    CohortLeafRemoval = c(0.15, 0.05)
+  )
+  testthat::expect_identical(
+    insertDGSHarvestReductionParameters(data.table::as.data.table(harvest)),
+    insertDGSHarvestReductionParameters(harvest)
+  )
+})

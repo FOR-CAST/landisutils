@@ -46,8 +46,10 @@ Hurricane <- R6Class(
     #' @param MapNames Character. Output filename pattern; must contain
     #'   the literal `{timestep}`. Including `{stormNumber}` is recommended
     #'   so per-storm maps within a timestep do not overwrite one another.
-    #' @param LogFile Character. Relative file path for the CSV log.
-    #'   Defaults to `hurricane/hurricane-log.csv` inside the scenario directory.
+    #' @param LogFile Character. Relative file path written to the `LogFile`
+    #'   line, which LANDIS-II requires but does not use: Hurricane always writes
+    #'   `hurricane-events-log.csv` and `hurricane-summary-log.csv` in the
+    #'   scenario directory. Defaults to `hurricane/hurricane-log.csv`.
     #' @param WindReductionTableCSV Optional character. Relative path to a
     #'   wind-reduction-factor CSV (links to the Output Cohort Statistics
     #'   `Evenness` calculation). Omit to disable structure-based wind-speed
@@ -380,7 +382,7 @@ Hurricane <- R6Class(
       }
     },
 
-    #' @field LogFile Character. Relative path.
+    #' @field LogFile Character. Relative path; required, but unused by LANDIS-II.
     LogFile = function(value) {
       if (missing(value)) {
         return(private$.LogFile)
@@ -479,7 +481,7 @@ windSpeedVulnerability <- function(species, maxAge, mortality) {
 insertStormOccurrenceProbabilities <- function(df) {
   cols <- c("Storms", "Probability")
   .checkTableColumns(df, cols, "StormOccurrenceProbabilities")
-  df <- as.data.frame(df) ## data.table reads df[cols] as a join
+  df <- as.data.frame(df) ## data.table's `[` does not select columns by a variable
   rows <- .landisTableLines(
     df[, cols, drop = FALSE],
     ints = "Storms",
@@ -510,7 +512,7 @@ insertStormOccurrenceProbabilities <- function(df) {
 insertExposureMaps <- function(df) {
   cols <- c("Degree", "MapName")
   .checkTableColumns(df, cols, "ExposureMaps")
-  df <- as.data.frame(df) ## data.table reads df[cols] as a join
+  df <- as.data.frame(df) ## data.table's `[` does not select columns by a variable
   rows <- .landisTableLines(
     df[, cols, drop = FALSE],
     ints = "Degree",
@@ -654,7 +656,7 @@ defaultHurricaneMortalityCurve <- function() {
   subject <- "StormOccurrenceProbabilities"
   cols <- c("Storms", "Probability")
   .checkTableColumns(df, cols, subject)
-  df <- as.data.frame(df) ## data.table reads df[cols] as a join
+  df <- as.data.frame(df) ## data.table's `[` does not select columns by a variable
   probs <- .landisProblems()
   probs$add(!vapply(df[cols], is.numeric, NA), "columns must be numeric", cols)
   probs$stop_if_any(subject)

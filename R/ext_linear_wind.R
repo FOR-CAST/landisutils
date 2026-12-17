@@ -503,7 +503,7 @@ insertLinearWindEcoregionModifiers <- function(df) {
   }
 
   .checkTableColumns(df, c("Ecoregion", "Modifier"), "EcoregionModifiers")
-  df <- as.data.frame(df) ## data.table reads df[cols] as a join
+  df <- as.data.frame(df) ## data.table's `[` does not select columns by a variable
   rows <- .landisTableLines(
     df[, c("Ecoregion", "Modifier"), drop = FALSE],
     subject = "EcoregionModifiers"

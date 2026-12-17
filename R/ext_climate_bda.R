@@ -717,6 +717,7 @@ insertDisturbanceModifiers <- function(df) {
 #' @keywords internal
 insertBDASpeciesParameters <- function(df) {
   stopifnot(is.data.frame(df), all(.bdaSpeciesParameterCols %in% colnames(df)))
+  df <- as.data.frame(df) ## data.table's `[` does not select columns by a variable
 
   c(
     glue::glue("BDASpeciesParameters"),

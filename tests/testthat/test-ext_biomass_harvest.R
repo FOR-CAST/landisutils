@@ -931,3 +931,11 @@ testthat::test_that("repeat settings do not carry over to later prescriptions", 
   before <- block(list(later, first))
   testthat::expect_false(any(grepl("^TimesToRepeat    -1", before)))
 })
+
+testthat::test_that("harvest implementations accept a data.table", {
+  df <- data.frame(MgmtArea = 1L, Prescription = "CC", HarvestArea = "10%", BeginTime = 5L)
+  testthat::expect_identical(
+    insertHarvestImplementations(data.table::as.data.table(df)),
+    insertHarvestImplementations(df)
+  )
+})

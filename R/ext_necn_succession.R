@@ -837,18 +837,6 @@ prepNECNFireReductionParameters <- function(df = NULL) {
 #'
 #' @keywords internal
 insertNECNFireReductionParameters <- function(df) {
-  .checkFireReductions(
-    df,
-    c(
-      "FireSeverity",
-      "CoarseDebrisReduction",
-      "FineLitterReduction",
-      "CohortWoodReduction",
-      "CohortLeafReduction",
-      "SOMReduction"
-    )
-  )
-
   cols <- c(
     "FireSeverity",
     "CoarseDebrisReduction",
@@ -857,6 +845,8 @@ insertNECNFireReductionParameters <- function(df) {
     "CohortLeafReduction",
     "SOMReduction"
   )
+  .checkFireReductions(df, cols)
+  df <- as.data.frame(df) ## data.table's `[` does not select columns by a variable
 
   c(
     glue::glue("FireReductionParameters"),
@@ -894,6 +884,7 @@ insertNECNHarvestReductionParameters <- function(df) {
   )
   if (!is.null(df)) {
     .checkHarvestReductions(df, cols)
+    df <- as.data.frame(df) ## data.table's `[` does not select columns by a variable
   }
 
   c(

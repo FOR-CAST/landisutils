@@ -653,3 +653,11 @@ testthat::test_that("the Dynamic*Maps tables refuse years the parser would rejec
     )
   }
 })
+
+testthat::test_that("prepSuppression_CSV_File accepts a data.table", {
+  tmp_pth <- withr::local_tempdir("test_SCF_suppression_dt_")
+  core8 <- .core8_suppression()
+  f_df <- prepSuppression_CSV_File(core8, tmp_pth, "df.csv")
+  f_dt <- prepSuppression_CSV_File(data.table::as.data.table(core8), tmp_pth, "dt.csv")
+  testthat::expect_identical(readLines(f_dt), readLines(f_df))
+})
