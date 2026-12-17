@@ -473,6 +473,7 @@ windSpeedVulnerability <- function(species, maxAge, mortality) {
 insertStormOccurrenceProbabilities <- function(df) {
   cols <- c("Storms", "Probability")
   .checkTableColumns(df, cols, "StormOccurrenceProbabilities")
+  df <- as.data.frame(df) ## data.table reads df[cols] as a join
   rows <- .landisTableLines(
     df[, cols, drop = FALSE],
     ints = "Storms",
@@ -503,6 +504,7 @@ insertStormOccurrenceProbabilities <- function(df) {
 insertExposureMaps <- function(df) {
   cols <- c("Degree", "MapName")
   .checkTableColumns(df, cols, "ExposureMaps")
+  df <- as.data.frame(df) ## data.table reads df[cols] as a join
   rows <- .landisTableLines(
     df[, cols, drop = FALSE],
     ints = "Degree",
@@ -635,6 +637,7 @@ defaultHurricaneMortalityCurve <- function() {
   subject <- "StormOccurrenceProbabilities"
   cols <- c("Storms", "Probability")
   .checkTableColumns(df, cols, subject)
+  df <- as.data.frame(df) ## data.table reads df[cols] as a join
   probs <- .landisProblems()
   probs$add(!vapply(df[cols], is.numeric, NA), "columns must be numeric", cols)
   probs$stop_if_any(subject)

@@ -248,3 +248,13 @@ testthat::test_that("Linear Wind ecoregion modifiers and severities are ones its
   testthat::expect_true("    5    0% to 20%    0.8" %in% contents)
   testthat::expect_true("       25    >> 1.0" %in% contents)
 })
+
+testthat::test_that("Linear Wind tables may be data.tables", {
+  tmp_pth <- withr::local_tempdir("test_LinearWind_")
+  ext <- .lw_core8(tmp_pth)
+  ext$EcoregionModifiers <- data.table::data.table(Ecoregion = "101", Modifier = -0.5)
+  ext$WindSeverities <- data.table::as.data.table(defaultLinearWindSeverities())
+  ext$write()
+  contents <- readLines(file.path(tmp_pth, ext$files[1]))
+  testthat::expect_true(all(c("101    -0.5", "    5    0% to 20%    0.8") %in% contents))
+})

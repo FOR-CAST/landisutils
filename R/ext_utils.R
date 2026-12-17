@@ -315,6 +315,7 @@ MapNames <- function(type, ext_type, path = ".") {
 .checkWindSeverities <- function(df, last, subject = "WindSeverities") {
   cols <- c("Severity", "LowerAge", "UpperAge", last)
   .checkTableColumns(df, cols, subject)
+  df <- as.data.frame(df) ## data.table reads df[cols] as a join
   probs <- .landisProblems()
   probs$add(!vapply(df[cols], is.numeric, NA), "columns must be numeric", cols)
   probs$stop_if_any(subject)

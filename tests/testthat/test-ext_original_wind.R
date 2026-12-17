@@ -227,3 +227,25 @@ testthat::test_that("prepWindEventParametersTable keeps the five parameter colum
   )
   testthat::expect_error(prepWindEventParametersTable(as.list(eco)), "is.data.frame", fixed = TRUE)
 })
+
+testthat::test_that("Original Wind tables may be data.tables", {
+  tmp_pth <- withr::local_tempdir("test_OriginalWind_")
+  wep <- data.table::data.table(
+    Ecoregion = c("101", "102"),
+    MaxSize = c(400, 600),
+    MeanSize = c(100, 200),
+    MinSize = c(4, 6),
+    WindRotationPeriod = c(100L, 50L)
+  )
+  ext <- OriginalWind$new(
+    path = tmp_pth,
+    Timestep = 5L,
+    WindEventParametersTable = wep,
+    WindSeverities = data.table::as.data.table(defaultWindSeverities())
+  )
+  ext$write()
+  contents <- readLines(file.path(tmp_pth, ext$files[1]))
+  testthat::expect_true(all(
+    c("102    600    200    6    50", "    5    0% to 20%    0.05") %in% contents
+  ))
+})

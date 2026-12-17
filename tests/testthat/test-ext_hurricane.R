@@ -320,3 +320,18 @@ testthat::test_that("Hurricane warns when English units leave the damage thresho
   )$write())
   testthat::expect_no_warning(.hu_core8(tmp_pth)$write())
 })
+
+testthat::test_that("Hurricane tables may be data.tables", {
+  tmp_pth <- withr::local_tempdir("test_Hurricane_")
+  ext <- .hu_core8(
+    tmp_pth,
+    StormOccurrenceProbabilities = data.table::data.table(
+      Storms = 0:1,
+      Probability = c(0.75, 0.25)
+    ),
+    ExposureMaps = data.table::data.table(Degree = 135L, MapName = "a.tif")
+  )
+  ext$write()
+  contents <- readLines(file.path(tmp_pth, ext$files[1]))
+  testthat::expect_true(all(c("0\t0.75", "1\t0.25", "135\ta.tif") %in% contents))
+})
