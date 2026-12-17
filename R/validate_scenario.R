@@ -4639,10 +4639,10 @@ InitialDeadCoarseRootsMapName  0       50000   FALSE  FALSE
     chk <- .landis_check_csv_columns(df, .HURRICANE_REDUCTION_COLUMNS, "RangeMaximum")
     report("WindReductionTableCSV", chk$problems)
     if (length(chk$problems) == 0L) {
-      rm <- as.numeric(.landis_csv_column(df, "RangeMaximum"))
-      fr <- as.numeric(.landis_csv_column(df, "FractionWindReduction"))
-      last <- utils::tail(which(rm > 0), 1L)
-      if (length(last) == 0L || fr[[last]] == 0) {
+      range_max <- as.numeric(.landis_csv_column(df, "RangeMaximum"))
+      fraction <- as.numeric(.landis_csv_column(df, "FractionWindReduction"))
+      last <- utils::tail(which(range_max > 0), 1L)
+      if (length(last) == 0L || fraction[[last]] == 0) {
         warning(
           cfg,
           " [WindReductionTableCSV]: Hurricane multiplies every site's wind speed by the ",
