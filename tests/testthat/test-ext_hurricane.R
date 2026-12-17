@@ -220,6 +220,17 @@ testthat::test_that("Hurricane landfall wind speeds are ones its draw can return
     fixed = TRUE
   )
 
+  ## below one draw in a million each storm is slow, as Dynamic Fire's fire sizes warn
+  testthat::expect_warning(
+    .hu_core8(tmp_pth, HighBoundLandfallWindSpeed = 67)$write(),
+    paste0(
+      "LowBound/Mode/HighBoundLandfallWindSpeed (51, 165, 67): a landfall wind speed at or below ",
+      "HighBoundLandfallWindSpeed is drawn less than once in a million tries, so each storm takes ",
+      "that many draws"
+    ),
+    fixed = TRUE
+  )
+
   ## Mode at Low draws Low every time: fine unless High is below it
   testthat::expect_no_error(.hu_core8(tmp_pth, ModeLandfallWindSpeed = 51)$write())
   testthat::expect_error(

@@ -575,7 +575,8 @@ defaultHurricaneMortalityCurve <- function() {
 ## and adjust = (Mode - Low) / exp(-0.16), and redraws until the speed is at or below High
 ## (Extension-Biomass-Hurricane a6afe3f src/HurricaneEvent.cs:400-431), after converting all three
 ## from mph under English units (src/PlugIn.cs:102-108). Below Low, Mode makes `adjust` negative and
-## the speeds fall under Low; a High too close to Low leaves the loop almost no draw to return.
+## the speeds fall under Low; a High too close to Low leaves the loop almost no draw to return. As
+## for Dynamic Fire's fire sizes, below 1e-9 the run hangs (stop) and below 1e-6 it is slow (warn).
 .checkLandfallWindSpeeds <- function(low, mode, high, english = FALSE) {
   if (mode < low) {
     stop(
@@ -600,6 +601,15 @@ defaultHurricaneMortalityCurve <- function() {
       "or below HighBoundLandfallWindSpeed, and with these values ",
       if (p > 0) paste("about 1 draw in", format(signif(1 / p, 2))) else "no draw",
       " is",
+      call. = FALSE
+    )
+  }
+  if (p < 1e-6) {
+    warning(
+      "LowBound/Mode/HighBoundLandfallWindSpeed (",
+      paste(low, mode, high, sep = ", "),
+      "): a landfall wind speed at or below HighBoundLandfallWindSpeed is drawn less than once in ",
+      "a million tries, so each storm takes that many draws",
       call. = FALSE
     )
   }
