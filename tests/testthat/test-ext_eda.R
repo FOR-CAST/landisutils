@@ -228,3 +228,27 @@ testthat::test_that("EDA refuses malformed modifiers and non-agents", {
     fixed = TRUE
   )
 })
+
+testthat::test_that("EDA species parameters accept a data.table", {
+  df <- data.frame(
+    Species = c("Umbecali", "Quercus"),
+    LowAge = 5,
+    LowScore = 3,
+    MediumAge = 15,
+    MediumScore = 6,
+    HighAge = 40,
+    HighScore = 10,
+    VulnLowAge = 999,
+    VulnLowMortProb = 0,
+    VulnMediumAge = 999,
+    VulnMediumMortProb = 0,
+    VulnHighAge = 999,
+    VulnHighMortProb = 0,
+    CFSConifer = "no",
+    MortalityPlot = "no"
+  )
+  testthat::expect_identical(
+    insertEDASpeciesParameters(data.table::as.data.table(df)),
+    insertEDASpeciesParameters(df)
+  )
+})

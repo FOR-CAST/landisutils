@@ -844,7 +844,7 @@ prepPNEToutputsites <- function(
 ) {
   coords <- match.arg(coords)
   stopifnot(is.data.frame(df), nrow(df) > 0L, "Site" %in% colnames(df))
-  df <- as.data.frame(df) ## data.table reads df[cols] as a join
+  df <- as.data.frame(df) ## data.table's `[` does not select columns by a variable
 
   expected <- if (coords == "map") {
     c("Site", "MapCoordinatesX", "MapCoordinatesY", "MapCoordinatesMaxX", "MapCoordinatesMaxY")

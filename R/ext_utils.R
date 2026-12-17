@@ -153,7 +153,7 @@ MapNames <- function(type, ext_type, path = ".") {
 ## 10: NECN InputParameters.cs:1347, DGS :107) and each once, then five reductions from 0 to 1.
 .checkFireReductions <- function(df, cols) {
   .checkTableColumns(df, cols, "FireReductionParameters table")
-  df <- as.data.frame(df) ## data.table reads df[cols] as a join
+  df <- as.data.frame(df) ## data.table's `[` does not select columns by a variable
   sev <- suppressWarnings(as.numeric(df[[cols[[1L]]]]))
   red <- matrix(suppressWarnings(as.numeric(unlist(df[, cols[-1]]))), ncol = 5L)
   okSev <- !is.na(sev) & sev == round(sev) & sev >= 1 & sev <= 10
@@ -175,7 +175,7 @@ MapNames <- function(type, ext_type, path = ".") {
 ## 0 to 1.
 .checkHarvestReductions <- function(df, cols) {
   .checkTableColumns(df, cols, "HarvestReductionParameters table")
-  df <- as.data.frame(df) ## data.table reads df[cols] as a join
+  df <- as.data.frame(df) ## data.table's `[` does not select columns by a variable
   nm <- as.character(df$PrescriptionName)
   v <- matrix(suppressWarnings(as.numeric(unlist(df[, cols[-1]]))), ncol = 5L)
 
@@ -317,7 +317,7 @@ MapNames <- function(type, ext_type, path = ".") {
 .checkWindSeverities <- function(df, last, subject = "WindSeverities") {
   cols <- c("Severity", "LowerAge", "UpperAge", last)
   .checkTableColumns(df, cols, subject)
-  df <- as.data.frame(df) ## data.table reads df[cols] as a join
+  df <- as.data.frame(df) ## data.table's `[` does not select columns by a variable
   probs <- .landisProblems()
   probs$add(!vapply(df[cols], is.numeric, NA), "columns must be numeric", cols)
   probs$stop_if_any(subject)

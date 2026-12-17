@@ -621,7 +621,7 @@ insertDGSFireReductionParameters <- function(df) {
     "OrganicHorizonReduction"
   )
   .checkFireReductions(df, cols)
-  df <- as.data.frame(df) ## data.table reads df[cols] as a join
+  df <- as.data.frame(df) ## data.table's `[` does not select columns by a variable
 
   c(
     glue::glue("FireReductionParameters"),
@@ -666,7 +666,7 @@ insertDGSHarvestReductionParameters <- function(df) {
   )
   if (!is.null(df)) {
     .checkHarvestReductions(df, cols)
-    df <- as.data.frame(df) ## data.table reads df[cols] as a join
+    df <- as.data.frame(df) ## data.table's `[` does not select columns by a variable
   }
 
   c(

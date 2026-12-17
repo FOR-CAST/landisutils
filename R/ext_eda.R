@@ -432,6 +432,7 @@ insertEDADisturbanceModifiers <- function(df) {
 #' @keywords internal
 insertEDASpeciesParameters <- function(df) {
   stopifnot(is.data.frame(df), all(.edaSpeciesParameterCols %in% colnames(df)))
+  df <- as.data.frame(df) ## data.table's `[` does not select columns by a variable
 
   c(
     glue::glue("EDASpeciesParameters"),

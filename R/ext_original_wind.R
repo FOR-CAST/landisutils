@@ -222,7 +222,7 @@ prepWindEventParametersTable <- function(ecoregion_params) {
 insertWindEventParametersTable <- function(df) {
   cols <- c("Ecoregion", "MaxSize", "MeanSize", "MinSize", "WindRotationPeriod")
   .checkTableColumns(df, cols, "WindEventParametersTable")
-  df <- as.data.frame(df) ## data.table reads df[cols] as a join
+  df <- as.data.frame(df) ## data.table's `[` does not select columns by a variable
 
   c(
     glue::glue(">> Wind Event Parameters"),
@@ -278,7 +278,7 @@ insertWindSeverities <- function(df) {
   subject <- "WindEventParametersTable"
   cols <- c("Ecoregion", "MaxSize", "MeanSize", "MinSize", "WindRotationPeriod")
   .checkTableColumns(df, cols, subject)
-  df <- as.data.frame(df) ## data.table reads df[cols] as a join
+  df <- as.data.frame(df) ## data.table's `[` does not select columns by a variable
   probs <- .landisProblems()
   probs$add(!vapply(df[cols[-1]], is.numeric, NA), "columns must be numeric", cols[-1])
   probs$stop_if_any(subject)

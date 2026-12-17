@@ -321,3 +321,18 @@ testthat::test_that("BiomassBrowse unsets optional fields given NULL and refuses
   ## a refused value leaves the field as it was
   testthat::expect_identical(ext$ForageQuantity, 10L)
 })
+
+testthat::test_that("the Browse species table accepts a data.table", {
+  df <- data.frame(
+    Species = c("abiebals", "piceglau"),
+    Preference = c(0.5, 0.3),
+    GrowthReductionThreshold = 0.5,
+    GrowthReductionMaximum = 0.4,
+    MortalityThreshold = 0.5,
+    MortalityMaximum = 0.1
+  )
+  testthat::expect_identical(
+    insertBrowseSpeciesTable(data.table::as.data.table(df)),
+    insertBrowseSpeciesTable(df)
+  )
+})

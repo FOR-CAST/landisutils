@@ -972,7 +972,7 @@ SocialClimateFire <- R6Class(
 #' @export
 prepSuppression_CSV_File <- function(df, path, filename = "suppression.csv") {
   .checkSuppressionTable(df)
-  df <- as.data.frame(df) ## data.table reads df[brk] as rows
+  df <- as.data.frame(df) ## data.table's `[` does not select columns by a variable
 
   ## the FWI breaks are doubles, so each is written with a decimal point (see .as_landis_double());
   ## only the other text columns are quoted
