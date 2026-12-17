@@ -827,7 +827,7 @@ build_necn_all_extension <- function(scen_dir, allowed_classes) {
   ## with none
   hu_spp_lines <- grep(
     "^\\s*(LandisData|>>|$)",
-    readLines(file.path(scen_dir, "species.txt")),
+    readLines(file.path(scen_dir, "species.txt"), warn = FALSE),
     value = TRUE,
     invert = TRUE
   )
@@ -1267,7 +1267,7 @@ build_pnet_all_extension <- function(scen_dir, allowed_classes) {
   ## with none
   hu_spp_lines <- grep(
     "^\\s*(LandisData|>>|$)",
-    readLines(file.path(scen_dir, "species.txt")),
+    readLines(file.path(scen_dir, "species.txt"), warn = FALSE),
     value = TRUE,
     invert = TRUE
   )
