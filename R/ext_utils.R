@@ -153,6 +153,7 @@ MapNames <- function(type, ext_type, path = ".") {
 ## 10: NECN InputParameters.cs:1347, DGS :107) and each once, then five reductions from 0 to 1.
 .checkFireReductions <- function(df, cols) {
   .checkTableColumns(df, cols, "FireReductionParameters table")
+  df <- as.data.frame(df) ## data.table reads df[cols] as a join
   sev <- suppressWarnings(as.numeric(df[[cols[[1L]]]]))
   red <- matrix(suppressWarnings(as.numeric(unlist(df[, cols[-1]]))), ncol = 5L)
   okSev <- !is.na(sev) & sev == round(sev) & sev >= 1 & sev <= 10
@@ -174,6 +175,7 @@ MapNames <- function(type, ext_type, path = ".") {
 ## 0 to 1.
 .checkHarvestReductions <- function(df, cols) {
   .checkTableColumns(df, cols, "HarvestReductionParameters table")
+  df <- as.data.frame(df) ## data.table reads df[cols] as a join
   nm <- as.character(df$PrescriptionName)
   v <- matrix(suppressWarnings(as.numeric(unlist(df[, cols[-1]]))), ncol = 5L)
 

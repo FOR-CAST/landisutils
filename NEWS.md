@@ -1,3 +1,14 @@
+# landisutils 0.0.208
+
+## Extension inputs
+
+* Tables passed as a `data.table` are read as data frames by `insertHarvestImplementations()`, the NECN and DGS `FireReductionParameters` and `HarvestReductionParameters` writers, `prepInitialWeatherDatabase()`, `prepPNEToutputsites()` and `prepSuppression_CSV_File()`. Inside the package a data.table reads `df[, cols]` as a column named `cols` and `df[i]` as rows, so most of these stopped with a misleading message. `prepSuppression_CSV_File()` instead wrote its FWI breaks without a decimal point, which lets LANDIS-II type the column as whole numbers and stop at a later fraction.
+* `Hurricane`'s `LogFile` documentation now says that LANDIS-II requires the line but does not use it: Hurricane writes `hurricane-events-log.csv` and `hurricane-summary-log.csv` in the scenario directory.
+
+## Growth calibration
+
+* `growth_climatic_distance()` accepts `climate` as a `data.table`.
+
 # landisutils 0.0.207
 
 ## Extension inputs

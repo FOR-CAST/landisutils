@@ -949,3 +949,11 @@ testthat::test_that("prepPNEToutputsites refuses sites PnET-Succession cannot pl
     fixed = TRUE
   )
 })
+
+testthat::test_that("prepPNEToutputsites accepts a data.table", {
+  tmp_pth <- withr::local_tempdir("test_PNEToutputsites_dt_")
+  rc <- data.frame(Site = c("Site1", "Site2"), Row = c(9L, 3L), Column = c(9L, 4L))
+  f_df <- prepPNEToutputsites(rc, path = tmp_pth, filename = "df.txt")
+  f_dt <- prepPNEToutputsites(data.table::as.data.table(rc), path = tmp_pth, filename = "dt.txt")
+  testthat::expect_identical(readLines(f_dt), readLines(f_df))
+})

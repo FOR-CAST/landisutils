@@ -128,7 +128,7 @@ growth_climatic_distance <- function(climate, target, vars = names(target), scal
       call. = FALSE
     )
   }
-  m <- as.matrix(climate[, vars, drop = FALSE])
+  m <- as.matrix(as.data.frame(climate)[vars]) ## climate[, vars] fails on a data.table
   if (is.null(scale)) {
     scale <- apply(m, 2L, stats::sd, na.rm = TRUE)
   }

@@ -510,3 +510,23 @@ testthat::test_that("NECN N deposition is from the climate library, or slope and
   ext$write()
   testthat::expect_true("AtmosphericNSlope    -1" %in% readLines(file.path(tmp_pth, ext$files[1])))
 })
+
+testthat::test_that("NECN reduction tables accept a data.table", {
+  fire <- prepNECNFireReductionParameters()
+  testthat::expect_identical(
+    insertNECNFireReductionParameters(data.table::as.data.table(fire)),
+    insertNECNFireReductionParameters(fire)
+  )
+  harvest <- data.frame(
+    PrescriptionName = c("CC", "PC"),
+    DeadWoodReduction = c(0.5, 0.2),
+    DeadLitterReduction = c(0.15, 0.1),
+    SOMReduction = c(0.2, 0),
+    CohortWoodRemoval = c(0.8, 0.3),
+    CohortLeafRemoval = c(0.15, 0.05)
+  )
+  testthat::expect_identical(
+    insertNECNHarvestReductionParameters(data.table::as.data.table(harvest)),
+    insertNECNHarvestReductionParameters(harvest)
+  )
+})

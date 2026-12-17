@@ -976,6 +976,7 @@ insertFuelTypeTable <- function(df = NULL) {
 ## WSV, FFMC and BUI are written with a decimal point, as text; attribute "numbers" lists them.
 .formatWeatherDatabase <- function(df) {
   stopifnot(is.data.frame(df))
+  df <- as.data.frame(df) ## data.table reads df[dbl] as rows
   cols <- c("Ecoregion", "Season", "WSV", "FFMC", "BUI", "WindDir", "FWIBin")
   at <- match(tolower(cols), tolower(names(df)))
   probs <- .landisProblems()

@@ -890,6 +890,7 @@ insertMultipleRepeat <- function(rx) {
 #' @keywords internal
 insertHarvestImplementations <- function(df) {
   stopifnot(is.data.frame(df), all(c("MgmtArea", "Prescription", "HarvestArea") %in% colnames(df)))
+  df <- as.data.frame(df) ## data.table reads df[cols] as a join
 
   has_begin <- "BeginTime" %in% colnames(df)
   has_end <- "EndTime" %in% colnames(df)
