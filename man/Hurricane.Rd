@@ -59,7 +59,7 @@ Other Hurricane helpers:
     \item{\code{MapNames}}{Character. Output filename pattern; must contain
 \code{{timestep}}. Including \code{{stormNumber}} is recommended.}
 
-    \item{\code{LogFile}}{Character. Relative path.}
+    \item{\code{LogFile}}{Character. Relative path; required, but unused by LANDIS-II.}
 
     \item{\code{WindReductionTableCSV}}{Character. Relative path.}
 
@@ -155,8 +155,10 @@ sub-objects (see \code{\link[=windSpeedVulnerability]{windSpeedVulnerability()}}
       \item{\code{MapNames}}{Character. Output filename pattern; must contain
 the literal \code{{timestep}}. Including \code{{stormNumber}} is recommended
 so per-storm maps within a timestep do not overwrite one another.}
-      \item{\code{LogFile}}{Character. Relative file path for the CSV log.
-Defaults to \code{hurricane/hurricane-log.csv} inside the scenario directory.}
+      \item{\code{LogFile}}{Character. Relative file path written to the \code{LogFile}
+line, which LANDIS-II requires but does not use: Hurricane always writes
+\code{hurricane-events-log.csv} and \code{hurricane-summary-log.csv} in the
+scenario directory. Defaults to \code{hurricane/hurricane-log.csv}.}
       \item{\code{WindReductionTableCSV}}{Optional character. Relative path to a
 wind-reduction-factor CSV (links to the Output Cohort Statistics
 \code{Evenness} calculation). Omit to disable structure-based wind-speed
