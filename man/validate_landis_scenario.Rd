@@ -96,6 +96,11 @@ every active ecoregion on the ecoregions map. For Hurricane, the species
 in its vulnerability table (a species with no row is a warning), exposure
 maps holding 0-9 on active cells, and the two columns of its
 wind-reduction table.
+\item \strong{Yes/no settings}: Biomass Succession \code{SpinupCohorts}, Dynamic Fire
+\code{BuildUpIndex}, Hurricane \code{InputUnitsEnglish}, and Forest Roads
+\code{LoopingBehavior}, \code{SimulationOfRoadAging} and \code{SimulationOfWoodFlux}
+must be an unquoted yes, y, no, n or - (in any case), the only values
+LANDIS-II reads as yes or no.
 }
 }
 \section{Detecting a mirrored map}{
