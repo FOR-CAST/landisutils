@@ -29,6 +29,30 @@ test_that("landis_directive() reads a directive, unquoted, ignoring comments", {
   expect_equal(landis_directive("no-such-file.txt", "Species", default = "d.txt"), "d.txt")
 })
 
+test_that("yes/no values are read as LANDIS-II's Bool.ParseYesNo reads them", {
+  expect_identical(
+    .landis_yes_no(c("y", "YES", "n", "No", "-", "true", "false", "1", '"yes"', NA)),
+    c(TRUE, TRUE, FALSE, FALSE, FALSE, NA, NA, NA, NA, NA)
+  )
+})
+
+test_that("a yes/no setting is read as one word, quotes kept, and cut at <<", {
+  ## Library-Utilities 1293ebe: ParseMethodWrapper.cs:37-44 reads it with ReadWord, which keeps
+  ## quotes, and LineReader cuts each line at <<
+  f <- withr::local_tempfile(fileext = ".txt")
+  writeLines(c('A    "yes"', "B    yes << a note", "C    Y", "D    "), f)
+  d <- c("A", "B", "C", "D", "E")
+  expect_identical(landis_directive(f, "A", unquote = FALSE), '"yes"')
+  expect_identical(
+    vapply(d, function(x) .landis_yes_no_word(f, x), "", USE.NAMES = FALSE),
+    c('"yes"', "yes", "Y", "", NA)
+  )
+  expect_identical(
+    vapply(d, function(x) .landis_is_yes(f, x), NA, USE.NAMES = FALSE),
+    c(FALSE, TRUE, TRUE, FALSE, FALSE)
+  )
+})
+
 ## --- the ecoregions file ----------------------------------------------------
 ##
 ## The core reads it with Library-Core's ecoregions DatasetParser (branch v8, 6da4194): Active with
@@ -544,9 +568,11 @@ test_that("an empty FireSizesTable leaves every fire-map code without a row", {
 test_that("BuildUpIndex and InitialFireEcoregionsMap must be given a value", {
   skip_if_not_installed("terra")
   for (d in c("InitialFireEcoregionsMap", "BuildUpIndex")) {
-    for (fn in list(function(x) sub(paste0("^", d, " .*"), d, x), function(x) {
-      x[!startsWith(x, d)]
-    })) {
+    for (fn in list(
+      function(x) sub(paste0("^", d, " .*"), d, x),
+      function(x) sub(paste0("^", d, " .*"), paste0(d, "    "), x),
+      function(x) x[!startsWith(x, d)]
+    )) {
       dir <- local_landis_scenario()
       f <- fs::path(dir, "dynamic-fire.txt")
       writeLines(fn(readLines(f)), f)
@@ -558,8 +584,17 @@ test_that("BuildUpIndex and InitialFireEcoregionsMap must be given a value", {
         fixed = TRUE
       )
       expect_no_match(problems, "FireSizesTable")
+      expect_no_match(problems, "must be yes")
     }
   }
+  ## LANDIS-II cuts the line at <<, so a BuildUpIndex holding only a comment has no value
+  dir <- local_landis_scenario()
+  f <- fs::path(dir, "dynamic-fire.txt")
+  writeLines(sub("^BuildUpIndex .*", "BuildUpIndex    << on", readLines(f)), f)
+  expect_identical(
+    validate_landis_scenario(dir, error = FALSE),
+    "dynamic-fire.txt [BuildUpIndex]: no value given, which Dynamic Fire stops on"
+  )
 })
 
 test_that("a fire map that is also the ecoregions map has its codes checked", {
@@ -1131,6 +1166,35 @@ test_that("a BUI that rounds to 0 warns where BuildUpIndex is yes", {
   f <- fs::path(dir, "dynamic-fire.txt")
   writeLines(sub("^BuildUpIndex    yes$", "BuildUpIndex    no", readLines(f)), f)
   expect_no_warning(problems <- validate_landis_scenario(dir, error = FALSE))
+  expect_identical(problems, character(0))
+
+  ## Dynamic Fire reads BuildUpIndex as a yes/no value (InputParameterParser.cs:73): `true` stops it
+  writeLines(sub("^BuildUpIndex    no$", "BuildUpIndex    true", readLines(f)), f)
+  expect_no_warning(problems <- validate_landis_scenario(dir, error = FALSE))
+  expect_identical(
+    problems,
+    paste0(
+      "dynamic-fire.txt: must be yes, y, no, n or - (Dynamic Fire stops on anything else): ",
+      "BuildUpIndex (true)"
+    )
+  )
+  ## it is read with its quotes, so a quoted yes stops it too
+  writeLines(sub("^BuildUpIndex    true$", 'BuildUpIndex    "yes"', readLines(f)), f)
+  expect_no_warning(problems <- validate_landis_scenario(dir, error = FALSE))
+  expect_identical(
+    problems,
+    paste0(
+      "dynamic-fire.txt: must be yes, y, no, n or - (Dynamic Fire stops on anything else): ",
+      'BuildUpIndex ("yes")'
+    )
+  )
+  ## and a << comment is cut off
+  writeLines(sub('^BuildUpIndex    "yes"$', "BuildUpIndex    Y << on", readLines(f)), f)
+  expect_warning(
+    problems <- validate_landis_scenario(dir, error = FALSE),
+    "BUI values that round to 0 where BuildUpIndex is yes",
+    fixed = TRUE
+  )
   expect_identical(problems, character(0))
 })
 
@@ -1807,6 +1871,25 @@ test_that("map codes above 65535 are caught for succession extensions that pack 
 
   ## Biomass Succession without spin-up reads the code in full
   expect_equal(validate_landis_scenario(dir, error = FALSE), character(0))
+  ## SpinupCohorts is a yes/no value (Extension-Biomass-Succession e94a034,
+  ## src/utility/InputParameterParser.cs:96-100): y spins up, which packs the codes
+  bs <- fs::path(dir, "biomass-succession.txt")
+  cat("SpinupCohorts    y\n", file = bs, append = TRUE)
+  expect_match(
+    validate_landis_scenario(dir, error = FALSE),
+    "map codes above 65535",
+    all = FALSE,
+    fixed = TRUE
+  )
+  writeLines(sub("^SpinupCohorts    y$", "SpinupCohorts    true", readLines(bs)), bs)
+  expect_identical(
+    validate_landis_scenario(dir, error = FALSE),
+    paste0(
+      "biomass-succession.txt: must be yes, y, no, n or - (Biomass Succession stops on anything ",
+      "else): SpinupCohorts (true)"
+    )
+  )
+  writeLines(grep("^SpinupCohorts", readLines(bs), value = TRUE, invert = TRUE), bs)
 
   scen <- fs::path(dir, "scenario.txt")
   writeLines(sub('"Biomass Succession"', '"ForC Succession"', readLines(scen)), scen)
@@ -4608,10 +4691,47 @@ test_that("Forest Roads elevation cost tables must cover the landscape", {
   )
 })
 
+test_that("Forest Roads yes/no settings must be yes, y, no, n or -", {
+  skip_if_not_installed("terra")
+  dir <- .add_forest_roads(.add_biomass_harvest(local_landis_scenario()))
+  f <- fs::path(dir, "roads.txt")
+  x <- sub("^LoopingBehavior    no$", "LoopingBehavior    TRUE << loop", readLines(f))
+  x <- sub("^SimulationOfRoadAging    no$", "SimulationOfRoadAging    -", x)
+  writeLines(sub("^SimulationOfWoodFlux    no$", "SimulationOfWoodFlux    true", x), f)
+
+  expect_match(
+    .validate_with_warnings(dir)$problems,
+    paste0(
+      "roads.txt: must be yes, y, no, n or - (Forest Roads stops on anything else): ",
+      "LoopingBehavior (TRUE), SimulationOfWoodFlux (true)"
+    ),
+    fixed = TRUE,
+    all = FALSE
+  )
+  ## a blank value, or one holding only a comment, stops it too
+  x <- sub("^LoopingBehavior .*", "LoopingBehavior    << loop", readLines(f))
+  writeLines(sub("^SimulationOfRoadAging .*", "SimulationOfRoadAging    ", x), f)
+  expect_match(
+    .validate_with_warnings(dir)$problems,
+    paste0(
+      "roads.txt: no value given, which Forest Roads stops on: LoopingBehavior, ",
+      "SimulationOfRoadAging"
+    ),
+    fixed = TRUE,
+    all = FALSE
+  )
+})
+
 test_that("Forest Roads checks read road IDs and coarse water as Forest Roads does", {
   skip_if_not_installed("terra")
   ## with wood flux the ID follows the flux range (FRS RoadCatalogue.cs:104-113): code 1 is a road
   dir <- .add_forest_roads(.add_biomass_harvest(local_landis_scenario()), wood_flux = TRUE)
+  expect_equal(.validate_with_warnings(dir), list(problems = character(0), warnings = character(0)))
+  ## Forest Roads reads it as a yes/no value (InputParametersParser.cs:238): Y is yes, and the line
+  ## is cut at <<
+  f <- fs::path(dir, "roads.txt")
+  x <- readLines(f)
+  writeLines(sub("^SimulationOfWoodFlux    yes$", "SimulationOfWoodFlux    Y << wood flux", x), f)
   expect_equal(.validate_with_warnings(dir), list(problems = character(0), warnings = character(0)))
 
   ## MapManager.cs:277-345 leaves out coarse-water cells: here the 3x3 block around the 100% step
@@ -4789,6 +4909,45 @@ test_that("a scenario with both wind extensions and Hurricane validates", {
   skip_if_not_installed("terra")
   dir <- .add_winds(local_landis_scenario())
   expect_equal(.validate_with_warnings(dir), list(problems = character(0), warnings = character(0)))
+})
+
+test_that("Hurricane InputUnitsEnglish must be yes, y, no, n or -", {
+  skip_if_not_installed("terra")
+  ## Extension-Biomass-Hurricane d6451fd src/InputParameterParser.cs:53-55
+  dir <- .add_winds(local_landis_scenario())
+  f <- fs::path(dir, "hurricane.txt")
+  x <- readLines(f)
+  writeLines(append(x, "InputUnitsEnglish    true", after = 2L), f)
+  expect_equal(
+    .validate_with_warnings(dir),
+    list(
+      problems = paste0(
+        "hurricane.txt: must be yes, y, no, n or - (Hurricane stops on anything else): ",
+        "InputUnitsEnglish (true)"
+      ),
+      warnings = character(0)
+    )
+  )
+  writeLines(append(x, "InputUnitsEnglish    Y << mph", after = 2L), f)
+  expect_equal(.validate_with_warnings(dir), list(problems = character(0), warnings = character(0)))
+  writeLines(append(x, "InputUnitsEnglish    ", after = 2L), f)
+  expect_identical(
+    validate_landis_scenario(dir, error = FALSE),
+    "hurricane.txt: no value given, which Hurricane stops on: InputUnitsEnglish"
+  )
+
+  ## the run stops on the value before it draws a storm, and the units are unknown, so the landfall
+  ## wind speeds are not checked
+  dir <- .add_winds(local_landis_scenario(), speeds = c(51, 165, 40))
+  f <- fs::path(dir, "hurricane.txt")
+  writeLines(append(readLines(f), "InputUnitsEnglish    true", after = 2L), f)
+  expect_identical(
+    validate_landis_scenario(dir, error = FALSE),
+    paste0(
+      "hurricane.txt: must be yes, y, no, n or - (Hurricane stops on anything else): ",
+      "InputUnitsEnglish (true)"
+    )
+  )
 })
 
 test_that("wind ecoregions must be in the ecoregions file, each once, and every mapped active one", {

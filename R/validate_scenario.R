@@ -24,11 +24,14 @@
 #' @param directive Character. The directive name to look up.
 #' @param default Value to return when the file is missing or the directive is
 #'   absent. Defaults to `NA_character_`.
+#' @param unquote Logical. Remove the double quotes around the value, as
+#'   LANDIS-II does for text values. `FALSE` keeps them, as LANDIS-II does for
+#'   yes/no values.
 #'
 #' @return A length-1 character value, or `default`.
 #'
 #' @keywords internal
-landis_directive <- function(file, directive, default = NA_character_) {
+landis_directive <- function(file, directive, default = NA_character_, unquote = TRUE) {
   if (!fs::file_exists(file)) {
     return(default)
   }
@@ -45,7 +48,7 @@ landis_directive <- function(file, directive, default = NA_character_) {
     "",
     sub(paste0("^[[:space:]]*", directive, "[[:space:]]+"), "", hit[[1L]])
   ))
-  .unquote(value)
+  if (unquote) .unquote(value) else value
 }
 
 #' @keywords internal
@@ -216,6 +219,11 @@ landis_directive <- function(file, directive, default = NA_character_) {
 #'     in its vulnerability table (a species with no row is a warning), exposure
 #'     maps holding 0-9 on active cells, and the two columns of its
 #'     wind-reduction table.
+#'   \item **Yes/no settings**: Biomass Succession `SpinupCohorts`, Dynamic Fire
+#'     `BuildUpIndex`, Hurricane `InputUnitsEnglish`, and Forest Roads
+#'     `LoopingBehavior`, `SimulationOfRoadAging` and `SimulationOfWoodFlux`
+#'     must be an unquoted yes, y, no, n or - (in any case), the only values
+#'     LANDIS-II reads as yes or no.
 #' }
 #'
 #' @section Detecting a mirrored map:
@@ -723,8 +731,7 @@ validate_landis_scenario <- function(
   ## cohorts.
   packs16 <- succ %in%
     c("ForC Succession", "PnET-Succession") ||
-    (identical(succ, "Biomass Succession") &&
-      identical(tolower(landis_directive(succession$config, "SpinupCohorts")), "yes"))
+    (identical(succ, "Biomass Succession") && .landis_is_yes(succession$config, "SpinupCohorts"))
   if (packs16 && length(present) > 0L && max(present) > 65535) {
     problems <- c(
       problems,
@@ -900,11 +907,12 @@ validate_landis_scenario <- function(
 
 ## Every ecoregion in a core `LandisData "Ecoregions"` file, as a logical vector named by ecoregion
 ## and TRUE where the ecoregion is active: where Active reads y or yes, in any case, as
-## Library-Utilities' Bool.ParseYesNo reads it.
+## Library-Utilities' Bool.ParseYesNo reads it. The tokens are unquoted, so a quoted "yes", which
+## LANDIS-II stops on, counts as active here; .landis_check_ecoregions() reports it.
 .landis_ecoregion_table <- function(file) {
   tok <- .landis_ecoregion_rows(file)
   stats::setNames(
-    vapply(tok, function(x) tolower(x[[1L]]) %in% c("y", "yes"), logical(1)),
+    vapply(tok, function(x) isTRUE(.landis_yes_no(x[[1L]])), logical(1)),
     vapply(tok, `[[`, "", 3L)
   )
 }
@@ -912,7 +920,7 @@ validate_landis_scenario <- function(
 ## Map codes of the active ecoregions in a core `LandisData "Ecoregions"` file.
 .landis_active_codes <- function(file) {
   tok <- .landis_ecoregion_rows(file)
-  active <- vapply(tok, function(x) tolower(x[[1L]]) %in% c("y", "yes"), logical(1))
+  active <- vapply(tok, function(x) isTRUE(.landis_yes_no(x[[1L]])), logical(1))
   .landis_map_code(vapply(tok, `[[`, "", 2L))[active]
 }
 
@@ -934,6 +942,41 @@ validate_landis_scenario <- function(
   num <- suppressWarnings(as.numeric(gsub(",", "", x, fixed = TRUE)))
   ok <- grepl("^[+-]?[0-9][0-9,]*$", x) & !is.na(num) & num >= 0 & num <= 65535
   ifelse(ok, num, NA_real_)
+}
+
+## A yes/no value as Library-Utilities' Bool.ParseYesNo reads it: TRUE for y or yes, FALSE for n, no
+## or -, in any case. NA for anything else, `true` and a quoted "yes" included, which stops the run.
+.landis_yes_no <- function(x) {
+  x <- tolower(x)
+  ifelse(x %in% c("y", "yes"), TRUE, ifelse(x %in% c("n", "no", "-"), FALSE, NA))
+}
+
+## The value of a yes/no `directive` in `file` as LANDIS-II reads it (Library-Utilities 1293ebe):
+## one word with its quotes kept (ParseMethodWrapper.cs:37-44 reads it with TextReader.ReadWord), on
+## a line cut at `<<` (LineReader). NA where the directive is absent.
+.landis_yes_no_word <- function(file, directive) {
+  trimws(sub("<<.*$", "", landis_directive(file, directive, unquote = FALSE)))
+}
+
+## TRUE where a yes/no `directive` in `file` is yes. An absent or invalid value is FALSE.
+.landis_is_yes <- function(file, directive) {
+  isTRUE(.landis_yes_no(.landis_yes_no_word(file, directive)))
+}
+
+## Adds to the .landisProblems() `p` each of `directives` in `file` whose value is blank or not a
+## yes/no value. An absent directive is not checked here, nor a blank one where `blank` is FALSE
+## because the caller reports it.
+.landis_add_yes_no <- function(p, file, directives, ext, blank = TRUE) {
+  v <- vapply(directives, function(d) .landis_yes_no_word(file, d), "", USE.NAMES = FALSE)
+  if (blank) {
+    p$add(!is.na(v) & !nzchar(v), paste0("no value given, which ", ext, " stops on"), directives)
+  }
+  p$add(
+    !is.na(v) & nzchar(v) & is.na(.landis_yes_no(v)),
+    paste0("must be yes, y, no, n or - (", ext, " stops on anything else)"),
+    directives,
+    v
+  )
 }
 
 ## The core `LandisData "Ecoregions"` file as LANDIS-II reads it (Library-Core branch v8, 6da4194,
@@ -999,7 +1042,7 @@ validate_landis_scenario <- function(
   )
   p$add(open, "quoted values with no end quote", row)
   p$add(
-    !is.na(active) & !tolower(active) %in% c("y", "yes", "n", "no", "-"),
+    !is.na(active) & is.na(.landis_yes_no(active)),
     "Active must be yes, y, no, n or -",
     id,
     active
@@ -1204,6 +1247,10 @@ validate_landis_scenario <- function(
 ) {
   problems <- .landis_check_fire_species(path, cfg, "Dynamic Fire System", species_file)
   file <- fs::path(path, cfg)
+  ## InputParameterParser.cs:73; a blank value is reported below
+  yn <- .landisProblems()
+  .landis_add_yes_no(yn, file, "BuildUpIndex", "Dynamic Fire", blank = FALSE)
+  problems <- c(problems, paste0(cfg, ": ", yn$messages(), recycle0 = TRUE))
 
   ## Season proportions. The Dynamic Fire parser reads ProportionFire as SINGLE-precision floats and
   ## rejects the table with "Season Probabilities don't add to 1.0" unless they sum to exactly 1.
@@ -1274,7 +1321,8 @@ validate_landis_scenario <- function(
   ## the parser reads both with ReadVar (InputParameterParser.cs:73-75, 201-203), and the FireSizes
   ## rows lie between them
   for (d in c("BuildUpIndex", "InitialFireEcoregionsMap")) {
-    if (!nzchar(landis_directive(file, d, default = ""))) {
+    v <- if (d == "BuildUpIndex") .landis_yes_no_word(file, d) else landis_directive(file, d)
+    if (is.na(v) || !nzchar(v)) {
       return(c(problems, sprintf("%s [%s]: no value given, which Dynamic Fire stops on", cfg, d)))
     }
   }
@@ -1891,7 +1939,11 @@ validate_landis_scenario <- function(
   eco <- if (have(eco_file)) .landis_ecoregion_table(eco_file) else logical(0)
   active <- names(eco)[eco]
   dups <- function(x) unique(x[duplicated(x)])
-  out <- character(0)
+  ## SpinupCohorts, optional (Extension-Biomass-Succession e94a034,
+  ## src/utility/InputParameterParser.cs:96-100)
+  yn <- .landisProblems()
+  .landis_add_yes_no(yn, file, "SpinupCohorts", "Biomass Succession")
+  out <- paste0(cfg, ": ", yn$messages(), recycle0 = TRUE)
   report <- function(table, p) {
     out <<- c(out, paste0(cfg, " [", table, "]: ", p$messages(), recycle0 = TRUE))
   }
@@ -3866,7 +3918,7 @@ InitialDeadCoarseRootsMapName  0       50000   FALSE  FALSE
   season <- Filter(function(x) length(x) >= 3L, season)
   pf <- suppressWarnings(as.numeric(vapply(season, `[[`, "", 3L)))
   pf <- pf[match(c("spring", "summer", "fall"), tolower(vapply(season, `[[`, "", 1L)))]
-  bui <- tolower(landis_directive(file, "BuildUpIndex")) %in% c("yes", "y", "true")
+  bui <- .landis_is_yes(file, "BuildUpIndex")
   dyn <- .landis_dynamic_files(file, "DynamicWeatherTable", "FuelTypeTable")
   reached <- .landis_dynamic_reached(
     dyn,
@@ -4462,6 +4514,13 @@ InitialDeadCoarseRootsMapName  0       50000   FALSE  FALSE
   file <- fs::path(path, cfg)
   warn <- function(...) warning(cfg, ": ", ..., call. = FALSE)
   done <- function() paste0(cfg, ": ", p$messages(), recycle0 = TRUE)
+  ## InputParametersParser.cs (fa1af33) :66, 235, 238
+  .landis_add_yes_no(
+    p,
+    file,
+    c("LoopingBehavior", "SimulationOfRoadAging", "SimulationOfWoodFlux"),
+    "Forest Roads"
+  )
   if (!"Biomass Harvest" %in% exts) {
     warn("no Biomass Harvest, so Forest Roads builds no roads")
   }
@@ -4487,7 +4546,7 @@ InitialDeadCoarseRootsMapName  0       50000   FALSE  FALSE
   }
 
   ## road IDs: the ID is the third column of RoadTypes with wood flux, else the first
-  flux <- tolower(landis_directive(file, "SimulationOfWoodFlux", "no")) %in% c("yes", "true")
+  flux <- .landis_is_yes(file, "SimulationOfWoodFlux")
   rt <- .landis_config_section(file, "RoadTypes", "RoadTypesForExitingWood") %||% list()
   ids <- suppressWarnings(as.numeric(vapply(rt, `[`, "", if (flux) 3L else 1L)))
   ex <- .landis_config_section(file, "RoadTypesForExitingWood") %||% list()
@@ -4666,7 +4725,12 @@ InitialDeadCoarseRootsMapName  0       50000   FALSE  FALSE
 ##   0 without one (HurricaneEvent.cs:155-171, :211-226); 0 means no storm does damage, which warns.
 .landis_check_hurricane <- function(path, cfg, refs, masks, species_file) {
   file <- fs::path(path, cfg)
-  out <- character(0)
+  ## InputParameterParser.cs (d6451fd) :53-55
+  yn <- .landisProblems()
+  .landis_add_yes_no(yn, file, "InputUnitsEnglish", "Hurricane")
+  out <- paste0(cfg, ": ", yn$messages(), recycle0 = TRUE)
+  ## with a bad InputUnitsEnglish the run stops before any storm, and the units are unknown
+  units_known <- length(out) == 0L
   report <- function(table, p) {
     out <<- c(out, paste0(cfg, " [", table, "]: ", p, recycle0 = TRUE))
   }
@@ -4676,8 +4740,8 @@ InitialDeadCoarseRootsMapName  0       50000   FALSE  FALSE
     function(d) landis_directive(file, d),
     ""
   )))
-  if (all(is.finite(speeds))) {
-    english <- tolower(landis_directive(file, "InputUnitsEnglish", "no")) %in% c("y", "yes")
+  if (units_known && all(is.finite(speeds))) {
+    english <- .landis_is_yes(file, "InputUnitsEnglish")
     hang <- tryCatch(
       withCallingHandlers(
         {

@@ -1,3 +1,9 @@
+# landisutils 0.0.211
+
+## Extension inputs
+
+* `validate_landis_scenario()` reports a yes/no setting that LANDIS-II stops on: Biomass Succession `SpinupCohorts`, Dynamic Fire `BuildUpIndex`, Hurricane `InputUnitsEnglish`, or Forest Roads `LoopingBehavior`, `SimulationOfRoadAging` or `SimulationOfWoodFlux` left blank or set to anything but an unquoted yes, y, no, n or - in any case. The checks that depend on these settings now read them as LANDIS-II does. `SpinupCohorts y` was read as no spin-up, so initial-communities map codes above 65535 went unreported; `BuildUpIndex` and `SimulationOfWoodFlux` counted `true` as yes, and `SimulationOfWoodFlux` did not count `y`; and a value followed by a `<<` comment was read as no.
+
 # landisutils 0.0.210
 
 ## Tests
