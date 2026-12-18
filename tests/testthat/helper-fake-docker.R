@@ -19,6 +19,7 @@
 ##   FAKE_DOCKER_STATS      what `docker stats` prints (default 1.5GiB / 10GiB).
 ##   FAKE_DOCKER_EXEC_RC    exit status of `docker exec` (default 0).
 ##   FAKE_RUN_SEC           seconds a completing run (docker or dotnet) stays alive after logging.
+##   FAKE_START_SEC         seconds a completing docker run waits before logging (default 0).
 ##   FAKE_DOTNET_RC         exit status of a `dotnet <console> <scenario>` run (default 0).
 ## `docker ps` reports the container running for as many calls as `ps_running` says.
 
@@ -91,6 +92,7 @@
     "    mode=$(nth \"${FAKE_DOCKER_MODE:-complete}\" \"$(bump run)\")",
     "    case \"$mode\" in",
     "      complete)",
+    "        sleep \"${FAKE_START_SEC:-0}\"",
     "        echo \"Model run is complete.\"",
     "        sleep \"${FAKE_RUN_SEC:-0}\"",
     "        exit 0 ;;",

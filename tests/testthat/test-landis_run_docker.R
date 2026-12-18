@@ -10,7 +10,15 @@
 }
 
 test_that("landis_run_docker() runs the container and records the image and resources", {
-  bin <- local_fake_bin("docker", FAKE_DOCKER_MODE = "complete", FAKE_RUN_SEC = "1")
+  ## The watchdog is armed only by a poll that sees the completion line while the container is still
+  ## running, and polls are 2 s apart. The fake prints the line after the first poll, as a slow
+  ## runner did, and stays up long enough for the next one.
+  bin <- local_fake_bin(
+    "docker",
+    FAKE_DOCKER_MODE = "complete",
+    FAKE_START_SEC = "0.5",
+    FAKE_RUN_SEC = "4"
+  )
   d <- .docker_scenario()
   img <- "fake/landis:run-complete"
 

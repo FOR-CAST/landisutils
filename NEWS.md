@@ -1,3 +1,9 @@
+# landisutils 0.0.210
+
+## Tests
+
+* The test of `landis_run_docker()`'s post-completion watchdog no longer depends on how fast the fake container starts. It failed on a slow CI runner when the container printed its completion line after the run loop's first poll and exited before the next.
+
 # landisutils 0.0.209
 
 ## Scenario inputs
