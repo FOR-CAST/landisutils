@@ -45,4 +45,13 @@ by a path it could have been staged from: one in the attribute, or the same name
 directory beside the replicate's scenario directory. A change to \code{dep_files} still makes the
 replicate stale; a change to another scenario's file, which this replicate does not read, does
 not. A copy whose name no file in the attribute has is not considered.
+
+A replicate whose inputs differ from \code{dep_files} only in the landisutils version stamp each
+generated file opens with is current too: a file rewritten under another landisutils version,
+with nothing else changed, does not re-run it. The hash is rebuilt from \code{dep_files} with each
+stamp taken from the replicate's copy of that file (\code{\link[=landis_restamp_md5]{landis_restamp_md5()}}); any other difference
+still makes the replicate stale. Only the byte-order hash is rebuilt this way, not the older
+forms above, so a replicate whose recorded hash is one of those is re-simulated when its inputs'
+stamps change. A landisutils upgrade therefore no longer re-simulates a replicate on its
+own; where a fix to the run itself should, pass \code{force = TRUE}.
 }
