@@ -3,8 +3,8 @@
 Returns a short hexadecimal hash (`xxhash64`) of the serialized object,
 used to namespace climate caches so that distinct study areas don't
 collide. Two study-area objects that are equal under
-[`identical()`](https://rdrr.io/r/base/identical.html) return the same
-hash; otherwise the hashes differ.
+[`base::identical()`](https://rdrr.io/r/base/identical.html) return the
+same hash; otherwise the hashes differ.
 
 ## Usage
 

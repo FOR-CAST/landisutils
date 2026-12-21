@@ -11,7 +11,7 @@ whitespace. This returns the first value found for directive, unquoted."><meta p
 
     <a class="navbar-brand me-2" href="../index.html">landisutils</a>
 
-    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.0.192</small>
+    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.0.212</small>
 
 
     <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbar" aria-controls="navbar" aria-expanded="false" aria-label="Toggle navigation">
@@ -54,7 +54,7 @@ whitespace. This returns the first value found for <code>directive</code>, unquo
 
     <div class="section level2">
     <h2 id="ref-usage">Usage<a class="anchor" aria-label="anchor" href="#ref-usage"></a></h2>
-    <div class="sourceCode"><pre class="sourceCode r"><code><span><span class="fu">landis_directive</span><span class="op">(</span><span class="va">file</span>, <span class="va">directive</span>, default <span class="op">=</span> <span class="cn">NA_character_</span><span class="op">)</span></span></code></pre></div>
+    <div class="sourceCode"><pre class="sourceCode r"><code><span><span class="fu">landis_directive</span><span class="op">(</span><span class="va">file</span>, <span class="va">directive</span>, default <span class="op">=</span> <span class="cn">NA_character_</span>, unquote <span class="op">=</span> <span class="cn">TRUE</span><span class="op">)</span></span></code></pre></div>
     </div>
 
     <div class="section level2">
@@ -72,6 +72,12 @@ whitespace. This returns the first value found for <code>directive</code>, unquo
 <dt id="arg-default">default<a class="anchor" aria-label="anchor" href="#arg-default"></a></dt>
 <dd><p>Value to return when the file is missing or the directive is
 absent. Defaults to <code>NA_character_</code>.</p></dd>
+
+
+<dt id="arg-unquote">unquote<a class="anchor" aria-label="anchor" href="#arg-unquote"></a></dt>
+<dd><p>Logical. Remove the double quotes around the value, as
+LANDIS-II does for text values. <code>FALSE</code> keeps them, as LANDIS-II does for
+yes/no values.</p></dd>
 
 </dl></div>
     <div class="section level2">

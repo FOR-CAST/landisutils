@@ -12,7 +12,8 @@ elevationCostRange(lower, upper, value)
 
 - lower, upper:
 
-  Numeric. Inclusive elevation thresholds (m).
+  Integer. Thresholds, whole numbers with `lower < upper`; the range
+  holds values from `lower` up to, but not including, `upper`.
 
 - value:
 

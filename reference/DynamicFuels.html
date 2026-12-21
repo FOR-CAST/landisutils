@@ -7,7 +7,7 @@
 
     <a class="navbar-brand me-2" href="../index.html">landisutils</a>
 
-    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.0.192</small>
+    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.0.212</small>
 
 
     <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbar" aria-controls="navbar" aria-expanded="false" aria-label="Toggle navigation">
@@ -76,11 +76,12 @@
 
 
     <dt><code>HardwoodMaximum</code></dt>
-<dd><p>Integer.</p></dd>
+<dd><p>Integer, from 0 to 100.</p></dd>
 
 
     <dt><code>DeadFirMaxAge</code></dt>
-<dd><p>Integer. The duration of influence for the BDA extension's dead conifer index.</p></dd>
+<dd><p>Integer, from 0 to 100. The duration of influence for the BDA
+extension's dead conifer index.</p></dd>
 
 
     <dt><code>FuelTypes</code></dt>
@@ -88,7 +89,9 @@
 
 
     <dt><code>EcoregionTable</code></dt>
-<dd><p><code>data.frame</code>.</p></dd>
+<dd><p><code>data.frame</code> of a fuel type and its ecoregion names,
+separated by spaces, one row per fuel type; the columns are read by
+position and named <code>FuelType</code> and <code>Ecoregion</code>.</p></dd>
 
 
     <dt><code>DisturbanceConversionTable</code></dt>
@@ -151,10 +154,11 @@ must contain the literal <code>{timestep}</code> placeholder.</p></dd>
 <dd><p><code>data.frame</code>. <code>NULL</code> (the default) writes no coefficients.</p></dd>
 
       <dt><code>HardwoodMaximum</code></dt>
-<dd><p>Integer.</p></dd>
+<dd><p>Integer, from 0 to 100.</p></dd>
 
       <dt><code>DeadFirMaxAge</code></dt>
-<dd><p>Integer. The duration of influence for the BDA extension's dead conifer index.</p></dd>
+<dd><p>Integer, from 0 to 100. The duration of influence for the BDA
+extension's dead conifer index.</p></dd>
 
       <dt><code>FuelTypes</code></dt>
 <dd><p><code>data.frame</code>. See <code><a href="prepFuelTypesTable.html">prepFuelTypesTable()</a></code>. <code>NULL</code> (the default) writes an

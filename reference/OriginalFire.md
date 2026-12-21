@@ -154,7 +154,8 @@ Inherited methods
 
 - `WindCurveTable`:
 
-  `data.frame`.
+  `data.frame`, or `NULL` to write -1 for every severity of every fire
+  region, so wind never sets the fire severity.
 
 - `FireDamageTable`:
 

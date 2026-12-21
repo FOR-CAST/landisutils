@@ -7,7 +7,7 @@
 
     <a class="navbar-brand me-2" href="../index.html">landisutils</a>
 
-    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.0.192</small>
+    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.0.212</small>
 
 
     <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbar" aria-controls="navbar" aria-expanded="false" aria-label="Toggle navigation">
@@ -79,9 +79,11 @@
 
 
 <dt id="arg--">...<a class="anchor" aria-label="anchor" href="#arg--"></a></dt>
-<dd><p>Arguments passed to other functions:</p><ul><li><p><code>CellLength</code> Numeric. Size of ecoregion raster cells (in $m$);</p></li>
-<li><p><code>DisturbancesRandomOrder</code> Logical. Should disturbances be applied in a random order?</p></li>
-<li><p><code>Duration</code> Numeric. Number of years to run the simulation;</p></li>
+<dd><p>Arguments passed to other functions:</p><ul><li><p><code>CellLength</code> Numeric. Size of ecoregion raster cells (in $m$). Required; it must equal
+the ecoregions map's cell size when that map has a projected CRS;</p></li>
+<li><p><code>DisturbancesRandomOrder</code> Logical. Should disturbances be applied in a random order?
+Defaults to <code>FALSE</code>, as in LANDIS-II;</p></li>
+<li><p><code>Duration</code> Numeric. Number of years to run the simulation (a whole number, 0 or more);</p></li>
 <li><p><code>EcoregionsFiles</code> List of length 2 containing character file paths;</p></li>
 <li><p><code>RandomNumberSeed</code> Integer. Seed used to initialize the LANDIS-II random number generator;</p></li>
 <li><p><code>SpeciesInputFile</code> Character. Path to input file;</p></li>

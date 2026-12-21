@@ -47,7 +47,12 @@ prepPnETGenericParameters(
   `CohortStacking` are written `true` or `false` via
   [`truefalse()`](https://for-cast.github.io/landisutils/reference/yesno.md);
   `Parallel` takes `TRUE`, `FALSE` or a whole number of threads \>= 1.
-  Ecoregion parameters must lie in the ranges the extension enforces.
+  Values must be ones the extension accepts: numbers in the ranges it
+  enforces (e.g. `MaxCanopyLayers` a whole number from 0 to 20, `IMAX`
+  from 1 to 65535), `PARunits` `umol` or `W/m2`, a `Lifeform` naming at
+  most one of `dark`, `light`, `decid`, `ground` and `open`, and
+  divisors such as `HalfSat`, `DNSC`, `CFracBiomass` and `FrActWd` above
+  0.
 
 - path:
 

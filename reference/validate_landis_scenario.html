@@ -13,7 +13,7 @@ replicate – replicates copy an already-validated directory."><meta property="o
 
     <a class="navbar-brand me-2" href="../index.html">landisutils</a>
 
-    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.0.192</small>
+    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.0.212</small>
 
 
     <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbar" aria-controls="navbar" aria-expanded="false" aria-label="Toggle navigation">
@@ -111,11 +111,55 @@ GDAL <code>Byte</code>, <code>Int16</code>, <code>Int32</code>, <code>Float32</c
 <li><p><strong>Orientation</strong>: a map stored in the wrong row order relative to the
 ecoregions map is detected by comparing per-cell mask agreement against
 the agreement its vertically flipped self would achieve. See below.</p></li>
+<li><p><strong>Ecoregions file</strong>, as LANDIS-II reads it: four columns per row, an
+unquoted <code>Active</code> value of yes, y, no, n or - (in any case), unquoted map
+codes that are whole numbers from 0 to 65535, no map code or name used
+twice, no blank name, no quote without an end quote, and a row for every
+value on the ecoregions map, inactive cells included.</p></li>
 <li><p><strong>Initial-communities integrity</strong>: every map code present in the
 raster resolves to rows in the initial-communities CSV, allowing the one
 deliberately row-less empty-community code that
 <code><a href="dedup_community_snapshot.html">dedup_community_snapshot()</a></code> creates; and the CSV is small enough that the
 LANDIS-II parser will not exhaust the container's memory reading it.</p></li>
+<li><p><strong>Output map names</strong>: LANDIS-II creates output maps only with the
+file extensions <code>.bin</code>, <code>.bmp</code>, <code>.gis</code>, <code>.img</code>, <code>.ingr</code>, <code>.tif</code> and
+<code>.vrt</code>, in lower case, so a map template ending in <code>.tiff</code> or <code>.TIF</code>
+would stop the run at its first output step.</p></li>
+<li><p><strong>Succession tables</strong>: for Biomass, NECN and DGS Succession, the
+species, ecoregion, fire-reduction and harvest-reduction tables against
+the core species and ecoregions files and the scenario's fire and harvest
+extensions. For NECN and DGS, also the columns and values of the species
+file (and NECN's drought-mortality file), and the soil (and NECN's
+climate) map values on active cells. For DGS, also that the scenario
+includes Output Biomass Reclass, and that the SHAW/GIPL config names its
+five input files and they exist. Some findings are warnings rather than
+problems, as LANDIS-II runs on: a Biomass Succession or DGS harvest
+prescription with no reduction row, and a NECN or DGS file column that
+the extension does not read.</p></li>
+<li><p><strong>Harvest</strong>: for Biomass Harvest, the species in its tables against
+the core species file; a <code>FireHazard</code> ranking without Dynamic Fuels;
+implementation years against <code>Duration</code>, and repeated implementations;
+stands that span two management areas; and percentage thinning that a
+Land Use Plus <code>InsectDefoliation</code> change would turn into whole-cohort
+removal. For Magic Harvest, that the scenario has a Biomass Harvest and
+that the file it re-reads is one. Prescriptions that would never harvest
+are warnings. For Land Use Plus, the species it names, and a land-use
+map for every year it runs: there, readable, the size of the ecoregions
+map, and holding only its map codes on active cells. For Forest Roads,
+an exit road in the initial road network, and elevation cost tables
+that cover the slopes and fine elevations of buildable cells; no Biomass
+Harvest, and road codes in neither road table, are warnings.</p></li>
+<li><p><strong>Wind and hurricanes</strong>: for Original Wind and Linear Wind, the
+ecoregions their tables name, each once, and for Original Wind a row for
+every active ecoregion on the ecoregions map. For Hurricane, the species
+in its vulnerability table (a species with no row is a warning), exposure
+maps holding 0-9 on active cells, and the two columns of its
+wind-reduction table.</p></li>
+<li><p><strong>Yes/no settings</strong>: Biomass Succession <code>SpinupCohorts</code>, Dynamic Fire
+<code>BuildUpIndex</code>, Hurricane <code>InputUnitsEnglish</code>, and Forest Roads
+<code>LoopingBehavior</code>, <code>SimulationOfRoadAging</code> and <code>SimulationOfWoodFlux</code>
+must be an unquoted yes, y, no, n or - (in any case), the only values
+LANDIS-II reads as yes or no.</p></li>
 </ul></div>
     <div class="section level2">
     <h2 id="detecting-a-mirrored-map">Detecting a mirrored map<a class="anchor" aria-label="anchor" href="#detecting-a-mirrored-map"></a></h2>
@@ -135,7 +179,7 @@ self. A correctly oriented map scores higher as-is; a mirrored one scores
 higher flipped, and flipping swaps the pair exactly. No absolute threshold is
 involved, which is what makes this robust: it is two measurements of the same
 landscape rather than a tuned constant.</p>
-<p>Measured on the two assembled BC_HRV scenarios, as-is versus flipped:
+<p>Measured on two assembled production scenarios, as-is versus flipped:
 initial communities 0.9720/0.7605 and 0.9798/0.4945; fire ecoregions
 1.0000/0.7799 and 1.0000/0.4940.</p>
 <p>Note this is deliberately NOT the stricter "every active cell carries a map

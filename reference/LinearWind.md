@@ -195,7 +195,8 @@ Inherited methods
 
   Numeric vector of length 5 giving the percentage of tornado events
   with maximum intensity in each class `0.2, 0.4, 0.6, 0.8, 1.0`; must
-  sum to 100.
+  sum to exactly 100 as LANDIS-II adds them, in order (thirds such as
+  `100 / 3` do not).
 
 - `TornadoProp`:
 
@@ -218,7 +219,8 @@ Inherited methods
 
   Numeric vector of length 5 giving the percentage of derecho events
   with maximum intensity in each class `0.2, 0.4, 0.6, 0.8, 1.0`; must
-  sum to 100.
+  sum to exactly 100 as LANDIS-II adds them, in order (thirds such as
+  `100 / 3` do not).
 
 - `PropIntensityVar`:
 
@@ -227,18 +229,20 @@ Inherited methods
 - `WindDirectionTable`:
 
   Numeric vector of length 4 giving the percentage of events with
-  primary direction `N-S, NE-SW, E-W, SE-NW`; must sum to 100.
+  primary direction `N-S, NE-SW, E-W, SE-NW`; must sum to exactly 100 as
+  LANDIS-II adds them, in order (thirds such as `100 / 3` do not).
 
 - `EcoregionModifiers`:
 
   `data.frame` with columns `Ecoregion`, `Modifier` (`Modifier` in
-  `[-1, 1]`); optional.
+  `[-1, 1]`), one row per ecoregion; optional.
 
 - `WindSeverities`:
 
   `data.frame` with columns `Severity`, `LowerAge`, `UpperAge`,
-  `WindspeedMortalityThreshold`; rows must be ordered by decreasing
-  `Severity`. Defaults to
+  `WindspeedMortalityThreshold`: severities 5 to 1 in that order, with
+  age bands (percent of longevity) that start at 0, each starting where
+  the one before ends, and the last ending at 100. Defaults to
   [`defaultLinearWindSeverities()`](https://for-cast.github.io/landisutils/reference/defaultLinearWindSeverities.md).
 
 - `IntensityMapNames`:

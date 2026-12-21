@@ -7,7 +7,7 @@
 
     <a class="navbar-brand me-2" href="../index.html">landisutils</a>
 
-    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.0.192</small>
+    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.0.212</small>
 
 
     <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbar" aria-controls="navbar" aria-expanded="false" aria-label="Toggle navigation">
@@ -66,12 +66,17 @@
 <li><p><code>SpinUpClimateFile</code> (required);</p></li>
 <li><p><code>GenerateClimateOutputFiles</code>;</p></li>
 <li><p><code>UsingFireClimate</code>; when yes, the next five are written as settings,
-otherwise as comments;</p></li>
-<li><p><code>FineFuelMoistureCode</code>;</p></li>
-<li><p><code>DuffMoistureCode</code>;</p></li>
-<li><p><code>DroughtCode</code>;</p></li>
-<li><p><code>FirstDayFire</code>;</p></li>
-<li><p><code>LastDayFire</code>;</p></li>
+otherwise as comments, and <code>ClimateTimeSeries</code> must be a <code>Daily_</code> series
+(the Climate Library computes fire weather only from daily data);</p></li>
+<li><p><code>FineFuelMoistureCode</code> (a whole number from 0 to 102);</p></li>
+<li><p><code>DuffMoistureCode</code> (0 to 500);</p></li>
+<li><p><code>DroughtCode</code> (0 to 365);</p></li>
+<li><p><code>FirstDayFire</code> (day of year, 1 to 365);</p></li>
+<li><p><code>LastDayFire</code> (day of year, from <code>FirstDayFire</code> to 365);</p></li>
+<li><p><code>AtmosphericPressure</code> (kPa, a whole number from 30 to 120); written as a
+setting only when given. Give it when the climate file has specific
+humidity but no relative humidity: the library computes relative humidity
+from it.</p></li>
 </ul></dd>
 
 </dl></div>

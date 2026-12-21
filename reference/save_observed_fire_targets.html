@@ -13,7 +13,7 @@ can read it from disk without terra/sf in their environments."><meta property="o
 
     <a class="navbar-brand me-2" href="../index.html">landisutils</a>
 
-    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.0.192</small>
+    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.0.212</small>
 
 
     <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbar" aria-controls="navbar" aria-expanded="false" aria-label="Toggle navigation">
@@ -75,7 +75,8 @@ can read it from disk without terra/sf in their environments.</p>
 <span>  ignitions <span class="op">=</span> <span class="cn">NULL</span>,</span>
 <span>  zones <span class="op">=</span> <span class="cn">NULL</span>,</span>
 <span>  zone_field <span class="op">=</span> <span class="st">"EcoCode"</span>,</span>
-<span>  record <span class="op">=</span> <span class="cn">NULL</span></span>
+<span>  record <span class="op">=</span> <span class="cn">NULL</span>,</span>
+<span>  computed_at <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/Sys.time.html" class="external-link">Sys.time</a></span><span class="op">(</span><span class="op">)</span></span>
 <span><span class="op">)</span></span></code></pre></div>
     </div>
 
@@ -197,6 +198,14 @@ point's zone code. Default <code>"EcoCode"</code>.</p></dd>
 <dt id="arg-record">record<a class="anchor" aria-label="anchor" href="#arg-record"></a></dt>
 <dd><p>Character or NULL. A label for the fire record the points were
 filtered to (e.g. which causes and years), stored as <code>$record</code>.</p></dd>
+
+
+<dt id="arg-computed-at">computed_at<a class="anchor" aria-label="anchor" href="#arg-computed-at"></a></dt>
+<dd><p>POSIXct or NULL. The time stored as <code>$computed_at</code>,
+taken when the targets are saved. Default <code><a href="https://rdrr.io/r/base/Sys.time.html" class="external-link">Sys.time()</a></code>. <code>NULL</code> leaves it
+empty, so the same inputs write the same bytes in the same R version and
+locale encoding: a file tracked by its contents, such as a <code>{targets}</code> file
+target, then changes only when the targets do.</p></dd>
 
 </dl></div>
     <div class="section level2">

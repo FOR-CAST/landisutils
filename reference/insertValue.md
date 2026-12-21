@@ -17,7 +17,10 @@ insertValue(type, value, blank_line = TRUE)
 
 - value:
 
-  A single parameter value of integer, numeric, or character type.
+  A single parameter value of integer, numeric, or character type. A
+  character value is written in double quotes, with inner `"` escaped,
+  when it is empty, contains whitespace or starts with a quote. A value
+  containing `<<` (a LANDIS-II comment) is refused.
 
 - blank_line:
 

@@ -19,7 +19,7 @@ roadType(
 
 - id:
 
-  Integer. Road type ID.
+  Integer. Road type ID, 1 or more.
 
 - name:
 
@@ -27,11 +27,11 @@ roadType(
 
 - costMultiplier:
 
-  Numeric. Multiplicative cost value.
+  Numeric. Multiplicative cost value, 0 or more.
 
 - fluxMin, fluxMax:
 
-  Numeric. Required when the parent
+  Numeric, 0 or more. Required when the parent
   [ForestRoadsSimulation](https://for-cast.github.io/landisutils/reference/ForestRoadsSimulation.md)'s
   `SimulationOfWoodFlux` is enabled.
 

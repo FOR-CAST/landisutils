@@ -19,7 +19,7 @@
 
     <a class="navbar-brand me-2" href="../index.html">landisutils</a>
 
-    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.0.192</small>
+    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.0.212</small>
 
 
     <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbar" aria-controls="navbar" aria-expanded="false" aria-label="Toggle navigation">
@@ -120,8 +120,9 @@ v8): <a href="https://github.com/LANDIS-II-Foundation/Extension-Dynamic-Fire-Sys
 <span><span class="va">gs_file</span> <span class="op">&lt;-</span> <span class="fu"><a href="https://rdrr.io/r/base/file.path.html" class="external-link">file.path</a></span><span class="op">(</span><span class="va">tmp_pth</span>, <span class="st">"GroundSlope.tif"</span><span class="op">)</span></span>
 <span><span class="va">ua_file</span> <span class="op">&lt;-</span> <span class="fu"><a href="https://rdrr.io/r/base/file.path.html" class="external-link">file.path</a></span><span class="op">(</span><span class="va">tmp_pth</span>, <span class="st">"UphillSlope.tif"</span><span class="op">)</span></span>
 <span><span class="va">iwdb_file</span> <span class="op">&lt;-</span> <span class="fu"><a href="https://rdrr.io/r/base/file.path.html" class="external-link">file.path</a></span><span class="op">(</span><span class="va">tmp_pth</span>, <span class="st">"dynamic-fire_WeatherData.csv"</span><span class="op">)</span></span>
+<span><span class="va">spp_csv</span> <span class="op">&lt;-</span> <span class="fu"><a href="https://rdrr.io/r/base/file.path.html" class="external-link">file.path</a></span><span class="op">(</span><span class="va">tmp_pth</span>, <span class="st">"DynamicFire_Spp_Table.csv"</span><span class="op">)</span></span>
 <span></span>
-<span><span class="va">all_files</span> <span class="op">&lt;-</span> <span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="va">ifrm_file</span>, <span class="va">gs_file</span>, <span class="va">ua_file</span>, <span class="va">iwdb_file</span><span class="op">)</span></span>
+<span><span class="va">all_files</span> <span class="op">&lt;-</span> <span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="va">ifrm_file</span>, <span class="va">gs_file</span>, <span class="va">ua_file</span>, <span class="va">iwdb_file</span>, <span class="va">spp_csv</span><span class="op">)</span></span>
 <span><span class="fu">purrr</span><span class="fu">::</span><span class="fu"><a href="https://purrr.tidyverse.org/reference/map2.html" class="external-link">walk2</a></span><span class="op">(</span>.x <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/rep.html" class="external-link">rep</a></span><span class="op">(</span><span class="st">""</span>, <span class="fu"><a href="https://rdrr.io/r/base/length.html" class="external-link">length</a></span><span class="op">(</span><span class="va">all_files</span><span class="op">)</span><span class="op">)</span>, .y <span class="op">=</span> <span class="va">all_files</span>, .f <span class="op">=</span> <span class="va">writeLines</span><span class="op">)</span></span></code></pre></div>
 </div>
 <div class="section level3">
@@ -182,6 +183,7 @@ v8): <a href="https://github.com/LANDIS-II-Foundation/Extension-Dynamic-Fire-Sys
 <span><span class="va">ext_dyn_fire</span> <span class="op">&lt;-</span> <span class="va"><a href="../reference/DynamicFire.html">DynamicFire</a></span><span class="op">$</span><span class="fu">new</span><span class="op">(</span></span>
 <span>  path <span class="op">=</span> <span class="va">tmp_pth</span>,</span>
 <span>  Timestep <span class="op">=</span> <span class="fl">10</span>,</span>
+<span>  Species_CSV_File <span class="op">=</span> <span class="va">spp_csv</span>,</span>
 <span>  EventSizeType <span class="op">=</span> <span class="st">"size_based"</span>,</span>
 <span>  BuildUpIndex <span class="op">=</span> <span class="st">"yes"</span>,</span>
 <span>  WeatherRandomizer <span class="op">=</span> <span class="fl">0L</span>,</span>
@@ -234,13 +236,14 @@ v8): <a href="https://github.com/LANDIS-II-Foundation/Extension-Dynamic-Fire-Sys
 <div class="sourceCode" id="cb6"><pre class="downlit sourceCode r">
 <code class="sourceCode R"><span><span class="fu"><a href="https://rdrr.io/r/base/readLines.html" class="external-link">readLines</a></span><span class="op">(</span><span class="fu"><a href="https://rdrr.io/r/base/file.path.html" class="external-link">file.path</a></span><span class="op">(</span><span class="va">tmp_pth</span>, <span class="va">ext_dyn_fire</span><span class="op">$</span><span class="va">files</span><span class="op">[</span><span class="fl">1</span><span class="op">]</span><span class="op">)</span><span class="op">)</span> <span class="op">|&gt;</span></span>
 <span>  <span class="fu"><a href="https://rdrr.io/r/base/cat.html" class="external-link">cat</a></span><span class="op">(</span>sep <span class="op">=</span> <span class="st">"\n"</span><span class="op">)</span></span>
-<span><span class="co">#&gt; &gt;&gt; generated by `landisutils` (v0.0.192)</span></span>
+<span><span class="co">#&gt; &gt;&gt; generated by `landisutils` (v0.0.212)</span></span>
 <span><span class="co">#&gt; &gt;&gt; do not edit by hand; manual changes to this file may be overwritten</span></span>
 <span><span class="co">#&gt; </span></span>
 <span><span class="co">#&gt; LandisData  "Dynamic Fire System"</span></span>
 <span><span class="co">#&gt; </span></span>
 <span><span class="co">#&gt; Timestep    10</span></span>
 <span><span class="co">#&gt; </span></span>
+<span><span class="co">#&gt; Species_CSV_File    DynamicFire_Spp_Table.csv</span></span>
 <span><span class="co">#&gt; </span></span>
 <span><span class="co">#&gt; EventSizeType    size_based</span></span>
 <span><span class="co">#&gt; </span></span>
@@ -252,9 +255,9 @@ v8): <a href="https://github.com/LANDIS-II-Foundation/Extension-Dynamic-Fire-Sys
 <span><span class="co">#&gt; &gt;&gt; </span></span>
 <span><span class="co">#&gt; &gt;&gt; EcoCode    EcoName    Mu    Sigma    Max    SpFMCLo    SpFMCHi    SpHiProp    SumFMCLo    SumFMCHi    SumHiProp    FallFMCLo    FallFMCHi    FallHiProp    OpenFuelIndex    NumFires</span></span>
 <span><span class="co">#&gt; &gt;&gt; ----------------------------------------------------------------</span></span>
-<span><span class="co">#&gt; 1    fire1    4.0    0.1    50    85    100    0.5    92    120    0.5    120    120    0.5     2    0.5</span></span>
-<span><span class="co">#&gt; 2    fire2    4.5    0.3    50    85    105    0.7    94    120    0.4    120    120    0.5     2    0.2</span></span>
-<span><span class="co">#&gt; 3    fire3    5.0    0.5    50    85    110    0.6    90    120    0.7    120    120    0.5    16    0.1</span></span>
+<span><span class="co">#&gt; 1    fire1    4    0.1    50    85    100    0.5    92    120    0.5    120    120    0.5    2    0.5</span></span>
+<span><span class="co">#&gt; 2    fire2    4.5    0.3    50    85    105    0.7    94    120    0.4    120    120    0.5    2    0.2</span></span>
+<span><span class="co">#&gt; 3    fire3    5    0.5    50    85    110    0.6    90    120    0.7    120    120    0.5    16    0.1</span></span>
 <span><span class="co">#&gt; </span></span>
 <span><span class="co">#&gt; InitialFireEcoregionsMap    Ecoregions.tif</span></span>
 <span><span class="co">#&gt; </span></span>
@@ -270,8 +273,8 @@ v8): <a href="https://github.com/LANDIS-II-Foundation/Extension-Dynamic-Fire-Sys
 <span><span class="co">#&gt; &gt;&gt;           Leaf      Proportion    Percent    DayLength</span></span>
 <span><span class="co">#&gt; &gt;&gt; Name      Status    Fire          Curing     Proportion</span></span>
 <span><span class="co">#&gt; &gt;&gt; -----------------------------------------------</span></span>
-<span><span class="co">#&gt; Spring    LeafOff    0.203125     50    1</span></span>
-<span><span class="co">#&gt; Summer    LeafOn    0.500000     51    1</span></span>
+<span><span class="co">#&gt; Spring    LeafOff    0.203125    50    1</span></span>
+<span><span class="co">#&gt; Summer    LeafOn    0.5    51    1</span></span>
 <span><span class="co">#&gt; Fall    LeafOff    0.296875    100    1</span></span>
 <span><span class="co">#&gt; </span></span>
 <span><span class="co">#&gt; InitialWeatherDatabase    dynamic-fire_WeatherData.csv</span></span>
@@ -286,23 +289,23 @@ v8): <a href="https://github.com/LANDIS-II-Foundation/Extension-Dynamic-Fire-Sys
 <span><span class="co">#&gt; &gt;&gt; Index    Base    Surface    IgnProb    a    b    c    q    BUI    maxBE    CBH</span></span>
 <span><span class="co">#&gt; &gt;&gt;          Type        Type   </span></span>
 <span><span class="co">#&gt; &gt;&gt; ----------------------------------------------------------------</span></span>
-<span><span class="co">#&gt;  1    Conifer    C1    1.0     90    0.0649    4.5    0.90     72    1.076     2</span></span>
-<span><span class="co">#&gt;  2    Conifer    C2    1.0    110    0.0282    1.5    0.70     64    1.321     3</span></span>
-<span><span class="co">#&gt;  3    Conifer    C3    1.0    110    0.0444    3.0    0.75     62    1.261     8</span></span>
-<span><span class="co">#&gt;  4    Conifer    C4    1.0    110    0.0293    1.5    0.80     66    1.184     4</span></span>
-<span><span class="co">#&gt;  5    Conifer    C5    1.0     30    0.0697    4.0    0.80     56    1.220    18</span></span>
-<span><span class="co">#&gt;  6    ConiferPlantation    C6    1.0     30    0.0800    3.0    0.80     62    1.197     7</span></span>
-<span><span class="co">#&gt;  7    Conifer    C7    1.0     45    0.0305    2.0    0.85    106    1.134    10</span></span>
-<span><span class="co">#&gt;  8    Deciduous    D1    0.5     30    0.0232    1.6    0.90     32    1.179     0</span></span>
-<span><span class="co">#&gt;  9    Conifer    M1    1.0      0    0.0000    0.0    0.80     50    1.250     6</span></span>
-<span><span class="co">#&gt; 10    Conifer    M2    1.0      0    0.0000    0.0    0.80     50    1.250     6</span></span>
-<span><span class="co">#&gt; 11    Conifer    M3    1.0      0    0.0000    0.0    0.80     50    1.250     6</span></span>
-<span><span class="co">#&gt; 12    Conifer    M4    1.0      0    0.0000    0.0    0.80     50    1.250     6</span></span>
-<span><span class="co">#&gt; 13    Slash    S1    1.0     75    0.0297    1.3    0.75     38    1.460     0</span></span>
-<span><span class="co">#&gt; 14    Slash    S2    1.0     40    0.0438    1.7    0.75     63    1.256     0</span></span>
-<span><span class="co">#&gt; 15    Slash    S3    1.0     55    0.0829    3.2    0.75     31    1.590     0</span></span>
-<span><span class="co">#&gt; 16    Open    O1a    1.0    190    0.0310    1.4    1.00      1    1.000     0</span></span>
-<span><span class="co">#&gt; 17    Open    O1b    1.0    250    0.0350    1.7    1.00      1    1.000     0</span></span>
+<span><span class="co">#&gt; 1    Conifer    C1    1    90    0.0649    4.5    0.9    72    1.076    2</span></span>
+<span><span class="co">#&gt; 2    Conifer    C2    1    110    0.0282    1.5    0.7    64    1.321    3</span></span>
+<span><span class="co">#&gt; 3    Conifer    C3    1    110    0.0444    3    0.75    62    1.261    8</span></span>
+<span><span class="co">#&gt; 4    Conifer    C4    1    110    0.0293    1.5    0.8    66    1.184    4</span></span>
+<span><span class="co">#&gt; 5    Conifer    C5    1    30    0.0697    4    0.8    56    1.22    18</span></span>
+<span><span class="co">#&gt; 6    ConiferPlantation    C6    1    30    0.08    3    0.8    62    1.197    7</span></span>
+<span><span class="co">#&gt; 7    Conifer    C7    1    45    0.0305    2    0.85    106    1.134    10</span></span>
+<span><span class="co">#&gt; 8    Deciduous    D1    0.5    30    0.0232    1.6    0.9    32    1.179    0</span></span>
+<span><span class="co">#&gt; 9    Conifer    M1    1    0    0    0    0.8    50    1.25    6</span></span>
+<span><span class="co">#&gt; 10    Conifer    M2    1    0    0    0    0.8    50    1.25    6</span></span>
+<span><span class="co">#&gt; 11    Conifer    M3    1    0    0    0    0.8    50    1.25    6</span></span>
+<span><span class="co">#&gt; 12    Conifer    M4    1    0    0    0    0.8    50    1.25    6</span></span>
+<span><span class="co">#&gt; 13    Slash    S1    1    75    0.0297    1.3    0.75    38    1.46    0</span></span>
+<span><span class="co">#&gt; 14    Slash    S2    1    40    0.0438    1.7    0.75    63    1.256    0</span></span>
+<span><span class="co">#&gt; 15    Slash    S3    1    55    0.0829    3.2    0.75    31    1.59    0</span></span>
+<span><span class="co">#&gt; 16    Open    O1a    1    190    0.031    1.4    1    1    1    0</span></span>
+<span><span class="co">#&gt; 17    Open    O1b    1    250    0.035    1.7    1    1    1    0</span></span>
 <span><span class="co">#&gt; </span></span>
 <span><span class="co">#&gt; SeverityCalibrationFactor    1</span></span>
 <span><span class="co">#&gt; </span></span>
@@ -328,7 +331,7 @@ v8): <a href="https://github.com/LANDIS-II-Foundation/Extension-Dynamic-Fire-Sys
 <div class="sourceCode" id="cb7"><pre class="downlit sourceCode r">
 <code class="sourceCode R"><span><span class="fu"><a href="https://rdrr.io/r/base/readLines.html" class="external-link">readLines</a></span><span class="op">(</span><span class="fu"><a href="https://rdrr.io/r/base/file.path.html" class="external-link">file.path</a></span><span class="op">(</span><span class="va">tmp_pth</span>, <span class="va">ext_dyn_fuel</span><span class="op">$</span><span class="va">files</span><span class="op">[</span><span class="fl">1</span><span class="op">]</span><span class="op">)</span><span class="op">)</span> <span class="op">|&gt;</span></span>
 <span>  <span class="fu"><a href="https://rdrr.io/r/base/cat.html" class="external-link">cat</a></span><span class="op">(</span>sep <span class="op">=</span> <span class="st">"\n"</span><span class="op">)</span></span>
-<span><span class="co">#&gt; &gt;&gt; generated by `landisutils` (v0.0.192)</span></span>
+<span><span class="co">#&gt; &gt;&gt; generated by `landisutils` (v0.0.212)</span></span>
 <span><span class="co">#&gt; &gt;&gt; do not edit by hand; manual changes to this file may be overwritten</span></span>
 <span><span class="co">#&gt; </span></span>
 <span><span class="co">#&gt; LandisData  "Dynamic Fuel System"</span></span>
@@ -338,20 +341,20 @@ v8): <a href="https://github.com/LANDIS-II-Foundation/Extension-Dynamic-Fire-Sys
 <span><span class="co">#&gt; &gt;&gt; Species    Fuel</span></span>
 <span><span class="co">#&gt; &gt;&gt;            Coefficient</span></span>
 <span><span class="co">#&gt; &gt;&gt; -------    -----------</span></span>
-<span><span class="co">#&gt; abiebals    1.0</span></span>
+<span><span class="co">#&gt; abiebals    1</span></span>
 <span><span class="co">#&gt; acerrubr    0.5</span></span>
-<span><span class="co">#&gt; acersacc    1.0</span></span>
-<span><span class="co">#&gt; betualle    1.0</span></span>
-<span><span class="co">#&gt; fraxamer    1.0</span></span>
-<span><span class="co">#&gt; piceglau    1.0</span></span>
-<span><span class="co">#&gt; pinubank    1.0</span></span>
-<span><span class="co">#&gt; pinuresi    1.0</span></span>
-<span><span class="co">#&gt; pinustro    1.0</span></span>
-<span><span class="co">#&gt; poputrem    1.0</span></span>
-<span><span class="co">#&gt; querelli    1.0</span></span>
-<span><span class="co">#&gt; querrubr    1.0</span></span>
-<span><span class="co">#&gt; thujocci    1.0</span></span>
-<span><span class="co">#&gt; tiliamer    1.0</span></span>
+<span><span class="co">#&gt; acersacc    1</span></span>
+<span><span class="co">#&gt; betualle    1</span></span>
+<span><span class="co">#&gt; fraxamer    1</span></span>
+<span><span class="co">#&gt; piceglau    1</span></span>
+<span><span class="co">#&gt; pinubank    1</span></span>
+<span><span class="co">#&gt; pinuresi    1</span></span>
+<span><span class="co">#&gt; pinustro    1</span></span>
+<span><span class="co">#&gt; poputrem    1</span></span>
+<span><span class="co">#&gt; querelli    1</span></span>
+<span><span class="co">#&gt; querrubr    1</span></span>
+<span><span class="co">#&gt; thujocci    1</span></span>
+<span><span class="co">#&gt; tiliamer    1</span></span>
 <span><span class="co">#&gt; </span></span>
 <span><span class="co">#&gt; HardwoodMaximum    15</span></span>
 <span><span class="co">#&gt; </span></span>

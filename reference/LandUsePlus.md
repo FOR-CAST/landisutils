@@ -108,7 +108,8 @@ Inherited methods
 - `InputMaps`:
 
   Character. Template path for the per-timestep land-use rasters (e.g.
-  `"landuse-{timestep}.tif"`).
+  `"landuse-{timestep}.tif"`), relative to `path`. `$write()` registers
+  the maps it finds.
 
 - `SiteLog`:
 
@@ -117,7 +118,8 @@ Inherited methods
 - `ExternalScript, ExternalExecutable`:
 
   (Optional) Character. Used to enable the LANDIS-Pause hook for an
-  external script (user guide sections 3.2.5 and 3.2.6).
+  external script (user guide sections 3.2.5 and 3.2.6). Give both: with
+  only one, Land Use Plus runs no script.
 
 - `LandUses`:
 

@@ -33,7 +33,7 @@ Keeps track of the input files created for an extension
 
 - `Timestep`:
 
-  Integer.
+  Integer. A whole number of years, 1 or more.
 
 - `type`:
 

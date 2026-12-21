@@ -15,7 +15,7 @@ observations in chronological order. Ozone (O3) is optional."><meta property="og
 
     <a class="navbar-brand me-2" href="../index.html">landisutils</a>
 
-    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.0.192</small>
+    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.0.212</small>
 
 
     <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbar" aria-controls="navbar" aria-expanded="false" aria-label="Toggle navigation">
@@ -71,8 +71,10 @@ observations in chronological order. Ozone (<code>O3</code>) is optional.</p>
 <dd><p><code>data.frame</code> with columns <code>Year</code>, <code>Month</code>, <code>TMax</code>, <code>TMin</code>, <code>PAR</code>,
 <code>Prec</code>, <code>CO2</code>, and optionally <code>O3</code>, matched ignoring case; other columns
 are dropped with a message. <code>Year</code> may be a 4-digit integer or a range
-string of the form <code>"1700-1979"</code> (see §6.3.1). As the extension requires,
-<code>TMax</code> must lie from -80 to 80 and <code>TMin</code> from -80 to <code>TMax</code>.</p></dd>
+string of the form <code>"1700-1979"</code> (see §6.3.1), earlier year first. As the
+extension requires, <code>TMax</code> must lie from -80 to 80, <code>TMin</code> from -80 to
+<code>TMax</code>, and <code>O3</code> must be 0 or more. When any <code>O3</code> is above 0, every species
+needs an <code>O3StomataSens</code>.</p></dd>
 
 
 <dt id="arg-path">path<a class="anchor" aria-label="anchor" href="#arg-path"></a></dt>

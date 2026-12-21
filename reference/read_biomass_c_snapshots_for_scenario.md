@@ -29,7 +29,7 @@ read_biomass_c_snapshots_for_scenario(
 
 A tibble with columns
 `scenario, replicate, Time, row, column, ecoregion, species, biomass`
-(matching
+(the columns of
 [`read_biomass_c_snapshots()`](https://for-cast.github.io/landisutils/reference/read_biomass_c_snapshots.md)'s
 output), or `NULL`.
 

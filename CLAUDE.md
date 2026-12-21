@@ -208,9 +208,11 @@ one of those omission categories.
   [man-roxygen/](https://for-cast.github.io/landisutils/man-roxygen/)
   and are referenced via `@template param_path`,
   `@template return_file`, etc.
-- **Spelling**: the `spelling` package is used (see
-  [tests/spelling.R](https://for-cast.github.io/landisutils/tests/spelling.R));
-  add new domain terms to
+- **Spelling**: check by hand with
+  [`spelling::spell_check_package()`](https://docs.ropensci.org/spelling/reference/spell_check_package.html)
+  before pushing (`Language: en-CA`). It is not a package test: CI
+  runners have no en_CA hunspell dictionary, so `tests/spelling.R`
+  failed every job and was removed. Add new domain terms to
   [inst/WORDLIST](https://for-cast.github.io/landisutils/inst/WORDLIST)
   rather than suppressing the check.
 - **Extension test references**: every `ext_*.R` extension must have a
@@ -244,11 +246,12 @@ one of those omission categories.
   touch.
 - **Suggests-only packages must be guarded with
   [`.need()`](https://for-cast.github.io/landisutils/reference/dot-need.md)**:
-  `arrow`, `ggplot2`, `ggalluvial` and `cffdrs` are deliberately in
-  `Suggests`, not `Imports` — most consumers write LANDIS-II configs and
-  run the model without ever reading a parquet dataset or drawing a
-  figure, and `arrow` alone is 99 MB. Any function that calls into one
-  of them must therefore check for it first, via **`.need(pkg, what)`**
+  `arrow`, `ggplot2`, `ggalluvial`, `cffdrs` and `scales` are
+  deliberately in `Suggests`, not `Imports` — most consumers write
+  LANDIS-II configs and run the model without ever reading a parquet
+  dataset or drawing a figure, and `arrow` alone is 99 MB. Any function
+  that calls into one of them must therefore check for it first, via
+  **`.need(pkg, what)`**
   ([R/utils.R](https://for-cast.github.io/landisutils/R/utils.R)): `pkg`
   is a character vector of package names, `what` names the caller for
   the error message
@@ -264,7 +267,7 @@ one of those omission categories.
   that package inside the enclosing function; it strips comments first,
   so roxygen prose mentioning
   [`arrow::open_dataset()`](https://arrow.apache.org/docs/r/reference/open_dataset.html)
-  does not count. A second test asserts none of the four has quietly
+  does not count. A second test asserts none of them has quietly
   returned to `Imports`. A private helper reached from exactly one
   guarded exported function may be listed in that file’s `.guard_exempt`
   instead, but prefer guarding it — a shared helper reached from many
@@ -307,10 +310,15 @@ one of those omission categories.
   (`OutputBiomassPnET`) consume PnET-specific cohort state (NSC, foliage
   stack, water balance) and only work with **PnET Succession** — these
   three are always used together as a stack. **Biomass Succession**
-  cannot be paired with Root Rot or PnET Output. All other
-  disturbance/output extensions in this package are succession-agnostic.
-  The package does not enforce this; check it when assembling scenarios,
-  vignettes, or integration tests.
+  cannot be paired with Root Rot or PnET Output. **Biomass Succession**
+  and **ForC Succession** also cannot be paired with **Social Climate
+  Fire**: SCF writes fire severities up to 10 and their fire tables hold
+  only 1-5, so the run stops at the first site that burns above 5
+  ([`validate_landis_scenario()`](https://for-cast.github.io/landisutils/reference/validate_landis_scenario.md)
+  refuses both pairs). All other disturbance/output extensions in this
+  package are succession-agnostic. The package does not enforce the PnET
+  stack; check it when assembling scenarios, vignettes, or integration
+  tests.
 - **Extension ↔︎ helper cross-references**: every helper for an extension
   (the R6 class itself, plus all of its `prep*()`, `insert*()`,
   `default*()`, and sub-object constructors) must be tagged with the

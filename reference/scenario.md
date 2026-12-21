@@ -40,12 +40,15 @@ scenario(
 
   Arguments passed to other functions:
 
-  - `CellLength` Numeric. Size of ecoregion raster cells (in \$m\$);
+  - `CellLength` Numeric. Size of ecoregion raster cells (in \$m\$).
+    Required; it must equal the ecoregions map's cell size when that map
+    has a projected CRS;
 
   - `DisturbancesRandomOrder` Logical. Should disturbances be applied in
-    a random order?
+    a random order? Defaults to `FALSE`, as in LANDIS-II;
 
-  - `Duration` Numeric. Number of years to run the simulation;
+  - `Duration` Numeric. Number of years to run the simulation (a whole
+    number, 0 or more);
 
   - `EcoregionsFiles` List of length 2 containing character file paths;
 

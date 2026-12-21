@@ -7,7 +7,7 @@
 
     <a class="navbar-brand me-2" href="../index.html">landisutils</a>
 
-    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.0.192</small>
+    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.0.212</small>
 
 
     <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbar" aria-controls="navbar" aria-expanded="false" aria-label="Toggle navigation">
@@ -93,11 +93,13 @@
 
 
     <dt><code>PrescriptionMaps</code></dt>
-<dd><p>(Optional) Character. File pattern with literal <code>{timestep}</code>.</p></dd>
+<dd><p>Character. File pattern with literal <code>{timestep}</code>
+and no other variable. Required.</p></dd>
 
 
     <dt><code>BiomassMaps</code></dt>
-<dd><p>(Optional) Character. File pattern with literal <code>{timestep}</code>.</p></dd>
+<dd><p>(Optional) Character. File pattern with literal
+<code>{timestep}</code> and no other variable.</p></dd>
 
 
     <dt><code>EventLog</code></dt>
@@ -167,7 +169,9 @@ are NOT included here; they are discovered by <code><a href="tar_landis.html">ta
 
       <dt><code>HarvestImplementations</code></dt>
 <dd><p><code>data.frame</code> with columns <code>MgmtArea</code>, <code>Prescription</code>,
-<code>HarvestArea</code>, and optionally <code>BeginTime</code> and <code>EndTime</code>.</p></dd>
+<code>HarvestArea</code>, and optionally <code>BeginTime</code> and <code>EndTime</code> (<code>EndTime</code> only with
+<code>BeginTime</code>). <code>HarvestArea</code> is a percentage of the management area, as a number
+(<code>10</code> is 10%) or text such as <code>"10%"</code>; <code>"10%Stands"</code> is a share of its stands.</p></dd>
 
       <dt><code>PrescriptionMaps</code></dt>
 <dd><p>(Optional) Character. Filename pattern for prescription output

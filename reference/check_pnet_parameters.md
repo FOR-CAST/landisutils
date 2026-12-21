@@ -49,10 +49,46 @@ every problem found.
   (checked when `main` is given);
 
 - `ClimateFileName` set in none of the main, ecoregion and generic files
-  while `climate_config` is `FALSE` (checked when `ecoregion` is given).
+  while `climate_config` is `FALSE` (checked when `ecoregion` is given);
 
-The last two are skipped when `main` names a generic or ecoregion file
-that is not given, since that file could set the parameter.
+- `Latitude` set per ecoregion while `climate_config` is `TRUE`: the
+  climate library reads a single value;
+
+- a value the extension cannot parse or rejects: a number where one is
+  read (`true` or `false` for its switches), outside the range it
+  enforces (e.g. `MaxCanopyLayers` a whole number from 0 to 20, `IMAX`
+  from 1 to 65535, `Timestep` from 1 to 255, `StartYear` from 1 to
+  9999), a whole number written with a decimal point or an exponent
+  (`5.0`, `1e3`), `PARunits` other than `umol` or `W/m2`, or a
+  `Lifeform` naming two of `dark`, `light`, `decid`, `ground` and
+  `open`;
+
+- a `SpinUpWaterStress` or `PrecipEventsWithReplacement` the extension
+  would read as its default against what is written: it compares them,
+  case included, with `true` or `yes`, and `false` or `no`;
+
+- a value the extension divides by: `HalfSat`, `DNSC` and `CFracBiomass`
+  of 0 or less, `FracBelowG` of 1 or more, `MaxLAI` of 0 or less other
+  than -9999;
+
+- for each species, `PsnTMin` not below `PsnTOpt`, `PsnTMax` not above
+  it (unless -9999), or `FrActWd` of 0 or less where `MaxLAI` is -9999,
+  taking each value from the species file, else the generic file, else
+  the shipped default.
+
+It warns when `H1 <= H2 <= H3 <= H4` does not hold for a species, as the
+extension then builds its water-stress curve from values out of order;
+on an unknown `InitialCommunitiesSpinup`, for which the extension uses
+`SpinupLayers` where a community gives biomass; and on an unknown
+`O3StomataSens`, which stops the extension only if the climate has
+ozone.
+
+The `Latitude` and `ClimateFileName` checks are skipped when `main`
+names a generic or ecoregion file that is not given, since that file
+could set the parameter.
+[`validate_landis_scenario()`](https://for-cast.github.io/landisutils/reference/validate_landis_scenario.md)
+also checks the files against the scenario's species, ecoregions, maps
+and years.
 
 ## See also
 

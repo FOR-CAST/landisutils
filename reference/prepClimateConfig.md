@@ -29,17 +29,24 @@ prepClimateConfig(path, ...)
   - `GenerateClimateOutputFiles`;
 
   - `UsingFireClimate`; when yes, the next five are written as settings,
-    otherwise as comments;
+    otherwise as comments, and `ClimateTimeSeries` must be a `Daily_`
+    series (the Climate Library computes fire weather only from daily
+    data);
 
-  - `FineFuelMoistureCode`;
+  - `FineFuelMoistureCode` (a whole number from 0 to 102);
 
-  - `DuffMoistureCode`;
+  - `DuffMoistureCode` (0 to 500);
 
-  - `DroughtCode`;
+  - `DroughtCode` (0 to 365);
 
-  - `FirstDayFire`;
+  - `FirstDayFire` (day of year, 1 to 365);
 
-  - `LastDayFire`;
+  - `LastDayFire` (day of year, from `FirstDayFire` to 365);
+
+  - `AtmosphericPressure` (kPa, a whole number from 30 to 120); written
+    as a setting only when given. Give it when the climate file has
+    specific humidity but no relative humidity: the library computes
+    relative humidity from it.
 
 ## Value
 

@@ -13,7 +13,7 @@ so a problem shows before a run rather than a few seconds into one:"><meta prope
 
     <a class="navbar-brand me-2" href="../index.html">landisutils</a>
 
-    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.0.192</small>
+    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.0.212</small>
 
 
     <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbar" aria-controls="navbar" aria-expanded="false" aria-label="Toggle navigation">
@@ -96,9 +96,35 @@ given);</p></li>
 <li><p><code>Latitude</code> set in none of the main, ecoregion and generic files (checked
 when <code>main</code> is given);</p></li>
 <li><p><code>ClimateFileName</code> set in none of the main, ecoregion and generic files
-while <code>climate_config</code> is <code>FALSE</code> (checked when <code>ecoregion</code> is given).</p></li>
-</ul><p>The last two are skipped when <code>main</code> names a generic or ecoregion file that
-is not given, since that file could set the parameter.</p>
+while <code>climate_config</code> is <code>FALSE</code> (checked when <code>ecoregion</code> is given);</p></li>
+<li><p><code>Latitude</code> set per ecoregion while <code>climate_config</code> is <code>TRUE</code>: the climate
+library reads a single value;</p></li>
+<li><p>a value the extension cannot parse or rejects: a number where one is read
+(<code>true</code> or <code>false</code> for its switches), outside the range it enforces (e.g.
+<code>MaxCanopyLayers</code> a whole number from 0 to 20, <code>IMAX</code> from 1 to 65535,
+<code>Timestep</code> from 1 to 255, <code>StartYear</code> from 1 to 9999), a whole number
+written with a decimal point or an exponent (<code>5.0</code>, <code>1e3</code>), <code>PARunits</code>
+other than <code>umol</code> or <code>W/m2</code>, or a <code>Lifeform</code> naming two of <code>dark</code>,
+<code>light</code>, <code>decid</code>, <code>ground</code> and <code>open</code>;</p></li>
+<li><p>a <code>SpinUpWaterStress</code> or <code>PrecipEventsWithReplacement</code> the extension would
+read as its default against what is written: it compares them, case
+included, with <code>true</code> or <code>yes</code>, and <code>false</code> or <code>no</code>;</p></li>
+<li><p>a value the extension divides by: <code>HalfSat</code>, <code>DNSC</code> and <code>CFracBiomass</code> of
+0 or less, <code>FracBelowG</code> of 1 or more, <code>MaxLAI</code> of 0 or less other than
+-9999;</p></li>
+<li><p>for each species, <code>PsnTMin</code> not below <code>PsnTOpt</code>, <code>PsnTMax</code> not above it
+(unless -9999), or <code>FrActWd</code> of 0 or less where <code>MaxLAI</code> is -9999, taking
+each value from the species file, else the generic file, else the shipped
+default.</p></li>
+</ul><p>It warns when <code>H1 &lt;= H2 &lt;= H3 &lt;= H4</code> does not hold for a species, as the
+extension then builds its water-stress curve from values out of order; on an
+unknown <code>InitialCommunitiesSpinup</code>, for which the extension uses
+<code>SpinupLayers</code> where a community gives biomass; and on an unknown
+<code>O3StomataSens</code>, which stops the extension only if the climate has ozone.</p>
+<p>The <code>Latitude</code> and <code>ClimateFileName</code> checks are skipped when <code>main</code> names a
+generic or ecoregion file that is not given, since that file could set the
+parameter. <code><a href="validate_landis_scenario.html">validate_landis_scenario()</a></code> also checks the files against the
+scenario's species, ecoregions, maps and years.</p>
     </div>
     <div class="section level2">
     <h2 id="see-also">See also<a class="anchor" aria-label="anchor" href="#see-also"></a></h2>

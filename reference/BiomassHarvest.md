@@ -50,11 +50,13 @@ Other Biomass Harvest helpers:
 
 - `PrescriptionMaps`:
 
-  (Optional) Character. File pattern with literal `{timestep}`.
+  Character. File pattern with literal `{timestep}` and no other
+  variable. Required.
 
 - `BiomassMaps`:
 
-  (Optional) Character. File pattern with literal `{timestep}`.
+  (Optional) Character. File pattern with literal `{timestep}` and no
+  other variable.
 
 - `EventLog`:
 
@@ -142,7 +144,10 @@ Inherited methods
 - `HarvestImplementations`:
 
   `data.frame` with columns `MgmtArea`, `Prescription`, `HarvestArea`,
-  and optionally `BeginTime` and `EndTime`.
+  and optionally `BeginTime` and `EndTime` (`EndTime` only with
+  `BeginTime`). `HarvestArea` is a percentage of the management area, as
+  a number (`10` is 10%) or text such as `"10%"`; `"10%Stands"` is a
+  share of its stands.
 
 - `PrescriptionMaps`:
 

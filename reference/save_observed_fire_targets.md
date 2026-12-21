@@ -28,7 +28,8 @@ save_observed_fire_targets(
   ignitions = NULL,
   zones = NULL,
   zone_field = "EcoCode",
-  record = NULL
+  record = NULL,
+  computed_at = Sys.time()
 )
 ```
 
@@ -160,6 +161,15 @@ save_observed_fire_targets(
 
   Character or NULL. A label for the fire record the points were
   filtered to (e.g. which causes and years), stored as `$record`.
+
+- computed_at:
+
+  POSIXct or NULL. The time stored as `$computed_at`, taken when the
+  targets are saved. Default
+  [`Sys.time()`](https://rdrr.io/r/base/Sys.time.html). `NULL` leaves it
+  empty, so the same inputs write the same bytes in the same R version
+  and locale encoding: a file tracked by its contents, such as a
+  `{targets}` file target, then changes only when the targets do.
 
 ## Value
 

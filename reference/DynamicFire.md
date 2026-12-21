@@ -112,7 +112,9 @@ Other Dynamic Fire helpers:
 
 - `MapNames`:
 
-  Character. File pattern for writing outputs to disk.
+  Character. File pattern for writing outputs to disk; must contain the
+  literal `{timestep}` placeholder, which the upstream parser requires
+  (`MapNames.cs`).
 
 - `LogFile`:
 

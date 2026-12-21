@@ -16,7 +16,8 @@ insertNECNHarvestReductionParameters(df)
   `DeadLitterReduction`, `SOMReduction`, `CohortWoodRemoval`,
   `CohortLeafRemoval`. `SOMReduction` is required by the runtime NECN
   parser even though the v8 user guide §2.35 documents only the other
-  four numeric columns.
+  four numeric columns. `NULL` writes the keyword with no rows, which
+  the parser requires.
 
 ## Value
 

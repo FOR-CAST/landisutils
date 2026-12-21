@@ -7,7 +7,7 @@
 
     <a class="navbar-brand me-2" href="../index.html">landisutils</a>
 
-    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.0.192</small>
+    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.0.212</small>
 
 
     <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbar" aria-controls="navbar" aria-expanded="false" aria-label="Toggle navigation">
@@ -137,7 +137,8 @@ are NOT included here; they are discovered by <code><a href="tar_landis.html">ta
 
       <dt><code>InputMaps</code></dt>
 <dd><p>Character. Template path for the per-timestep land-use
-rasters (e.g. <code>"landuse-{timestep}.tif"</code>).</p></dd>
+rasters (e.g. <code>"landuse-{timestep}.tif"</code>), relative to <code>path</code>. <code>$write()</code>
+registers the maps it finds.</p></dd>
 
       <dt><code>SiteLog</code></dt>
 <dd><p>(Optional) Character. Relative path to the per-site CSV
@@ -146,7 +147,8 @@ change log.</p></dd>
       <dt><code>ExternalScript, ExternalExecutable</code></dt>
 <dd><p>(Optional) Character. Used to
 enable the LANDIS-Pause hook for an external script (user guide
-sections 3.2.5 and 3.2.6).</p></dd>
+sections 3.2.5 and 3.2.6). Give both: with only one, Land Use Plus
+runs no script.</p></dd>
 
       <dt><code>LandUses</code></dt>
 <dd><p>List of <code>LandUseType</code> objects (see <code><a href="landUseType.html">landUseType()</a></code>).</p></dd>

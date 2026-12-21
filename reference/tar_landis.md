@@ -132,9 +132,12 @@ tar_landis(
   *and* a `log/input_hash.json` sidecar whose recorded hash matches the
   current inputs (per-input-file MD5 + `base_seed` + `rep_index` +
   `scenario_file`; see
-  [`landis_input_hash()`](https://for-cast.github.io/landisutils/reference/landis_input_hash.md)).
-  When `TRUE`, the skip check is bypassed and LANDIS-II is invoked
-  unconditionally.
+  [`landis_input_hash()`](https://for-cast.github.io/landisutils/reference/landis_input_hash.md)),
+  or differs from them only in ways
+  [`landis_rep_is_current()`](https://for-cast.github.io/landisutils/reference/landis_rep_is_current.md)
+  accepts (an older form of the hash, or the landisutils version stamp
+  in the inputs). When `TRUE`, the skip check is bypassed and LANDIS-II
+  is invoked unconditionally.
 
 - cpu_limit, mem_limit, mem_margin:
 

@@ -1,6 +1,6 @@
-# Allowed keys in `NECNSuccession$OutputMaps`, from Table 3 of user guide.
+# Allowed keys in `NECNSuccession$OutputMaps` (parser lines 366-419)
 
-Allowed keys in `NECNSuccession$OutputMaps`, from Table 3 of user guide.
+Allowed keys in `NECNSuccession$OutputMaps` (parser lines 366-419)
 
 ## Usage
 

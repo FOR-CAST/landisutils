@@ -7,7 +7,7 @@
 
     <a class="navbar-brand me-2" href="../index.html">landisutils</a>
 
-    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.0.192</small>
+    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.0.212</small>
 
 
     <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbar" aria-controls="navbar" aria-expanded="false" aria-label="Toggle navigation">
@@ -60,7 +60,10 @@
 
 
 <dt id="arg-value">value<a class="anchor" aria-label="anchor" href="#arg-value"></a></dt>
-<dd><p>A single parameter value of integer, numeric, or character type.</p></dd>
+<dd><p>A single parameter value of integer, numeric, or character type.
+A character value is written in double quotes, with inner <code>"</code> escaped, when
+it is empty, contains whitespace or starts with a quote. A value containing
+<code>&lt;&lt;</code> (a LANDIS-II comment) is refused.</p></dd>
 
 
 <dt id="arg-blank-line">blank_line<a class="anchor" aria-label="anchor" href="#arg-blank-line"></a></dt>

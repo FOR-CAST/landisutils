@@ -6,7 +6,7 @@ on a site that transitions to (or remains in) a particular land use.
 ## Usage
 
 ``` r
-landCoverChange(type, repeatHarvest = FALSE, cohorts = NULL)
+landCoverChange(type, repeatHarvest = FALSE, cohorts = NULL, plant = NULL)
 ```
 
 ## Arguments
@@ -25,7 +25,13 @@ landCoverChange(type, repeatHarvest = FALSE, cohorts = NULL)
 
   (Required for `"RemoveTrees"` / `"InsectDefoliation"`) List of
   `CohortSelector` objects (see
-  [`cohortSelector()`](https://for-cast.github.io/landisutils/reference/cohortSelector.md)).
+  [`cohortSelector()`](https://for-cast.github.io/landisutils/reference/cohortSelector.md)),
+  one per species.
+
+- plant:
+
+  (Optional, `"RemoveTrees"` / `"InsectDefoliation"` only) Character
+  vector of species codes to plant after this change, each once.
 
 ## Value
 

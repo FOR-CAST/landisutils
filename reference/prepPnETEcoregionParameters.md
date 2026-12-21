@@ -8,8 +8,8 @@ case: `SoilType`, `RootingDepth`, `PrecLossFrac`, `Latitude`,
 `SnowSublimFrac`, `PrecipEvents`, `WinterSTD`, `MossDepth`, `EvapDepth`,
 `FrostFactor`, `LeakageFrostDepth`. `ClimateFileName` is required when
 the top-level `ClimateConfigFile` is not in use. Values must lie in the
-ranges the extension enforces, e.g. `RootingDepth` 0 to 1000 and
-`Latitude` 0 to 90.
+ranges the extension enforces, e.g. `RootingDepth` 0 to 1000, `Latitude`
+0 to 90 and `PrecipEvents` a whole number from 1 to 100.
 
 ## Usage
 

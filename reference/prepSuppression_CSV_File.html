@@ -7,7 +7,7 @@
 
     <a class="navbar-brand me-2" href="../index.html">landisutils</a>
 
-    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.0.192</small>
+    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.0.212</small>
 
 
     <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbar" aria-controls="navbar" aria-expanded="false" aria-label="Toggle navigation">
@@ -56,7 +56,11 @@
 
 
 <dl><dt id="arg-df">df<a class="anchor" aria-label="anchor" href="#arg-df"></a></dt>
-<dd><p>data.frame corresponding to <code>Suppression_CSV_File</code> table</p></dd>
+<dd><p>data.frame corresponding to <code>Suppression_CSV_File</code> table, with the columns
+<code>IgnitionType</code> (<code>Accidental</code>, <code>Lightning</code>, <code>Rx</code> or <code>Prescribed</code>), <code>MapCode</code> (0 to 3),
+<code>FWI_Break_1</code>, <code>FWI_Break_2</code>, <code>Suppress_Category_0</code>, <code>Suppress_Category_1</code> and
+<code>Suppress_Category_2</code> (percent, 0 to 100), in any order and any case. Each ignition type and
+map code pair is listed once.</p></dd>
 
 
 <dt id="arg-path">path<a class="anchor" aria-label="anchor" href="#arg-path"></a></dt>

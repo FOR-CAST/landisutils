@@ -13,8 +13,9 @@ insertLinearWindSeverities(df)
 - df:
 
   `data.frame` with columns `Severity`, `LowerAge`, `UpperAge`,
-  `WindspeedMortalityThreshold`. Rows must be ordered by decreasing
-  `Severity`.
+  `WindspeedMortalityThreshold`, checked by `.checkWindSeverities()`:
+  `Severity` 5, 4, 3, 2, 1 in that order, with age bands running from 0
+  to 100 without gaps.
 
 ## Value
 

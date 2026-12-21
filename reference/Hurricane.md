@@ -37,15 +37,15 @@ Other Hurricane helpers:
 
 - `LowBoundLandfallWindSpeed`:
 
-  Numeric.
+  Whole number.
 
 - `ModeLandfallWindSpeed`:
 
-  Numeric.
+  Whole number.
 
 - `HighBoundLandfallWindSpeed`:
 
-  Numeric.
+  Whole number.
 
 - `CoastalSlope`:
 
@@ -73,7 +73,7 @@ Other Hurricane helpers:
 
 - `MinimumWindSpeedforDamage`:
 
-  Numeric.
+  Whole number.
 
 - `ExposureMaps`:
 
@@ -90,7 +90,7 @@ Other Hurricane helpers:
 
 - `LogFile`:
 
-  Character. Relative path.
+  Character. Relative path; required, but unused by LANDIS-II.
 
 - `WindReductionTableCSV`:
 
@@ -168,8 +168,9 @@ Inherited methods
 
 - `InputUnitsEnglish`:
 
-  Logical (or `"yes"`/`"no"`). When `TRUE`, wind speeds are in mph;
-  otherwise km/h.
+  Logical (or `"yes"`/`"no"`). When `TRUE`, the landfall wind speeds and
+  the `WindSpeedVulnerabilities` wind speeds are in mph; otherwise km/h.
+  `MinimumWindSpeedforDamage` is in km/h either way.
 
 - `HurricaneRandomNumberSeed`:
 
@@ -179,13 +180,16 @@ Inherited methods
 
 - `StormOccurrenceProbabilities`:
 
-  `data.frame` with columns `Storms` (integer) and `Probability`
-  (numeric); the probabilities must sum to `1.0`.
+  `data.frame` with columns `Storms` (whole numbers, `0, 1, 2, ...` in
+  order) and `Probability` (numeric); the probabilities must sum to
+  `1.0`. LANDIS-II counts storms by row, so other `Storms` values warn.
 
 - `LowBoundLandfallWindSpeed, ModeLandfallWindSpeed, HighBoundLandfallWindSpeed`:
 
-  Numeric. Landfall wind-speed distribution parameters (units per
-  `InputUnitsEnglish`).
+  Whole numbers. Landfall wind-speed distribution parameters (units per
+  `InputUnitsEnglish`). `ModeLandfallWindSpeed` must be at least
+  `LowBoundLandfallWindSpeed`, and `HighBoundLandfallWindSpeed` far
+  enough above it that LANDIS-II's draw can return a speed.
 
 - `CoastalSlope`:
 
@@ -205,13 +209,14 @@ Inherited methods
 
 - `MinimumWindSpeedforDamage`:
 
-  Numeric. Damage threshold; should match the smallest wind threshold in
-  `WindSpeedVulnerabilities`.
+  Whole number. Damage threshold, in km/h even when `InputUnitsEnglish`
+  is `TRUE` (LANDIS-II does not convert it); LANDIS-II lowers it to the
+  smallest wind speed in `WindSpeedVulnerabilities`.
 
 - `ExposureMaps`:
 
-  `data.frame` with columns `Degree` (integer) and `MapName`
-  (character).
+  `data.frame` with columns `Degree` (whole numbers, each once) and
+  `MapName` (character); at least one row.
 
 - `WindSpeedVulnerabilities`:
 
@@ -226,8 +231,10 @@ Inherited methods
 
 - `LogFile`:
 
-  Character. Relative file path for the CSV log. Defaults to
-  `hurricane/hurricane-log.csv` inside the scenario directory.
+  Character. Relative file path written to the `LogFile` line, which
+  LANDIS-II requires but does not use: Hurricane always writes
+  `hurricane-events-log.csv` and `hurricane-summary-log.csv` in the
+  scenario directory. Defaults to `hurricane/hurricane-log.csv`.
 
 - `WindReductionTableCSV`:
 

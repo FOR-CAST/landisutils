@@ -13,7 +13,7 @@ blocks describing what happens to existing trees."><meta property="og:image" con
 
     <a class="navbar-brand me-2" href="../index.html">landisutils</a>
 
-    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.0.192</small>
+    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.0.212</small>
 
 
     <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbar" aria-controls="navbar" aria-expanded="false" aria-label="Toggle navigation">
@@ -72,12 +72,13 @@ blocks describing what happens to existing trees.</p>
 
 
 <dl><dt id="arg-name">name<a class="anchor" aria-label="anchor" href="#arg-name"></a></dt>
-<dd><p>Character. Land-use name (no internal whitespace; quoted
-automatically when written).</p></dd>
+<dd><p>Character. Land-use name. Written quoted, so it may contain
+spaces; it may not contain <code>&lt;&lt;</code>, which LANDIS-II reads as a comment.</p></dd>
 
 
 <dt id="arg-mapcode">mapCode<a class="anchor" aria-label="anchor" href="#arg-mapcode"></a></dt>
-<dd><p>Integer. Numeric code matching the input raster.</p></dd>
+<dd><p>Integer. Code of this land use in the input maps, a whole
+number from 0 to 65535.</p></dd>
 
 
 <dt id="arg-allowharvest">allowHarvest<a class="anchor" aria-label="anchor" href="#arg-allowharvest"></a></dt>
@@ -91,11 +92,15 @@ permitted. Defaults to <code>TRUE</code> to match the LU+ v4 user-guide default.
 
 
 <dt id="arg-changes">changes<a class="anchor" aria-label="anchor" href="#arg-changes"></a></dt>
-<dd><p>List of <code>LandCoverChange</code> objects (see <code><a href="landCoverChange.html">landCoverChange()</a></code>).</p></dd>
+<dd><p>List of <code>LandCoverChange</code> objects (see <code><a href="landCoverChange.html">landCoverChange()</a></code>),
+each type at most once.</p></dd>
 
 
 <dt id="arg-plant">plant<a class="anchor" aria-label="anchor" href="#arg-plant"></a></dt>
-<dd><p>(Optional) Character. Species code planted after change.</p></dd>
+<dd><p>(Optional) Character vector of species codes to plant. Kept for
+compatibility: it is given to the last change, which must be a
+<code>"RemoveTrees"</code> or <code>"InsectDefoliation"</code> change without a <code>plant</code> of its
+own. Prefer <code>plant</code> in <code><a href="landCoverChange.html">landCoverChange()</a></code>.</p></dd>
 
 </dl></div>
     <div class="section level2">

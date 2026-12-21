@@ -7,7 +7,7 @@
 
     <a class="navbar-brand me-2" href="../index.html">landisutils</a>
 
-    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.0.192</small>
+    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.0.212</small>
 
 
     <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbar" aria-controls="navbar" aria-expanded="false" aria-label="Toggle navigation">
@@ -231,22 +231,26 @@ user-guide form.</p></dd>
 <dd><p>Character. One of <code>"Random"</code>,
 <code>"ClosestFirst"</code>, <code>"FarthestFirst"</code> (case-insensitive). Normalized on
 write to the form expected by the upstream parser
-(<code>"Closestfirst"</code>, <code>"Farthestfirst"</code>).</p></dd>
+(<code>"Closestfirst"</code>, <code>"Farthestfirst"</code>). <code>"Random"</code> warns: this release of
+the extension builds no roads with it.</p></dd>
 
       <dt><code>SkiddingDistance</code></dt>
-<dd><p>Numeric. Distance (m) wood can be skidded
-before requiring a road.</p></dd>
+<dd><p>Integer. Distance (m) wood can be skidded
+before requiring a road; a whole number of 0 or more.</p></dd>
 
       <dt><code>LoopingBehavior</code></dt>
 <dd><p>Logical (or <code>"yes"</code>/<code>"no"</code>). Whether road
 looping is enabled.</p></dd>
 
       <dt><code>LoopingMinDistance, LoopingMaxDistance, LoopingMaxPercentageOfRoads, LoopingMaxCost, LoopingProbability</code></dt>
-<dd><p>Numeric. Required when <code>LoopingBehavior</code> is truthy.</p></dd>
+<dd><p>Required when <code>LoopingBehavior</code> is truthy. <code>LoopingMaxCost</code> is a number
+of 0 or more; the others are whole numbers of 0 or more, the two
+percentages at most 100.</p></dd>
 
       <dt><code>OutputsOfRoadNetworkMaps</code></dt>
 <dd><p>Character. Output path for road-network
-raster maps.</p></dd>
+raster maps, ending in <code>.tif</code>. The extension replaces the last 4
+characters with <code>-&lt;timestep&gt;.tif</code>.</p></dd>
 
       <dt><code>OutputsOfRoadLog</code></dt>
 <dd><p>Character. Output directory for road-construction
@@ -261,14 +265,14 @@ buildable zones.</p></dd>
 initial road network.</p></dd>
 
       <dt><code>DistanceCost</code></dt>
-<dd><p>Numeric. Base cost per unit distance.</p></dd>
+<dd><p>Numeric. Base cost per unit distance, 0 or more.</p></dd>
 
       <dt><code>CoarseElevationRaster</code></dt>
 <dd><p>Character. Coarse-elevation raster path.</p></dd>
 
       <dt><code>CoarseElevationCosts</code></dt>
 <dd><p>List of <code>ElevationCostRange</code> objects (see
-<code><a href="elevationCostRange.html">elevationCostRange()</a></code>).</p></dd>
+<code><a href="elevationCostRange.html">elevationCostRange()</a></code>), each starting where the one before ends.</p></dd>
 
       <dt><code>FineElevationRaster</code></dt>
 <dd><p>(Optional) Character. Fine-elevation raster
@@ -282,15 +286,15 @@ objects; required when <code>FineElevationRaster</code> is set.</p></dd>
 <dd><p>(Optional) Character. Coarse-water raster path.</p></dd>
 
       <dt><code>CoarseWaterCost</code></dt>
-<dd><p>(Optional) Numeric. Required when
-<code>CoarseWaterRaster</code> is set.</p></dd>
+<dd><p>(Optional) Integer. Required when
+<code>CoarseWaterRaster</code> is set; a whole number of 0 or more.</p></dd>
 
       <dt><code>FineWaterRaster</code></dt>
 <dd><p>(Optional) Character. Fine-water raster path.</p></dd>
 
       <dt><code>FineWaterCost</code></dt>
-<dd><p>(Optional) Numeric. Required when
-<code>FineWaterRaster</code> is set.</p></dd>
+<dd><p>(Optional) Integer. Required when
+<code>FineWaterRaster</code> is set; a whole number of 0 or more.</p></dd>
 
       <dt><code>SoilsRaster</code></dt>
 <dd><p>(Optional) Character. Soils raster path.</p></dd>
@@ -302,11 +306,13 @@ objects; required when <code>FineElevationRaster</code> is set.</p></dd>
 <dd><p>Logical (or <code>"yes"</code>/<code>"no"</code>).</p></dd>
 
       <dt><code>RoadTypes</code></dt>
-<dd><p>List of <code>RoadType</code> objects (see <code><a href="roadType.html">roadType()</a></code>).</p></dd>
+<dd><p>List of <code>RoadType</code> objects (see <code><a href="roadType.html">roadType()</a></code>), with
+unique IDs and <code>costMultiplier</code> increasing down the list. With
+<code>SimulationOfWoodFlux</code>, each flux range starts where the one before ends.</p></dd>
 
       <dt><code>RoadTypesForExitingWood</code></dt>
 <dd><p>List of <code>ExitRoadType</code> objects (see
-<code><a href="exitRoadType.html">exitRoadType()</a></code>).</p></dd>
+<code><a href="exitRoadType.html">exitRoadType()</a></code>), with unique IDs.</p></dd>
 
 
 </dl><p></p></div>

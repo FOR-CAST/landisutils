@@ -17,8 +17,8 @@ LANDIS-II Magic Harvest v2 Extension User Guide
 
 - `HarvestExtensionParameterFile`:
 
-  Character. Relative path to the wrapped harvest extension's parameter
-  file.
+  Character. Path to the wrapped harvest extension's parameter file,
+  relative to `path`.
 
 - `ProcessToLaunch`:
 
@@ -75,8 +75,9 @@ Inherited methods
 
 - `HarvestExtensionParameterFile`:
 
-  Character. Relative path to the wrapped harvest extension's parameter
-  file (e.g. a Biomass Harvest `.txt`).
+  Character. Path to the wrapped harvest extension's parameter file
+  (e.g. a Biomass Harvest `.txt`), relative to `path`; an absolute path
+  is written relative to `path`.
 
 - `ProcessToLaunch`:
 

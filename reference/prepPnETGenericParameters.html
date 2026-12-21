@@ -19,7 +19,7 @@ to every ecoregion: SoilType, RootingDepth, PrecLossFrac, Latitude, ClimateFileN
 
     <a class="navbar-brand me-2" href="../index.html">landisutils</a>
 
-    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.0.192</small>
+    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.0.212</small>
 
 
     <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbar" aria-controls="navbar" aria-expanded="false" aria-label="Toggle navigation">
@@ -83,8 +83,11 @@ to every ecoregion: <code>SoilType</code>, <code>RootingDepth</code>, <code>Prec
 allowed parameter lists above and are written in upstream casing. Values
 for <code>PreventEstablishment</code>, <code>Wythers</code>, <code>DTemp</code>, <code>SoilIceDepth</code>, <code>InvertPest</code>, <code>SpinUpWaterStress</code>, <code>PrecipEventsWithReplacement</code>, <code>CohortStacking</code> are written <code>true</code> or <code>false</code> via
 <code><a href="yesno.html">truefalse()</a></code>; <code>Parallel</code> takes <code>TRUE</code>, <code>FALSE</code> or a whole number of
-threads &gt;= 1. Ecoregion parameters must lie in the ranges the extension
-enforces.</p></dd>
+threads &gt;= 1. Values must be ones the extension accepts: numbers in the
+ranges it enforces (e.g. <code>MaxCanopyLayers</code> a whole number from 0 to 20,
+<code>IMAX</code> from 1 to 65535), <code>PARunits</code> <code>umol</code> or <code>W/m2</code>, a <code>Lifeform</code> naming at
+most one of <code>dark</code>, <code>light</code>, <code>decid</code>, <code>ground</code> and <code>open</code>, and divisors such
+as <code>HalfSat</code>, <code>DNSC</code>, <code>CFracBiomass</code> and <code>FrActWd</code> above 0.</p></dd>
 
 
 <dt id="arg-path">path<a class="anchor" aria-label="anchor" href="#arg-path"></a></dt>

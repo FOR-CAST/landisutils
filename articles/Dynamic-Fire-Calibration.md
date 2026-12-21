@@ -210,8 +210,7 @@ A pure-R reimplementation
 ([`sim_r_reimpl()`](https://for-cast.github.io/landisutils/reference/sim_r_reimpl.md),
 currently a stub) would remove the dotnet bottleneck entirely but
 introduces its own maintenance burden tracking LANDIS-II’s evolving
-algorithm. See the design notes in `_tmp_dynamic_fire_calibration.md` of
-the gitanyow-partial-harvest project.
+algorithm.
 
 ## Testing without Docker
 

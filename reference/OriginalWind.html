@@ -7,7 +7,7 @@
 
     <a class="navbar-brand me-2" href="../index.html">landisutils</a>
 
-    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.0.192</small>
+    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.0.212</small>
 
 
     <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbar" aria-controls="navbar" aria-expanded="false" aria-label="Toggle navigation">
@@ -138,12 +138,16 @@ are NOT included here; they are discovered by <code><a href="tar_landis.html">ta
       <dt><code>WindEventParametersTable</code></dt>
 <dd><p><code>data.frame</code> with columns <code>Ecoregion</code>,
 <code>MaxSize</code>, <code>MeanSize</code>, <code>MinSize</code>, <code>WindRotationPeriod</code>
-(see <code><a href="prepWindEventParametersTable.html">prepWindEventParametersTable()</a></code>).</p></dd>
+(see <code><a href="prepWindEventParametersTable.html">prepWindEventParametersTable()</a></code>): one row per ecoregion, sizes
+with <code>MinSize &lt;= MeanSize &lt;= MaxSize</code> and <code>MeanSize</code> above 0, and a
+whole rotation period of 1 or more.</p></dd>
 
       <dt><code>WindSeverities</code></dt>
 <dd><p><code>data.frame</code> with columns <code>Severity</code>, <code>LowerAge</code>,
-<code>UpperAge</code>, <code>MortalityProbability</code>; rows must be ordered by decreasing
-<code>Severity</code>. Defaults to <code><a href="defaultWindSeverities.html">defaultWindSeverities()</a></code>.</p></dd>
+<code>UpperAge</code>, <code>MortalityProbability</code>: severities 5 to 1 in that order,
+with age bands (percent of longevity) that start at 0, each starting
+where the one before ends, and the last ending at 100.
+Defaults to <code><a href="defaultWindSeverities.html">defaultWindSeverities()</a></code>.</p></dd>
 
       <dt><code>MapNames</code></dt>
 <dd><p>Character. File pattern for writing outputs to disk;

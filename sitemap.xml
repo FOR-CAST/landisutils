@@ -302,6 +302,7 @@
 <url><loc>https://for-cast.github.io/landisutils/reference/landis_pool_stop.html</loc></url>
 <url><loc>https://for-cast.github.io/landisutils/reference/landis_rep_is_current.html</loc></url>
 <url><loc>https://for-cast.github.io/landisutils/reference/landis_replicate.html</loc></url>
+<url><loc>https://for-cast.github.io/landisutils/reference/landis_restamp_md5.html</loc></url>
 <url><loc>https://for-cast.github.io/landisutils/reference/landis_run.html</loc></url>
 <url><loc>https://for-cast.github.io/landisutils/reference/landis_run_docker.html</loc></url>
 <url><loc>https://for-cast.github.io/landisutils/reference/landis_run_local.html</loc></url>
@@ -335,6 +336,11 @@
 <url><loc>https://for-cast.github.io/landisutils/reference/plot_species_growth_curves.html</loc></url>
 <url><loc>https://for-cast.github.io/landisutils/reference/plot_transitions.html</loc></url>
 <url><loc>https://for-cast.github.io/landisutils/reference/pnet_output_units.html</loc></url>
+<url><loc>https://for-cast.github.io/landisutils/reference/pnet_senescence_start.html</loc></url>
+<url><loc>https://for-cast.github.io/landisutils/reference/pnet_starting_params.html</loc></url>
+<url><loc>https://for-cast.github.io/landisutils/reference/pnet_starting_targets.html</loc></url>
+<url><loc>https://for-cast.github.io/landisutils/reference/pnet_table1.html</loc></url>
+<url><loc>https://for-cast.github.io/landisutils/reference/pnet_temperature_params.html</loc></url>
 <url><loc>https://for-cast.github.io/landisutils/reference/prepClimateConfig.html</loc></url>
 <url><loc>https://for-cast.github.io/landisutils/reference/prepClimateFile.html</loc></url>
 <url><loc>https://for-cast.github.io/landisutils/reference/prepDGSFireReductionParameters.html</loc></url>

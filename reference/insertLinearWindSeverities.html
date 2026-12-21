@@ -7,7 +7,7 @@
 
     <a class="navbar-brand me-2" href="../index.html">landisutils</a>
 
-    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.0.192</small>
+    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.0.212</small>
 
 
     <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbar" aria-controls="navbar" aria-expanded="false" aria-label="Toggle navigation">
@@ -57,7 +57,9 @@
 
 <dl><dt id="arg-df">df<a class="anchor" aria-label="anchor" href="#arg-df"></a></dt>
 <dd><p><code>data.frame</code> with columns <code>Severity</code>, <code>LowerAge</code>, <code>UpperAge</code>,
-<code>WindspeedMortalityThreshold</code>. Rows must be ordered by decreasing <code>Severity</code>.</p></dd>
+<code>WindspeedMortalityThreshold</code>, checked by <code>.checkWindSeverities()</code>:
+<code>Severity</code> 5, 4, 3, 2, 1 in that order, with age bands running from 0 to
+100 without gaps.</p></dd>
 
 </dl></div>
     <div class="section level2">

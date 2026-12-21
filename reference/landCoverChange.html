@@ -9,7 +9,7 @@ on a site that transitions to (or remains in) a particular land use."><meta prop
 
     <a class="navbar-brand me-2" href="../index.html">landisutils</a>
 
-    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.0.192</small>
+    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.0.212</small>
 
 
     <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbar" aria-controls="navbar" aria-expanded="false" aria-label="Toggle navigation">
@@ -51,7 +51,7 @@ on a site that transitions to (or remains in) a particular land use.</p>
 
     <div class="section level2">
     <h2 id="ref-usage">Usage<a class="anchor" aria-label="anchor" href="#ref-usage"></a></h2>
-    <div class="sourceCode"><pre class="sourceCode r"><code><span><span class="fu">landCoverChange</span><span class="op">(</span><span class="va">type</span>, repeatHarvest <span class="op">=</span> <span class="cn">FALSE</span>, cohorts <span class="op">=</span> <span class="cn">NULL</span><span class="op">)</span></span></code></pre></div>
+    <div class="sourceCode"><pre class="sourceCode r"><code><span><span class="fu">landCoverChange</span><span class="op">(</span><span class="va">type</span>, repeatHarvest <span class="op">=</span> <span class="cn">FALSE</span>, cohorts <span class="op">=</span> <span class="cn">NULL</span>, plant <span class="op">=</span> <span class="cn">NULL</span><span class="op">)</span></span></code></pre></div>
     </div>
 
     <div class="section level2">
@@ -70,7 +70,12 @@ removal/defoliation is re-applied each timestep.</p></dd>
 
 <dt id="arg-cohorts">cohorts<a class="anchor" aria-label="anchor" href="#arg-cohorts"></a></dt>
 <dd><p>(Required for <code>"RemoveTrees"</code> / <code>"InsectDefoliation"</code>)
-List of <code>CohortSelector</code> objects (see <code><a href="cohortSelector.html">cohortSelector()</a></code>).</p></dd>
+List of <code>CohortSelector</code> objects (see <code><a href="cohortSelector.html">cohortSelector()</a></code>), one per species.</p></dd>
+
+
+<dt id="arg-plant">plant<a class="anchor" aria-label="anchor" href="#arg-plant"></a></dt>
+<dd><p>(Optional, <code>"RemoveTrees"</code> / <code>"InsectDefoliation"</code> only)
+Character vector of species codes to plant after this change, each once.</p></dd>
 
 </dl></div>
     <div class="section level2">

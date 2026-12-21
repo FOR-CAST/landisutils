@@ -17,7 +17,8 @@ insertDGSHarvestReductionParameters(df)
 
   `data.frame` with columns `PrescriptionName`, `DeadWoodReduction`,
   `DeadLitterReduction`, `SOMReduction`, `CohortWoodRemoval`,
-  `CohortLeafRemoval`.
+  `CohortLeafRemoval`. `NULL` writes the keyword with no rows, which the
+  parser requires.
 
 ## Value
 

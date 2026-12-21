@@ -92,7 +92,7 @@ Other Biomass Succession helpers:
 
 - `HarvestReductionParameters`:
 
-  `data.frame`.
+  `data.frame`, or `NULL` for no rows.
 
 ## Methods
 
@@ -193,7 +193,8 @@ Inherited methods
 
 - `HarvestReductionParameters`:
 
-  `data.frame`.
+  `data.frame`. `NULL` writes the keyword with no rows, which the parser
+  accepts.
 
 ------------------------------------------------------------------------
 

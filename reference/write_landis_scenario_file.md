@@ -39,7 +39,9 @@ write_landis_scenario_file(
 
 - cell_length:
 
-  Integer. Raster cell size in metres.
+  Numeric. Raster cell size in metres. It must equal the cell size of
+  the ecoregions map when that map has a projected CRS: LANDIS-II takes
+  cell area from this value, not from the map.
 
 - species_file:
 

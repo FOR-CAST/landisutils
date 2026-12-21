@@ -12,7 +12,14 @@ prepInitialWeatherDatabase(df, path, filename = "initial-weather-database.csv")
 
 - df:
 
-  data.frame
+  data.frame with columns `Ecoregion` (a fire region name, or `All`),
+  `Season`, `WSV`, `FFMC`, `BUI`, `WindDir` and `FWIBin`, matched
+  ignoring case. Other columns are written as they are. `WSV`, `FFMC`
+  and `BUI` must be numeric, `WindDir` and `FWIBin` whole numbers, and
+  no cell may be `NA`. The ranges Dynamic Fire accepts depend on which
+  rows each fire region reads, so
+  [`validate_landis_scenario()`](https://for-cast.github.io/landisutils/reference/validate_landis_scenario.md)
+  checks them.
 
 - path:
 

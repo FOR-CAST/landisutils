@@ -12,7 +12,12 @@ prepSuppression_CSV_File(df, path, filename = "suppression.csv")
 
 - df:
 
-  data.frame corresponding to `Suppression_CSV_File` table
+  data.frame corresponding to `Suppression_CSV_File` table, with the
+  columns `IgnitionType` (`Accidental`, `Lightning`, `Rx` or
+  `Prescribed`), `MapCode` (0 to 3), `FWI_Break_1`, `FWI_Break_2`,
+  `Suppress_Category_0`, `Suppress_Category_1` and `Suppress_Category_2`
+  (percent, 0 to 100), in any order and any case. Each ignition type and
+  map code pair is listed once.
 
 - path:
 

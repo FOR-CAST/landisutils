@@ -8,7 +8,7 @@ unquoted.
 ## Usage
 
 ``` r
-landis_directive(file, directive, default = NA_character_)
+landis_directive(file, directive, default = NA_character_, unquote = TRUE)
 ```
 
 ## Arguments
@@ -25,6 +25,12 @@ landis_directive(file, directive, default = NA_character_)
 
   Value to return when the file is missing or the directive is absent.
   Defaults to `NA_character_`.
+
+- unquote:
+
+  Logical. Remove the double quotes around the value, as LANDIS-II does
+  for text values. `FALSE` keeps them, as LANDIS-II does for yes/no
+  values.
 
 ## Value
 

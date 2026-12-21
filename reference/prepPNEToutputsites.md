@@ -20,7 +20,12 @@ prepPNEToutputsites(
 - df:
 
   `data.frame` whose first column (`Site`) names each site, with the
-  remaining columns matching `coords`.
+  remaining columns matching `coords`. Site names must be distinct,
+  ignoring case; `Row` and `Column` whole numbers of 1 or more, with no
+  two sites on one cell; `MapCoordinatesX` and `MapCoordinatesY` below
+  `MapCoordinatesMaxX` and `MapCoordinatesMaxY`.
+  [`validate_landis_scenario()`](https://for-cast.github.io/landisutils/reference/validate_landis_scenario.md)
+  checks that each site is an active cell of the map.
 
 - path:
 

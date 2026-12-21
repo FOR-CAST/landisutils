@@ -17,7 +17,7 @@ Output Reclass extension (v4.0)."><meta property="og:image" content="https://for
 
     <a class="navbar-brand me-2" href="../index.html">landisutils</a>
 
-    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.0.192</small>
+    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.0.212</small>
 
 
     <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbar" aria-controls="navbar" aria-expanded="false" aria-label="Toggle navigation">
@@ -96,11 +96,11 @@ Shared scenario inputs:
 
 
     <dt><code>AtmosphericNSlope</code></dt>
-<dd><p>Numeric.</p></dd>
+<dd><p>Numeric in <code>[-1, 2]</code>.</p></dd>
 
 
     <dt><code>AtmosphericNIntercept</code></dt>
-<dd><p>Numeric.</p></dd>
+<dd><p>Numeric in <code>[-1, 2]</code>.</p></dd>
 
 
     <dt><code>InitialCommunities</code></dt>
@@ -112,7 +112,7 @@ Shared scenario inputs:
 
 
     <dt><code>Latitude</code></dt>
-<dd><p>Numeric (degrees).</p></dd>
+<dd><p>Numeric in <code>[0, 80]</code> (degrees).</p></dd>
 
 
     <dt><code>ShawGiplConfigFile</code></dt>
@@ -133,7 +133,7 @@ Shared scenario inputs:
 
 
     <dt><code>InitialMineralN</code></dt>
-<dd><p>Numeric (g m-2).</p></dd>
+<dd><p>Numeric in <code>[0, 50]</code> (g m-2).</p></dd>
 
 
     <dt><code>DenitrificationRate</code></dt>
@@ -155,7 +155,7 @@ One of <code>"WardSeedDispersal"</code>, <code>"NoDispersal"</code>, <code>"Univ
 
 
     <dt><code>ProbabilityEstablishAdjust</code></dt>
-<dd><p>Numeric. Default <code>1.0</code>.</p></dd>
+<dd><p>Numeric in <code>[0, 1]</code>. Default <code>1.0</code>.</p></dd>
 
 
     <dt><code>SpeciesParameters</code></dt>
@@ -227,13 +227,16 @@ intended for single-cell runs only.</p></dd>
 library configuration file (see §2.4 of the user guide).</p></dd>
 
       <dt><code>AtmosphericNSlope</code></dt>
-<dd><p>Numeric. Slope for the linear N-deposition
-model (<code>Total N = AtmosphericNSlope * precipitation + AtmosphericNIntercept</code>).
+<dd><p>Numeric in <code>[-1, 2]</code>. Slope for the linear
+N-deposition model (<code>Total N = AtmosphericNSlope * precipitation + AtmosphericNIntercept</code>).
 The user-guide prose refers to this as <code>AtmosNslope</code>, but the
-parser keyword is <code>AtmosphericNSlope</code>.</p></dd>
+parser keyword is <code>AtmosphericNSlope</code>. Set it and
+<code>AtmosphericNIntercept</code> both to -1 to take N deposition from the
+climate library instead, or both to 0 or more; <code>$write()</code> refuses any
+other pair.</p></dd>
 
       <dt><code>AtmosphericNIntercept</code></dt>
-<dd><p>Numeric. Intercept for the linear
+<dd><p>Numeric in <code>[-1, 2]</code>. Intercept for the linear
 N-deposition model. The user-guide prose calls this <code>AtmosNinter</code>,
 but the parser keyword is <code>AtmosphericNIntercept</code>.</p></dd>
 
@@ -246,7 +249,7 @@ communities text file (see §7 of the user guide).</p></dd>
 initial communities raster.</p></dd>
 
       <dt><code>Latitude</code></dt>
-<dd><p>Numeric. Study-site latitude (degrees).</p></dd>
+<dd><p>Numeric in <code>[0, 80]</code>. Study-site latitude (degrees).</p></dd>
 
       <dt><code>ShawGiplConfigFile</code></dt>
 <dd><p>Character. Relative file path to the
@@ -269,7 +272,7 @@ physical and initial soil C/N / dead-wood map inputs. Required keys:
 wood allocated to fine fuels.</p></dd>
 
       <dt><code>InitialMineralN</code></dt>
-<dd><p>Numeric. Initial mineral N ($g/m^2$).</p></dd>
+<dd><p>Numeric in <code>[0, 50]</code>. Initial mineral N ($g/m^2$).</p></dd>
 
       <dt><code>DenitrificationRate</code></dt>
 <dd><p>Numeric in <code>[0, 1]</code>. Monthly fraction of
@@ -281,15 +284,16 @@ mineral N lost through volatilization and denitrification.</p></dd>
       <dt><code>DammMcNIPParameters</code></dt>
 <dd><p>Named list of numeric scalar parameters for
 the DAMM-McNiP soil C/N block. Required keys (all must be supplied):
-<code>InitialMicrobialC</code>, <code>InitialMicrobialN</code>, <code>InitialEnzymeConc</code>, <code>ActEnergySOMDepoly</code>, <code>ActEnergyDOCUptake</code>, <code>ExpConstSOMDepoly</code>, <code>ExpConstDOCUptake</code>, <code>FractionSOMUnprotect</code>, <code>CNEnzymes</code>, <code>KmSOMDepoly</code>, <code>KmDOCUptake</code>, <code>EnzTurnRate</code>, <code>MicrobialTurnRate</code>, <code>CarbonUseEfficiency</code>, <code>PropEnzymeSOM</code>, <code>PropCEnzymeProduction</code>, <code>PropNEnzymeProduction</code>, <code>FractDeadMicrobialBiomassSOM</code>, <code>MMConstantO2</code>, <code>DiffConstantO2</code>, <code>DiffConstantSOMLiquid</code>, <code>FractionVolumeO2</code>, <code>DOCFraction</code>, <code>DONFraction</code>, <code>FractionLitterToDOC</code>.</p></dd>
+<code>InitialMicrobialC</code>, <code>InitialMicrobialN</code>, <code>InitialEnzymeConc</code>, <code>ActEnergySOMDepoly</code>, <code>ActEnergyDOCUptake</code>, <code>ExpConstSOMDepoly</code>, <code>ExpConstDOCUptake</code>, <code>FractionSOMUnprotect</code>, <code>CNEnzymes</code>, <code>KmSOMDepoly</code>, <code>KmDOCUptake</code>, <code>EnzTurnRate</code>, <code>MicrobialTurnRate</code>, <code>CarbonUseEfficiency</code>, <code>PropEnzymeSOM</code>, <code>PropCEnzymeProduction</code>, <code>PropNEnzymeProduction</code>, <code>FractDeadMicrobialBiomassSOM</code>, <code>MMConstantO2</code>, <code>DiffConstantO2</code>, <code>DiffConstantSOMLiquid</code>, <code>FractionVolumeO2</code>, <code>DOCFraction</code>, <code>DONFraction</code>, <code>FractionLitterToDOC</code>. Each must be a number from 0 to the
+parser's upper bound (e.g. 0.9 for <code>CarbonUseEfficiency</code>).</p></dd>
 
       <dt><code>SeedingAlgorithm</code></dt>
 <dd><p>Character. Dispersal algorithm to use.
 One of <code>"WardSeedDispersal"</code>, <code>"NoDispersal"</code>, <code>"UniversalDispersal"</code>.</p></dd>
 
       <dt><code>ProbabilityEstablishAdjust</code></dt>
-<dd><p>Numeric. Multiplier applied to the
-probability of establishment. Default <code>1.0</code>.</p></dd>
+<dd><p>Numeric in <code>[0, 1]</code>. Multiplier applied
+to the probability of establishment. Default <code>1.0</code>.</p></dd>
 
       <dt><code>SpeciesParameters</code></dt>
 <dd><p>Character. Relative file path to the
@@ -306,7 +310,8 @@ Required even when no fire extension is used.</p></dd>
 <code>PrescriptionName</code>, <code>DeadWoodReduction</code>, <code>DeadLitterReduction</code>,
 <code>SOMReduction</code>, <code>CohortWoodRemoval</code>, <code>CohortLeafRemoval</code>. The
 <code>SOMReduction</code> column is required by the parser even though the
-user guide (§2.56) does not list it.</p></dd>
+user guide (§2.56) does not list it. <code>NULL</code> writes the keyword with no
+rows, which the parser requires.</p></dd>
 
 
 </dl><p></p></div>

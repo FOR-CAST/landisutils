@@ -178,7 +178,7 @@ Other Social Climate Fire helpers:
 
 - `TargetRxSize`:
 
-  Real. Maximum size for prescribed fire (\$ha\$).
+  Integer. Maximum size for prescribed fire (\$ha\$).
 
 - `RxZonesMap`:
 
@@ -211,7 +211,7 @@ Other Social Climate Fire helpers:
 
 - `SuppressionMaxWindSpeed`:
 
-  Real. Maximum wind speed (\$m/s\$) for fire suppression.
+  Integer. Maximum wind speed (\$m/s\$) for fire suppression.
 
 - `Suppression_CSV_File`:
 

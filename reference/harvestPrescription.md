@@ -68,7 +68,7 @@ harvestPrescription(
 
 - TimeSinceLastFire, TimeSinceLastWind:
 
-  Integer. Years. Exactly one is required when
+  Integer. Years. At least one is required when
   `StandRanking = "TimeSinceDisturbance"`.
 
 - MinimumAge, MaximumAge:
@@ -176,7 +176,8 @@ harvestPrescription(
 
 - TimesToRepeat:
 
-  (Optional) Integer. Caps the number of multiple-repeat iterations.
+  (Optional) Integer. Caps the number of multiple-repeat iterations; 2
+  or more. Leave it out for no limit.
 
 ## Value
 

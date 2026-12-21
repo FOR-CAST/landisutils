@@ -15,7 +15,7 @@ whichever of those locales wrote it."><meta property="og:image" content="https:/
 
     <a class="navbar-brand me-2" href="../index.html">landisutils</a>
 
-    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.0.192</small>
+    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.0.212</small>
 
 
     <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbar" aria-controls="navbar" aria-expanded="false" aria-label="Toggle navigation">
@@ -112,6 +112,14 @@ by a path it could have been staged from: one in the attribute, or the same name
 directory beside the replicate's scenario directory. A change to <code>dep_files</code> still makes the
 replicate stale; a change to another scenario's file, which this replicate does not read, does
 not. A copy whose name no file in the attribute has is not considered.</p>
+<p>A replicate whose inputs differ from <code>dep_files</code> only in the landisutils version stamp each
+generated file opens with is current too: a file rewritten under another landisutils version,
+with nothing else changed, does not re-run it. The hash is rebuilt from <code>dep_files</code> with each
+stamp taken from the replicate's copy of that file (<code><a href="landis_restamp_md5.html">landis_restamp_md5()</a></code>); any other difference
+still makes the replicate stale. Only the byte-order hash is rebuilt this way, not the older
+forms above, so a replicate whose recorded hash is one of those is re-simulated when its inputs'
+stamps change. A landisutils upgrade therefore no longer re-simulates a replicate on its
+own; where a fix to the run itself should, pass <code>force = TRUE</code>.</p>
     </div>
 
   </main><aside class="col-md-3"><nav id="toc" aria-label="Table of contents"><h2>On this page</h2>

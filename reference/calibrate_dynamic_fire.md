@@ -187,16 +187,17 @@ single monolithic `DEoptim()` call, no checkpoint files.
 
 Resume and the memoization cache are both scoped to a *loss-config
 fingerprint* – a hash of the weights, per-trial sim settings (`n_reps`,
-`sim_years`, `base_seed`, `simulator`, `method`, Docker `image`), and
-the observed targets – in addition to the population fingerprint (par
-names, bounds, `NP`). Change any loss-affecting input and a
-checkpoint/cache left in the same `out_dir` is silently ignored rather
-than resumed or folded in, so reusing a single `out_dir` (e.g. the
-persistent `outputs/calibration/`) across successive calibrations with
-different weights or observations does NOT poison the new run's
-objective. You therefore do not need to clear `out_dir` by hand after a
-config change; only the population geometry (par count / bounds / `NP`)
-and the loss config must be stable for a resume to take effect.
+`sim_years`, `base_seed`, `simulator`, `method`, Docker `image`), the
+observed targets and the scenario template's files – in addition to the
+population fingerprint (par names, bounds, `NP`). Change any
+loss-affecting input and a checkpoint/cache left in the same `out_dir`
+is silently ignored rather than resumed or folded in, so reusing a
+single `out_dir` (e.g. the persistent `outputs/calibration/`) across
+successive calibrations with different weights or observations does NOT
+poison the new run's objective. You therefore do not need to clear
+`out_dir` by hand after a config change; only the population geometry
+(par count / bounds / `NP`) and the loss config must be stable for a
+resume to take effect.
 
 What the fingerprint does NOT cover is the loss COMPUTATION. It digests
 the calibration's inputs, not the code that turns them into a number,

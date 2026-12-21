@@ -195,11 +195,13 @@ Inherited methods
 
   Character. One of `"Random"`, `"ClosestFirst"`, `"FarthestFirst"`
   (case-insensitive). Normalized on write to the form expected by the
-  upstream parser (`"Closestfirst"`, `"Farthestfirst"`).
+  upstream parser (`"Closestfirst"`, `"Farthestfirst"`). `"Random"`
+  warns: this release of the extension builds no roads with it.
 
 - `SkiddingDistance`:
 
-  Numeric. Distance (m) wood can be skidded before requiring a road.
+  Integer. Distance (m) wood can be skidded before requiring a road; a
+  whole number of 0 or more.
 
 - `LoopingBehavior`:
 
@@ -207,11 +209,14 @@ Inherited methods
 
 - `LoopingMinDistance, LoopingMaxDistance, LoopingMaxPercentageOfRoads, LoopingMaxCost, LoopingProbability`:
 
-  Numeric. Required when `LoopingBehavior` is truthy.
+  Required when `LoopingBehavior` is truthy. `LoopingMaxCost` is a
+  number of 0 or more; the others are whole numbers of 0 or more, the
+  two percentages at most 100.
 
 - `OutputsOfRoadNetworkMaps`:
 
-  Character. Output path for road-network raster maps.
+  Character. Output path for road-network raster maps, ending in `.tif`.
+  The extension replaces the last 4 characters with `-<timestep>.tif`.
 
 - `OutputsOfRoadLog`:
 
@@ -227,7 +232,7 @@ Inherited methods
 
 - `DistanceCost`:
 
-  Numeric. Base cost per unit distance.
+  Numeric. Base cost per unit distance, 0 or more.
 
 - `CoarseElevationRaster`:
 
@@ -236,7 +241,8 @@ Inherited methods
 - `CoarseElevationCosts`:
 
   List of `ElevationCostRange` objects (see
-  [`elevationCostRange()`](https://for-cast.github.io/landisutils/reference/elevationCostRange.md)).
+  [`elevationCostRange()`](https://for-cast.github.io/landisutils/reference/elevationCostRange.md)),
+  each starting where the one before ends.
 
 - `FineElevationRaster`:
 
@@ -254,7 +260,8 @@ Inherited methods
 
 - `CoarseWaterCost`:
 
-  (Optional) Numeric. Required when `CoarseWaterRaster` is set.
+  (Optional) Integer. Required when `CoarseWaterRaster` is set; a whole
+  number of 0 or more.
 
 - `FineWaterRaster`:
 
@@ -262,7 +269,8 @@ Inherited methods
 
 - `FineWaterCost`:
 
-  (Optional) Numeric. Required when `FineWaterRaster` is set.
+  (Optional) Integer. Required when `FineWaterRaster` is set; a whole
+  number of 0 or more.
 
 - `SoilsRaster`:
 
@@ -279,12 +287,16 @@ Inherited methods
 - `RoadTypes`:
 
   List of `RoadType` objects (see
-  [`roadType()`](https://for-cast.github.io/landisutils/reference/roadType.md)).
+  [`roadType()`](https://for-cast.github.io/landisutils/reference/roadType.md)),
+  with unique IDs and `costMultiplier` increasing down the list. With
+  `SimulationOfWoodFlux`, each flux range starts where the one before
+  ends.
 
 - `RoadTypesForExitingWood`:
 
   List of `ExitRoadType` objects (see
-  [`exitRoadType()`](https://for-cast.github.io/landisutils/reference/exitRoadType.md)).
+  [`exitRoadType()`](https://for-cast.github.io/landisutils/reference/exitRoadType.md)),
+  with unique IDs.
 
 ------------------------------------------------------------------------
 

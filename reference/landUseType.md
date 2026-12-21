@@ -24,12 +24,13 @@ landUseType(
 
 - name:
 
-  Character. Land-use name (no internal whitespace; quoted automatically
-  when written).
+  Character. Land-use name. Written quoted, so it may contain spaces; it
+  may not contain `<<`, which LANDIS-II reads as a comment.
 
 - mapCode:
 
-  Integer. Numeric code matching the input raster.
+  Integer. Code of this land use in the input maps, a whole number from
+  0 to 65535.
 
 - allowHarvest:
 
@@ -44,11 +45,16 @@ landUseType(
 - changes:
 
   List of `LandCoverChange` objects (see
-  [`landCoverChange()`](https://for-cast.github.io/landisutils/reference/landCoverChange.md)).
+  [`landCoverChange()`](https://for-cast.github.io/landisutils/reference/landCoverChange.md)),
+  each type at most once.
 
 - plant:
 
-  (Optional) Character. Species code planted after change.
+  (Optional) Character vector of species codes to plant. Kept for
+  compatibility: it is given to the last change, which must be a
+  `"RemoveTrees"` or `"InsectDefoliation"` change without a `plant` of
+  its own. Prefer `plant` in
+  [`landCoverChange()`](https://for-cast.github.io/landisutils/reference/landCoverChange.md).
 
 ## Value
 

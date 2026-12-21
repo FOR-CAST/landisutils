@@ -7,7 +7,7 @@
 
     <a class="navbar-brand me-2" href="../index.html">landisutils</a>
 
-    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.0.192</small>
+    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.0.212</small>
 
 
     <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbar" aria-controls="navbar" aria-expanded="false" aria-label="Toggle navigation">
@@ -257,10 +257,12 @@ raster.</p></dd>
 <dd><p>(Optional) Character. Relative file path. May be <code>NULL</code>.</p></dd>
 
       <dt><code>SpinupMortalityFraction</code></dt>
-<dd><p>(Optional) Numeric in <code>[0, 1)</code>. Extra fraction of each
+<dd><p>(Optional) Numeric in <code>[0, 0.5]</code>. Extra fraction of each
 cohort's biomass removed as age-related mortality in every spin-up year (ForCS
 <code>CohortBiomass.ComputeAgeMortality</code>); lowers spun-up biomass while the DOM spin-up still
-receives its inputs. <code>NULL</code> (default) omits the line, which ForCS reads as 0.</p></dd>
+receives its inputs. <code>NULL</code> (default) omits the line, which ForCS reads as 0. A value
+above 0 warns: ForCS adds it after capping age mortality at the cohort's biomass, so a
+spin-up cohort near its longevity stops the run.</p></dd>
 
       <dt><code>OutputTables</code></dt>
 <dd><p><code>data.frame</code> corresponding to <code>ForCSOutput</code> (one row,
@@ -281,7 +283,10 @@ Biomass Spin-up Flag, Tolerance %, Max Iterations).</p></dd>
 <dd><p>(Optional) <code>data.frame</code> with columns <code>Ecoregion</code> (character),
 <code>ReturnInterval</code> (integer &gt;= 1, years), <code>CycleDisturbance</code> and <code>LastDisturbance</code>
 (each <code>"fire 1"</code> to <code>"fire 5"</code>, or a single-word disturbance type). The spin-up of a
-listed ecoregion cycles a stand of the return interval's age. <code>NULL</code> (default) omits it.</p></dd>
+listed ecoregion cycles a stand of the return interval's age. <code>NULL</code> (default) omits it.
+Only ForCS builds with the return-interval spin-up (its <code>integration/4.2.x</code> branches) read
+this or <code>SpinUpLastDisturbanceMap</code>; the released ForCS stops at them, so <code><a href="https://rdrr.io/r/base/write.html" class="external-link">write()</a></code> refuses
+both unless <code>options(landisutils.forcs_return_interval_spinup = TRUE)</code>.</p></dd>
 
       <dt><code>SpinUpLastDisturbanceMap</code></dt>
 <dd><p>(Optional) Character. Relative path to a GeoTIFF of
@@ -307,22 +312,30 @@ integer &gt;= 1) and <code>LastDisturbance</code> (as above), meaning of each co
 <dd><p><code>data.frame</code>.</p></dd>
 
       <dt><code>EcoSppDOMParameters</code></dt>
-<dd><p><code>data.frame</code>.</p></dd>
+<dd><p><code>data.frame</code> with columns <code>Ecoregion</code>, <code>Species</code>, <code>DOMPool</code>,
+<code>DecayRate</code>, <code>AmountT0</code>, <code>Q10</code>: one row per ecoregion, species and DOM pool. This and the
+next three tables are written to CSV files, which ForCS reads by column name: columns with
+all of these names (ignoring case) are matched by name, otherwise taken in this order.</p></dd>
 
       <dt><code>ForCSProportions</code></dt>
 <dd><p><code>data.frame</code>.</p></dd>
 
       <dt><code>ANPPTimeSeries</code></dt>
-<dd><p><code>data.frame</code>.</p></dd>
+<dd><p><code>data.frame</code> with columns <code>Year</code>, <code>Ecoregion</code>, <code>Species</code>, <code>ANPP</code>,
+<code>ANPP-Std</code>, with a Year 0 row for each ecoregion and species.</p></dd>
 
       <dt><code>MaxBiomassTimeSeries</code></dt>
-<dd><p><code>data.frame</code>.</p></dd>
+<dd><p><code>data.frame</code> with columns <code>Year</code>, <code>Ecoregion</code>, <code>Species</code>,
+<code>MaxBiomass</code>, with a Year 0 row for each ecoregion and species.</p></dd>
 
       <dt><code>EstablishProbabilities</code></dt>
-<dd><p><code>data.frame</code>.</p></dd>
+<dd><p><code>data.frame</code> with columns <code>Year</code>, <code>Ecoregion</code>, <code>Species</code>,
+<code>Probability</code>, with a Year 0 row for each ecoregion and species.</p></dd>
 
       <dt><code>RootDynamics</code></dt>
-<dd><p><code>data.frame</code>.</p></dd>
+<dd><p><code>data.frame</code> with columns <code>Ecoregion</code>, <code>Species</code>, <code>MinABio</code>, <code>Ratio</code>,
+<code>PropFine</code>, <code>FineTurnover</code>, <code>CoarseTurnover</code>, in this order: up to 5 rows per ecoregion
+and species, the first with <code>MinABio</code> 0, then rising.</p></dd>
 
 
 </dl><p></p></div>

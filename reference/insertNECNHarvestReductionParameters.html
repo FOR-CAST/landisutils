@@ -7,7 +7,7 @@
 
     <a class="navbar-brand me-2" href="../index.html">landisutils</a>
 
-    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.0.192</small>
+    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.0.212</small>
 
 
     <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbar" aria-controls="navbar" aria-expanded="false" aria-label="Toggle navigation">
@@ -59,7 +59,8 @@
 <dd><p><code>data.frame</code> with columns <code>PrescriptionName</code>, <code>DeadWoodReduction</code>,
 <code>DeadLitterReduction</code>, <code>SOMReduction</code>, <code>CohortWoodRemoval</code>, <code>CohortLeafRemoval</code>.
 <code>SOMReduction</code> is required by the runtime NECN parser even though the v8
-user guide §2.35 documents only the other four numeric columns.</p></dd>
+user guide §2.35 documents only the other four numeric columns. <code>NULL</code>
+writes the keyword with no rows, which the parser requires.</p></dd>
 
 </dl></div>
     <div class="section level2">

@@ -34,12 +34,12 @@ Other Dynamic Fuels helpers:
 
 - `HardwoodMaximum`:
 
-  Integer.
+  Integer, from 0 to 100.
 
 - `DeadFirMaxAge`:
 
-  Integer. The duration of influence for the BDA extension's dead
-  conifer index.
+  Integer, from 0 to 100. The duration of influence for the BDA
+  extension's dead conifer index.
 
 - `FuelTypes`:
 
@@ -48,7 +48,9 @@ Other Dynamic Fuels helpers:
 
 - `EcoregionTable`:
 
-  `data.frame`.
+  `data.frame` of a fuel type and its ecoregion names, separated by
+  spaces, one row per fuel type; the columns are read by position and
+  named `FuelType` and `Ecoregion`.
 
 - `DisturbanceConversionTable`:
 
@@ -120,12 +122,12 @@ Inherited methods
 
 - `HardwoodMaximum`:
 
-  Integer.
+  Integer, from 0 to 100.
 
 - `DeadFirMaxAge`:
 
-  Integer. The duration of influence for the BDA extension's dead
-  conifer index.
+  Integer, from 0 to 100. The duration of influence for the BDA
+  extension's dead conifer index.
 
 - `FuelTypes`:
 

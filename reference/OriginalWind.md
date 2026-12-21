@@ -109,13 +109,16 @@ Inherited methods
 
   `data.frame` with columns `Ecoregion`, `MaxSize`, `MeanSize`,
   `MinSize`, `WindRotationPeriod` (see
-  [`prepWindEventParametersTable()`](https://for-cast.github.io/landisutils/reference/prepWindEventParametersTable.md)).
+  [`prepWindEventParametersTable()`](https://for-cast.github.io/landisutils/reference/prepWindEventParametersTable.md)):
+  one row per ecoregion, sizes with `MinSize <= MeanSize <= MaxSize` and
+  `MeanSize` above 0, and a whole rotation period of 1 or more.
 
 - `WindSeverities`:
 
   `data.frame` with columns `Severity`, `LowerAge`, `UpperAge`,
-  `MortalityProbability`; rows must be ordered by decreasing `Severity`.
-  Defaults to
+  `MortalityProbability`: severities 5 to 1 in that order, with age
+  bands (percent of longevity) that start at 0, each starting where the
+  one before ends, and the last ending at 100. Defaults to
   [`defaultWindSeverities()`](https://for-cast.github.io/landisutils/reference/defaultWindSeverities.md).
 
 - `MapNames`:

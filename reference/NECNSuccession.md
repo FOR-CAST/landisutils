@@ -59,9 +59,9 @@ Other NECN Succession helpers:
 
 - `OptionalClimateMaps`:
 
-  Named list of relative file paths. Allowed keys: `SlopeMapName`,
-  `AspectMapName`, `NormalSWAMapName`, `NormalCWDMapName`,
-  `NormalTempMapName`.
+  Named list of relative file paths. Allowed keys: `NormalSWAMapName`,
+  `NormalCWDMapName`, `NormalTempMapName`, `SlopeMapName`,
+  `AspectMapName`.
 
 - `CalibrateMode`:
 
@@ -93,11 +93,11 @@ Other NECN Succession helpers:
 
 - `ProbabilityEstablishAdjust`:
 
-  Numeric.
+  Numeric in `[0, 1]`.
 
 - `InitialMineralN`:
 
-  Numeric (g m-2).
+  Numeric in `[0, 5000]` (g m-2).
 
 - `InitialFineFuels`:
 
@@ -105,15 +105,15 @@ Other NECN Succession helpers:
 
 - `AtmosphericNSlope`:
 
-  Numeric.
+  Numeric in `[-1, 2]`.
 
 - `AtmosphericNIntercept`:
 
-  Numeric.
+  Numeric in `[-1, 2]`.
 
 - `Latitude`:
 
-  Numeric (degrees).
+  Numeric in `[0, 70]` (degrees).
 
 - `DenitrificationRate`:
 
@@ -121,11 +121,11 @@ Other NECN Succession helpers:
 
 - `DecayRateSurf`:
 
-  Numeric in `[0, 1]`.
+  Numeric in `[0, 10]`.
 
 - `DecayRateSOM1`:
 
-  Numeric in `[0, 1]`.
+  Numeric in `[0, 10]`.
 
 - `DecayRateSOM2`:
 
@@ -137,26 +137,32 @@ Other NECN Succession helpers:
 
 - `GrassThresholdMultiplier`:
 
-  Numeric.
+  Numeric in `[0, 10]`.
 
 - `OutputMaps`:
 
   Named list. See table 3 of the user guide. Allowed names:
   `ANPPMapName`, `ANPPMapFrequency`, `ANEEMapName`, `ANEEMapFrequency`,
-  `SoilCarbonMapName`, `SoilNitrogenMapName`, `TotalCMapName`.
-  `*MapName` values are file-name templates and must contain the literal
-  `{timestep}` placeholder (user guide §2.29) – LANDIS-II replaces it
-  with the simulation year, e.g. `"NECN/ANPP-{timestep}.tif"`.
+  `SoilCarbonMapName`, `SoilCarbonMapFrequency`, `SoilNitrogenMapName`,
+  `SoilNitrogenMapFrequency`, `TotalCMapName`, `TotalCMapFrequency`.
+  Each `*MapName`, one word, needs its `*MapFrequency`, a whole number
+  of 1 or more. NECN ignores both values (see the `OutputMaps`
+  argument).
 
 - `CreateInputCommunityMaps`:
 
   Logical, or character indicating "yes" or "no".
 
+- `InputCommunityMapFrequency`:
+
+  Integer of 1 or more.
+
 - `VariableOverrides`:
 
-  Named list. Allowed names: `Stormflow`, `WaterFactor1`,
-  `WaterFactor2`, `AnaerobicFactor1`, `AnaerobicFactor2`,
-  `AnaerobicFactor3`.
+  Named list. Allowed names: `StormFlowOverride`,
+  `WaterLossFactor1Override`, `WaterLossFactor2Override`,
+  `AnaerobicFactor1Override`, `AnaerobicFactor2Override`,
+  `AnaerobicFactor3Override`.
 
 - `SpeciesParameters`:
 
@@ -224,6 +230,7 @@ Inherited methods
       GrassThresholdMultiplier = NULL,
       OutputMaps = NULL,
       CreateInputCommunityMaps = NULL,
+      InputCommunityMapFrequency = NULL,
       VariableOverrides = NULL,
       SpeciesParameters = NULL,
       DroughtMortalityParameters = NULL,
@@ -277,8 +284,9 @@ Inherited methods
 - `OptionalClimateMaps`:
 
   (Optional) Named list of relative file paths for any of
-  `SlopeMapName`, `AspectMapName`, `NormalSWAMapName`,
-  `NormalCWDMapName`, `NormalTempMapName`.
+  `NormalSWAMapName`, `NormalCWDMapName`, `NormalTempMapName`,
+  `SlopeMapName`, `AspectMapName`. They are written in that order, the
+  order the parser reads them.
 
 - `CalibrateMode`:
 
@@ -310,12 +318,12 @@ Inherited methods
 
 - `ProbabilityEstablishAdjust`:
 
-  Numeric. Multiplier applied to the probability of establishment.
-  Default `1.0`.
+  Numeric in `[0, 1]`. Multiplier applied to the probability of
+  establishment. Default `1.0`.
 
 - `InitialMineralN`:
 
-  Numeric. Initial mineral N (\$g/m^2\$).
+  Numeric in `[0, 5000]`. Initial mineral N (\$g/m^2\$).
 
 - `InitialFineFuels`:
 
@@ -324,15 +332,19 @@ Inherited methods
 
 - `AtmosphericNSlope`:
 
-  Numeric. Slope for linear N-deposition model.
+  Numeric in `[-1, 2]`. Slope for linear N-deposition model. Set it and
+  `AtmosphericNIntercept` both to -1 to take N deposition from the
+  climate library instead, or both to 0 or more; `$write()` refuses any
+  other pair.
 
 - `AtmosphericNIntercept`:
 
-  Numeric. Intercept for linear N-deposition model.
+  Numeric in `[-1, 2]`. Intercept for linear N-deposition model; see
+  `AtmosphericNSlope`.
 
 - `Latitude`:
 
-  Numeric. Study-site latitude (degrees).
+  Numeric in `[0, 70]`. Study-site latitude (degrees).
 
 - `DenitrificationRate`:
 
@@ -341,11 +353,11 @@ Inherited methods
 
 - `DecayRateSurf`:
 
-  Numeric in `[0, 1]`. Max decay rate of SOM1-surface pool.
+  Numeric in `[0, 10]`. Max decay rate of SOM1-surface pool.
 
 - `DecayRateSOM1`:
 
-  Numeric in `[0, 1]`. Max decay rate of SOM1-soil pool.
+  Numeric in `[0, 10]`. Max decay rate of SOM1-soil pool.
 
 - `DecayRateSOM2`:
 
@@ -357,28 +369,40 @@ Inherited methods
 
 - `GrassThresholdMultiplier`:
 
-  (Optional) Numeric. Grass/tree competition multiplier; see user guide
-  §2.28.
+  (Optional) Numeric in `[0, 10]`. Grass/tree competition multiplier;
+  see user guide §2.28.
 
 - `OutputMaps`:
 
   (Optional) Named list of optional output-map keywords and values. See
   table 3 of the user guide. Allowed names: `ANPPMapName`,
   `ANPPMapFrequency`, `ANEEMapName`, `ANEEMapFrequency`,
-  `SoilCarbonMapName`, `SoilNitrogenMapName`, `TotalCMapName`.
-  `*MapName` values are file-name templates and must contain the literal
-  `{timestep}` placeholder (user guide §2.29), e.g.
-  `"NECN/ANPP-{timestep}.tif"`.
+  `SoilCarbonMapName`, `SoilCarbonMapFrequency`, `SoilNitrogenMapName`,
+  `SoilNitrogenMapFrequency`, `TotalCMapName`, `TotalCMapFrequency`.
+  Each `*MapName`, one word, needs its `*MapFrequency`, a whole number
+  of 1 or more. NECN v8 ignores both values: it writes its maps every
+  succession timestep whether or not these are set, to fixed paths such
+  as `NECN/AG_NPP-{timestep}.tif`, `NECN/ANEE-{timestep}.tif`,
+  `NECN/SOMTC-{timestep}.tif`, `NECN/SoilN-{timestep}.tif` and
+  `NECN/TotalC-{timestep}.tif`. A `*MapName` only adds the map to the
+  run's metadata.
 
 - `CreateInputCommunityMaps`:
 
   Logical, or character indicating "yes" or "no".
 
+- `InputCommunityMapFrequency`:
+
+  Integer. How often, in years, to write the input community maps; a
+  whole number of 1 or more, required when `CreateInputCommunityMaps` is
+  `TRUE`.
+
 - `VariableOverrides`:
 
   (Optional) Named list of numeric override values. Allowed names:
-  `Stormflow`, `WaterFactor1`, `WaterFactor2`, `AnaerobicFactor1`,
-  `AnaerobicFactor2`, `AnaerobicFactor3`.
+  `StormFlowOverride`, `WaterLossFactor1Override`,
+  `WaterLossFactor2Override`, `AnaerobicFactor1Override`,
+  `AnaerobicFactor2Override`, `AnaerobicFactor3Override`.
 
 - `SpeciesParameters`:
 
@@ -400,8 +424,9 @@ Inherited methods
 - `HarvestReductionParameters`:
 
   (Optional) `data.frame` with columns `PrescriptionName`,
-  `DeadWoodReduction`, `DeadLitterReduction`, `CohortWoodRemoval`,
-  `CohortLeafRemoval`.
+  `DeadWoodReduction`, `DeadLitterReduction`, `SOMReduction`,
+  `CohortWoodRemoval`, `CohortLeafRemoval`. Without one, the table's
+  keyword is written with no rows, as the parser requires it.
 
 ------------------------------------------------------------------------
 

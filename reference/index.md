@@ -656,6 +656,10 @@
 - [`landis_replicate()`](https://for-cast.github.io/landisutils/reference/landis_replicate.md)
   : Create replicate directories for a LANDIS-II scenario
 
+- [`landis_restamp_md5()`](https://for-cast.github.io/landisutils/reference/landis_restamp_md5.md)
+  : MD5s of a replicate's inputs with each landisutils version stamp
+  taken from its copy
+
 - [`landis_process()`](https://for-cast.github.io/landisutils/reference/landis_run.md)
   [`landis_run()`](https://for-cast.github.io/landisutils/reference/landis_run.md)
   : Run a LANDIS-II simulation from the R session
@@ -760,6 +764,21 @@
 
 - [`pnet_output_units()`](https://for-cast.github.io/landisutils/reference/pnet_output_units.md)
   : Units of PnET-Succession and Output-PnET table columns
+
+- [`pnet_senescence_start()`](https://for-cast.github.io/landisutils/reference/pnet_senescence_start.md)
+  : PnET-Succession senescence starting values from longevity
+
+- [`pnet_starting_params()`](https://for-cast.github.io/landisutils/reference/pnet_starting_params.md)
+  : PnET-Succession starting parameters by shade class and leaf type
+
+- [`pnet_starting_targets()`](https://for-cast.github.io/landisutils/reference/pnet_starting_targets.md)
+  : PnET-Succession calibration targets by shade class
+
+- [`pnet_table1`](https://for-cast.github.io/landisutils/reference/pnet_table1.md)
+  : PnET-Succession starting values by shade class and leaf type
+
+- [`pnet_temperature_params()`](https://for-cast.github.io/landisutils/reference/pnet_temperature_params.md)
+  : PnET-Succession temperature parameters from range-edge Tday
 
 - [`prepClimateConfig()`](https://for-cast.github.io/landisutils/reference/prepClimateConfig.md)
   :

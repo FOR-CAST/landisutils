@@ -13,7 +13,7 @@ on.exit() regardless of success / error / interrupt."><meta property="og:image" 
 
     <a class="navbar-brand me-2" href="../index.html">landisutils</a>
 
-    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.0.192</small>
+    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.0.212</small>
 
 
     <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbar" aria-controls="navbar" aria-expanded="false" aria-label="Toggle navigation">
@@ -208,9 +208,10 @@ behaviour is unchanged: a single monolithic <code>DEoptim()</code> call, no chec
 files.</p>
 <p>Resume and the memoization cache are both scoped to a <em>loss-config
 fingerprint</em> – a hash of the weights, per-trial sim settings (<code>n_reps</code>,
-<code>sim_years</code>, <code>base_seed</code>, <code>simulator</code>, <code>method</code>, Docker <code>image</code>), and the
-observed targets – in addition to the population fingerprint (par names,
-bounds, <code>NP</code>). Change any loss-affecting input and a checkpoint/cache left in
+<code>sim_years</code>, <code>base_seed</code>, <code>simulator</code>, <code>method</code>, Docker <code>image</code>), the
+observed targets and the scenario template's files – in addition to the
+population fingerprint (par names, bounds, <code>NP</code>). Change any loss-affecting
+input and a checkpoint/cache left in
 the same <code>out_dir</code> is silently ignored rather than resumed or folded in, so
 reusing a single <code>out_dir</code> (e.g. the persistent <code>outputs/calibration/</code>) across
 successive calibrations with different weights or observations does NOT poison

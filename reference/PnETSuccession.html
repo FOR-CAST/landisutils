@@ -17,7 +17,7 @@ written by the companion prep*() helpers."><meta property="og:image" content="ht
 
     <a class="navbar-brand me-2" href="../index.html">landisutils</a>
 
-    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.0.192</small>
+    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.0.212</small>
 
 
     <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbar" aria-controls="navbar" aria-expanded="false" aria-label="Toggle navigation">
@@ -206,7 +206,9 @@ One of <code>"WardSeedDispersal"</code>, <code>"NoDispersal"</code>, <code>"Univ
 <dd><p>Integer. Succession timestep in years (recommended &lt;= 10).</p></dd>
 
       <dt><code>StartYear</code></dt>
-<dd><p>Integer. Climate year in which the simulation begins.</p></dd>
+<dd><p>Integer. Climate year in which the simulation begins, from 1
+to 9999. Spin-up starts <code>StartYear - (oldest initial cohort age - 1)</code> years
+earlier, so it must be at least that age.</p></dd>
 
       <dt><code>SeedingAlgorithm</code></dt>
 <dd><p>Character. Dispersal algorithm to use.
@@ -275,7 +277,12 @@ by an age cohort; must be <code>&gt;= Timestep</code>.</p></dd>
 <p></p><hr><a id="method-PnETSuccession-write"></a><div class="section">
 <h3 id="pnetsuccession-write-"><code>PnETSuccession$write()</code><a class="anchor" aria-label="anchor" href="#pnetsuccession-write-"></a></h3>
 <p>Write extension inputs to disk, then check the parameter
-files it names against each other with <code><a href="check_pnet_parameters.html">check_pnet_parameters()</a></code>.</p><div class="section">
+files it names against each other with <code><a href="check_pnet_parameters.html">check_pnet_parameters()</a></code>. Every
+file named must exist, and when no <code>ClimateConfigFile</code> is used, so must
+a <code>ClimateFileName</code> that applies to every ecoregion (set in the generic
+file or in a one-row ecoregion file). The climate files found are
+registered with the others; <code><a href="validate_landis_scenario.html">validate_landis_scenario()</a></code> checks those of
+each active ecoregion.</p><div class="section">
 <h4 id="usage-1">Usage<a class="anchor" aria-label="anchor" href="#usage-1"></a></h4>
 <p></p><div class="r"><div class="sourceCode"><pre><code><span><span class="va">PnETSuccession</span><span class="op">$</span><span class="fu">write</span><span class="op">(</span><span class="op">)</span></span></code></pre></div><p></p></div>
 </div>

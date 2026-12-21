@@ -7,7 +7,7 @@
 
     <a class="navbar-brand me-2" href="../index.html">landisutils</a>
 
-    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.0.192</small>
+    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.0.212</small>
 
 
     <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbar" aria-controls="navbar" aria-expanded="false" aria-label="Toggle navigation">
@@ -81,15 +81,15 @@
 
 
     <dt><code>LowBoundLandfallWindSpeed</code></dt>
-<dd><p>Numeric.</p></dd>
+<dd><p>Whole number.</p></dd>
 
 
     <dt><code>ModeLandfallWindSpeed</code></dt>
-<dd><p>Numeric.</p></dd>
+<dd><p>Whole number.</p></dd>
 
 
     <dt><code>HighBoundLandfallWindSpeed</code></dt>
-<dd><p>Numeric.</p></dd>
+<dd><p>Whole number.</p></dd>
 
 
     <dt><code>CoastalSlope</code></dt>
@@ -117,7 +117,7 @@
 
 
     <dt><code>MinimumWindSpeedforDamage</code></dt>
-<dd><p>Numeric.</p></dd>
+<dd><p>Whole number.</p></dd>
 
 
     <dt><code>ExposureMaps</code></dt>
@@ -134,7 +134,7 @@
 
 
     <dt><code>LogFile</code></dt>
-<dd><p>Character. Relative path.</p></dd>
+<dd><p>Character. Relative path; required, but unused by LANDIS-II.</p></dd>
 
 
     <dt><code>WindReductionTableCSV</code></dt>
@@ -199,8 +199,9 @@ are NOT included here; they are discovered by <code><a href="tar_landis.html">ta
 <dd><p>Integer. Years.</p></dd>
 
       <dt><code>InputUnitsEnglish</code></dt>
-<dd><p>Logical (or <code>"yes"</code>/<code>"no"</code>). When <code>TRUE</code>,
-wind speeds are in mph; otherwise km/h.</p></dd>
+<dd><p>Logical (or <code>"yes"</code>/<code>"no"</code>). When <code>TRUE</code>, the
+landfall wind speeds and the <code>WindSpeedVulnerabilities</code> wind speeds are
+in mph; otherwise km/h. <code>MinimumWindSpeedforDamage</code> is in km/h either way.</p></dd>
 
       <dt><code>HurricaneRandomNumberSeed</code></dt>
 <dd><p>Optional integer. Seed for the
@@ -209,12 +210,15 @@ Core RNG. Omit to fall back to the Core seed.</p></dd>
 
       <dt><code>StormOccurrenceProbabilities</code></dt>
 <dd><p><code>data.frame</code> with columns
-<code>Storms</code> (integer) and <code>Probability</code> (numeric); the probabilities
-must sum to <code>1.0</code>.</p></dd>
+<code>Storms</code> (whole numbers, <code>0, 1, 2, ...</code> in order) and <code>Probability</code>
+(numeric); the probabilities must sum to <code>1.0</code>. LANDIS-II counts storms
+by row, so other <code>Storms</code> values warn.</p></dd>
 
       <dt><code>LowBoundLandfallWindSpeed, ModeLandfallWindSpeed, HighBoundLandfallWindSpeed</code></dt>
-<dd><p>Numeric. Landfall wind-speed distribution parameters (units per
-<code>InputUnitsEnglish</code>).</p></dd>
+<dd><p>Whole numbers. Landfall wind-speed distribution parameters (units per
+<code>InputUnitsEnglish</code>). <code>ModeLandfallWindSpeed</code> must be at least
+<code>LowBoundLandfallWindSpeed</code>, and <code>HighBoundLandfallWindSpeed</code> far
+enough above it that LANDIS-II's draw can return a speed.</p></dd>
 
       <dt><code>CoastalSlope</code></dt>
 <dd><p>Numeric. Slope factor relative to landscape.</p></dd>
@@ -231,12 +235,14 @@ storm-centre coordinates.</p></dd>
 deviation of storm direction (degrees).</p></dd>
 
       <dt><code>MinimumWindSpeedforDamage</code></dt>
-<dd><p>Numeric. Damage threshold; should
-match the smallest wind threshold in <code>WindSpeedVulnerabilities</code>.</p></dd>
+<dd><p>Whole number. Damage threshold, in km/h
+even when <code>InputUnitsEnglish</code> is <code>TRUE</code> (LANDIS-II does not convert it);
+LANDIS-II lowers it to the smallest wind speed in
+<code>WindSpeedVulnerabilities</code>.</p></dd>
 
       <dt><code>ExposureMaps</code></dt>
-<dd><p><code>data.frame</code> with columns <code>Degree</code> (integer) and
-<code>MapName</code> (character).</p></dd>
+<dd><p><code>data.frame</code> with columns <code>Degree</code> (whole numbers, each
+once) and <code>MapName</code> (character); at least one row.</p></dd>
 
       <dt><code>WindSpeedVulnerabilities</code></dt>
 <dd><p>List of <code>WindSpeedVulnerability</code>
@@ -248,8 +254,10 @@ the literal <code>{timestep}</code>. Including <code>{stormNumber}</code> is rec
 so per-storm maps within a timestep do not overwrite one another.</p></dd>
 
       <dt><code>LogFile</code></dt>
-<dd><p>Character. Relative file path for the CSV log.
-Defaults to <code>hurricane/hurricane-log.csv</code> inside the scenario directory.</p></dd>
+<dd><p>Character. Relative file path written to the <code>LogFile</code>
+line, which LANDIS-II requires but does not use: Hurricane always writes
+<code>hurricane-events-log.csv</code> and <code>hurricane-summary-log.csv</code> in the
+scenario directory. Defaults to <code>hurricane/hurricane-log.csv</code>.</p></dd>
 
       <dt><code>WindReductionTableCSV</code></dt>
 <dd><p>Optional character. Relative path to a

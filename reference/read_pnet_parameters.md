@@ -2,9 +2,9 @@
 
 Reads any of the PnET-Succession input files in the format the extension
 parses: the main input file, the generic, species and ecoregion
-parameter files, the Saxton and Rawls soil table and the
-disturbance-reductions table. Lines starting with `>>` and text after
-`<<` are comments.
+parameter files, the Saxton and Rawls soil table, the
+disturbance-reductions table and the output-sites file. Lines starting
+with `>>` and text after `<<` are comments.
 
 ## Usage
 
@@ -27,10 +27,13 @@ A list with elements:
 - `table`: a tibble. For files of name and value pairs (the main and
   generic files) its columns are `name` and `value`, both character,
   with names as written. For row tables (species, ecoregion, Saxton and
-  Rawls, disturbance reductions) the first column is named
-  `SpeciesCode`, `EcoregionName`, `SoilCode` or `Pool`, the others keep
-  their header names, and columns whose values are all numbers are
-  converted to double.
+  Rawls, disturbance reductions, output sites) the first column is named
+  `SpeciesCode`, `EcoregionName`, `SoilCode`, `Pool` or `Site`, the
+  others keep their header names, and columns whose values are all
+  numbers are converted to double, except those PnET-Succession reads as
+  text (e.g. `SoilType`, `ClimateFileName`) and whole-number columns
+  (e.g. `PrecipEvents`) with a value written otherwise than as a whole
+  number.
 
 ## See also
 

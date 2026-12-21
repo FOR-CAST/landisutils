@@ -7,7 +7,7 @@
 
     <a class="navbar-brand me-2" href="../index.html">landisutils</a>
 
-    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.0.192</small>
+    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.0.212</small>
 
 
     <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbar" aria-controls="navbar" aria-expanded="false" aria-label="Toggle navigation">
@@ -56,7 +56,12 @@
 
 
 <dl><dt id="arg-df">df<a class="anchor" aria-label="anchor" href="#arg-df"></a></dt>
-<dd><p>data.frame</p></dd>
+<dd><p>data.frame with columns <code>Ecoregion</code> (a fire region name, or <code>All</code>),
+<code>Season</code>, <code>WSV</code>, <code>FFMC</code>, <code>BUI</code>, <code>WindDir</code> and <code>FWIBin</code>, matched ignoring
+case. Other columns are written as they are. <code>WSV</code>, <code>FFMC</code> and <code>BUI</code> must
+be numeric, <code>WindDir</code> and <code>FWIBin</code> whole numbers, and no cell may be <code>NA</code>.
+The ranges Dynamic Fire accepts depend on which rows each fire region reads,
+so <code><a href="validate_landis_scenario.html">validate_landis_scenario()</a></code> checks them.</p></dd>
 
 
 <dt id="arg-path">path<a class="anchor" aria-label="anchor" href="#arg-path"></a></dt>

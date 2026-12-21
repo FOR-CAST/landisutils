@@ -12,7 +12,8 @@ insertHarvestReductionParameters(df)
 
 - df:
 
-  data.frame
+  data.frame, or `NULL` to write the keyword with no rows, which the
+  parser accepts.
 
 ## Value
 

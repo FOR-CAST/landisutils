@@ -9,7 +9,7 @@ parameter file at each timestep."><meta property="og:image" content="https://for
 
     <a class="navbar-brand me-2" href="../index.html">landisutils</a>
 
-    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.0.192</small>
+    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.0.212</small>
 
 
     <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbar" aria-controls="navbar" aria-expanded="false" aria-label="Toggle navigation">
@@ -62,8 +62,8 @@ parameter file at each timestep.</p>
     <div class="section level2">
     <h2 id="active-bindings">Active bindings<a class="anchor" aria-label="anchor" href="#active-bindings"></a></h2>
     <p></p><div class="r6-active-bindings"><dl><dt><code>HarvestExtensionParameterFile</code></dt>
-<dd><p>Character. Relative path to the
-wrapped harvest extension's parameter file.</p></dd>
+<dd><p>Character. Path to the
+wrapped harvest extension's parameter file, relative to <code>path</code>.</p></dd>
 
 
     <dt><code>ProcessToLaunch</code></dt>
@@ -112,8 +112,9 @@ only accepts boolean tokens here, not <code>yes</code>/<code>no</code>.</p></dd>
 <dd><p>Integer. Years between Magic Harvest invocations.</p></dd>
 
       <dt><code>HarvestExtensionParameterFile</code></dt>
-<dd><p>Character. Relative path to the
-wrapped harvest extension's parameter file (e.g. a Biomass Harvest <code>.txt</code>).</p></dd>
+<dd><p>Character. Path to the
+wrapped harvest extension's parameter file (e.g. a Biomass Harvest <code>.txt</code>),
+relative to <code>path</code>; an absolute path is written relative to <code>path</code>.</p></dd>
 
       <dt><code>ProcessToLaunch</code></dt>
 <dd><p>Character. Program name to execute

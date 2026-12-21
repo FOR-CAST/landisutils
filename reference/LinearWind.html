@@ -7,7 +7,7 @@
 
     <a class="navbar-brand me-2" href="../index.html">landisutils</a>
 
-    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.0.192</small>
+    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.0.212</small>
 
 
     <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbar" aria-controls="navbar" aria-expanded="false" aria-label="Toggle navigation">
@@ -220,7 +220,8 @@ are NOT included here; they are discovered by <code><a href="tar_landis.html">ta
       <dt><code>TornadoIntensityTable</code></dt>
 <dd><p>Numeric vector of length 5 giving the percentage of
 tornado events with maximum intensity in each class <code>0.2, 0.4, 0.6, 0.8, 1.0</code>;
-must sum to 100.</p></dd>
+must sum to exactly 100 as
+LANDIS-II adds them, in order (thirds such as <code>100 / 3</code> do not).</p></dd>
 
       <dt><code>TornadoProp</code></dt>
 <dd><p>Numeric. Proportion of events that are tornadoes (0-1);
@@ -238,23 +239,27 @@ the remainder are derechos.</p></dd>
       <dt><code>DerechoIntensityTable</code></dt>
 <dd><p>Numeric vector of length 5 giving the percentage of
 derecho events with maximum intensity in each class <code>0.2, 0.4, 0.6, 0.8, 1.0</code>;
-must sum to 100.</p></dd>
+must sum to exactly 100 as
+LANDIS-II adds them, in order (thirds such as <code>100 / 3</code> do not).</p></dd>
 
       <dt><code>PropIntensityVar</code></dt>
 <dd><p>Numeric. Variability in wind intensity within an event (0-1).</p></dd>
 
       <dt><code>WindDirectionTable</code></dt>
 <dd><p>Numeric vector of length 4 giving the percentage of events
-with primary direction <code>N-S, NE-SW, E-W, SE-NW</code>; must sum to 100.</p></dd>
+with primary direction <code>N-S, NE-SW, E-W, SE-NW</code>; must sum to exactly 100 as
+LANDIS-II adds them, in order (thirds such as <code>100 / 3</code> do not).</p></dd>
 
       <dt><code>EcoregionModifiers</code></dt>
 <dd><p><code>data.frame</code> with columns <code>Ecoregion</code>, <code>Modifier</code>
-(<code>Modifier</code> in <code>[-1, 1]</code>); optional.</p></dd>
+(<code>Modifier</code> in <code>[-1, 1]</code>), one row per ecoregion; optional.</p></dd>
 
       <dt><code>WindSeverities</code></dt>
 <dd><p><code>data.frame</code> with columns <code>Severity</code>, <code>LowerAge</code>,
-<code>UpperAge</code>, <code>WindspeedMortalityThreshold</code>; rows must be ordered by decreasing
-<code>Severity</code>. Defaults to <code><a href="defaultLinearWindSeverities.html">defaultLinearWindSeverities()</a></code>.</p></dd>
+<code>UpperAge</code>, <code>WindspeedMortalityThreshold</code>: severities 5 to 1 in that
+order, with age bands (percent of longevity) that start at 0, each
+starting where the one before ends, and the last ending at 100.
+Defaults to <code><a href="defaultLinearWindSeverities.html">defaultLinearWindSeverities()</a></code>.</p></dd>
 
       <dt><code>IntensityMapNames</code></dt>
 <dd><p>Character. File pattern for wind intensity output maps;

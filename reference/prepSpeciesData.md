@@ -23,7 +23,8 @@ prepSpeciesData(df = NULL, type = NULL, path = NULL, filename = NULL)
   - "fire": generates `.csv` version for use with fire extensions;
 
   - "succession": generates `.csv` version for use with succession
-    extensions;
+    extensions; its values are checked against the ranges Biomass
+    Succession accepts;
 
 - path:
 

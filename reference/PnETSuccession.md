@@ -162,7 +162,9 @@ Inherited methods
 
 - `StartYear`:
 
-  Integer. Climate year in which the simulation begins.
+  Integer. Climate year in which the simulation begins, from 1 to 9999.
+  Spin-up starts `StartYear - (oldest initial cohort age - 1)` years
+  earlier, so it must be at least that age.
 
 - `SeedingAlgorithm`:
 
@@ -242,6 +244,12 @@ Inherited methods
 Write extension inputs to disk, then check the parameter files it names
 against each other with
 [`check_pnet_parameters()`](https://for-cast.github.io/landisutils/reference/check_pnet_parameters.md).
+Every file named must exist, and when no `ClimateConfigFile` is used, so
+must a `ClimateFileName` that applies to every ecoregion (set in the
+generic file or in a one-row ecoregion file). The climate files found
+are registered with the others;
+[`validate_landis_scenario()`](https://for-cast.github.io/landisutils/reference/validate_landis_scenario.md)
+checks those of each active ecoregion.
 
 #### Usage
 

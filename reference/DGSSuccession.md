@@ -45,11 +45,11 @@ Other DGS Succession helpers:
 
 - `AtmosphericNSlope`:
 
-  Numeric.
+  Numeric in `[-1, 2]`.
 
 - `AtmosphericNIntercept`:
 
-  Numeric.
+  Numeric in `[-1, 2]`.
 
 - `InitialCommunities`:
 
@@ -61,7 +61,7 @@ Other DGS Succession helpers:
 
 - `Latitude`:
 
-  Numeric (degrees).
+  Numeric in `[0, 80]` (degrees).
 
 - `ShawGiplConfigFile`:
 
@@ -87,7 +87,7 @@ Other DGS Succession helpers:
 
 - `InitialMineralN`:
 
-  Numeric (g m-2).
+  Numeric in `[0, 50]` (g m-2).
 
 - `DenitrificationRate`:
 
@@ -117,7 +117,7 @@ Other DGS Succession helpers:
 
 - `ProbabilityEstablishAdjust`:
 
-  Numeric. Default `1.0`.
+  Numeric in `[0, 1]`. Default `1.0`.
 
 - `SpeciesParameters`:
 
@@ -199,15 +199,17 @@ Inherited methods
 
 - `AtmosphericNSlope`:
 
-  Numeric. Slope for the linear N-deposition model
+  Numeric in `[-1, 2]`. Slope for the linear N-deposition model
   (`Total N = AtmosphericNSlope * precipitation + AtmosphericNIntercept`).
   The user-guide prose refers to this as `AtmosNslope`, but the parser
-  keyword is `AtmosphericNSlope`.
+  keyword is `AtmosphericNSlope`. Set it and `AtmosphericNIntercept`
+  both to -1 to take N deposition from the climate library instead, or
+  both to 0 or more; `$write()` refuses any other pair.
 
 - `AtmosphericNIntercept`:
 
-  Numeric. Intercept for the linear N-deposition model. The user-guide
-  prose calls this `AtmosNinter`, but the parser keyword is
+  Numeric in `[-1, 2]`. Intercept for the linear N-deposition model. The
+  user-guide prose calls this `AtmosNinter`, but the parser keyword is
   `AtmosphericNIntercept`.
 
 - `InitialCommunities`:
@@ -221,7 +223,7 @@ Inherited methods
 
 - `Latitude`:
 
-  Numeric. Study-site latitude (degrees).
+  Numeric in `[0, 80]`. Study-site latitude (degrees).
 
 - `ShawGiplConfigFile`:
 
@@ -254,7 +256,7 @@ Inherited methods
 
 - `InitialMineralN`:
 
-  Numeric. Initial mineral N (\$g/m^2\$).
+  Numeric in `[0, 50]`. Initial mineral N (\$g/m^2\$).
 
 - `DenitrificationRate`:
 
@@ -276,7 +278,8 @@ Inherited methods
   `PropEnzymeSOM`, `PropCEnzymeProduction`, `PropNEnzymeProduction`,
   `FractDeadMicrobialBiomassSOM`, `MMConstantO2`, `DiffConstantO2`,
   `DiffConstantSOMLiquid`, `FractionVolumeO2`, `DOCFraction`,
-  `DONFraction`, `FractionLitterToDOC`.
+  `DONFraction`, `FractionLitterToDOC`. Each must be a number from 0 to
+  the parser's upper bound (e.g. 0.9 for `CarbonUseEfficiency`).
 
 - `SeedingAlgorithm`:
 
@@ -285,8 +288,8 @@ Inherited methods
 
 - `ProbabilityEstablishAdjust`:
 
-  Numeric. Multiplier applied to the probability of establishment.
-  Default `1.0`.
+  Numeric in `[0, 1]`. Multiplier applied to the probability of
+  establishment. Default `1.0`.
 
 - `SpeciesParameters`:
 
@@ -306,7 +309,8 @@ Inherited methods
   `DeadWoodReduction`, `DeadLitterReduction`, `SOMReduction`,
   `CohortWoodRemoval`, `CohortLeafRemoval`. The `SOMReduction` column is
   required by the parser even though the user guide (§2.56) does not
-  list it.
+  list it. `NULL` writes the keyword with no rows, which the parser
+  requires.
 
 ------------------------------------------------------------------------
 

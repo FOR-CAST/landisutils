@@ -11,10 +11,17 @@ case and written in upstream casing: `AmaxA`, `AmaxB`, `AmaxFrac`,
 `MossScalar`, `NSCReserve`, `O3GrowthSens`, `O3StomataSens`,
 `PreventEstablishment`, `PsnAgeRed`, `PsnTMax`, `PsnTMin`, `PsnTOpt`,
 `Q10`, `SLWDel`, `SLWmax`, `TOfol`, `TOroot`, `TOwood`. Unknown columns
-trigger an error, as do missing values and values containing whitespace.
-Columns may be left out when the generic parameters file sets them;
-`FolN`, `SLWmax`, `TOfol`, `AmaxA`, `AmaxB`, `HalfSat`, `PsnTMin`,
+trigger an error, as do missing values, values containing whitespace and
+values the extension rejects or divides by: `HalfSat`, `DNSC`,
+`CFracBiomass` and `FrActWd` must be above 0, `FracBelowG` below 1,
+`MaxLAI` above 0 or -9999, `Lifeform` must name at most one of `dark`,
+`light`, `decid`, `ground` and `open`, and `O3StomataSens` must be one
+of `Sensitive`, `Sens`, `Tolerant`, `Tol`, `Intermediate`, `Int` or
+`NA`. Columns may be left out when the generic parameters file sets
+them; `FolN`, `SLWmax`, `TOfol`, `AmaxA`, `AmaxB`, `HalfSat`, `PsnTMin`,
 `PsnTOpt`, `K` have no default and must be set in one of the two files.
+[`check_pnet_parameters()`](https://for-cast.github.io/landisutils/reference/check_pnet_parameters.md)
+checks values across the two files.
 
 ## Usage
 

@@ -3,11 +3,17 @@
 median, whiskers at whiskers, the replicates beyond them as dots), with
 each reference beside it in a column of its own, labelled with its value and
 its replicate_percentile() among the replicates. Dashed lines at the
-whiskers' ends run across the panel, so each reference reads against them."><meta property="og:description" content="One box of per-replicate values (calibration_box_stats(): quartiles and
+whiskers' ends run across the panel, labelled on its right-hand axis, so
+each reference reads against them. Each reference's label stacks away from
+the nearer line, with room added above or below the data for a reference
+beyond a line."><meta property="og:description" content="One box of per-replicate values (calibration_box_stats(): quartiles and
 median, whiskers at whiskers, the replicates beyond them as dots), with
 each reference beside it in a column of its own, labelled with its value and
 its replicate_percentile() among the replicates. Dashed lines at the
-whiskers' ends run across the panel, so each reference reads against them."><meta property="og:image" content="https://for-cast.github.io/landisutils/logo.png"></head><body>
+whiskers' ends run across the panel, labelled on its right-hand axis, so
+each reference reads against them. Each reference's label stacks away from
+the nearer line, with room added above or below the data for a reference
+beyond a line."><meta property="og:image" content="https://for-cast.github.io/landisutils/logo.png"></head><body>
     <a href="#main" class="visually-hidden-focusable">Skip to contents</a>
 
 
@@ -15,7 +21,7 @@ whiskers' ends run across the panel, so each reference reads against them."><met
 
     <a class="navbar-brand me-2" href="../index.html">landisutils</a>
 
-    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.0.192</small>
+    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.0.212</small>
 
 
     <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbar" aria-controls="navbar" aria-expanded="false" aria-label="Toggle navigation">
@@ -55,7 +61,10 @@ whiskers' ends run across the panel, so each reference reads against them."><met
 median, whiskers at <code>whiskers</code>, the replicates beyond them as dots), with
 each reference beside it in a column of its own, labelled with its value and
 its <code><a href="replicate_percentile.html">replicate_percentile()</a></code> among the replicates. Dashed lines at the
-whiskers' ends run across the panel, so each reference reads against them.</p>
+whiskers' ends run across the panel, labelled on its right-hand axis, so
+each reference reads against them. Each reference's label stacks away from
+the nearer line, with room added above or below the data for a reference
+beyond a line.</p>
     </div>
 
     <div class="section level2">
@@ -65,7 +74,12 @@ whiskers' ends run across the panel, so each reference reads against them.</p>
 <span>  references <span class="op">=</span> <span class="cn">NULL</span>,</span>
 <span>  whiskers <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="fl">0.05</span>, <span class="fl">0.95</span><span class="op">)</span>,</span>
 <span>  label <span class="op">=</span> <span class="cn">NULL</span>,</span>
-<span>  name <span class="op">=</span> <span class="st">"Simulated"</span></span>
+<span>  name <span class="op">=</span> <span class="st">"Simulated"</span>,</span>
+<span>  line_label <span class="op">=</span> <span class="cn">NULL</span>,</span>
+<span>  floor <span class="op">=</span> <span class="cn">NULL</span>,</span>
+<span>  sizes <span class="op">=</span> <span class="cn">NULL</span>,</span>
+<span>  legend <span class="op">=</span> <span class="cn">NULL</span>,</span>
+<span>  axis_label <span class="op">=</span> <span class="cn">NULL</span></span>
 <span><span class="op">)</span></span></code></pre></div>
     </div>
 
@@ -79,7 +93,10 @@ whiskers' ends run across the panel, so each reference reads against them.</p>
 
 <dt id="arg-references">references<a class="anchor" aria-label="anchor" href="#arg-references"></a></dt>
 <dd><p>Optional data frame with <code>name</code> and <code>value</code>, one row per
-reference value (a recorded value, a target), in the order to draw them.</p></dd>
+reference value (a recorded value, a target), in the order to draw them.
+Optional columns: <code>percentile</code>, the percentile to print instead of the
+computed one (<code>NA</code> leaves the percentile out of that reference's label),
+and <code>note</code>, a last line for the label (<code>NA</code> or <code>""</code> for none).</p></dd>
 
 
 <dt id="arg-whiskers">whiskers<a class="anchor" aria-label="anchor" href="#arg-whiskers"></a></dt>
@@ -94,6 +111,37 @@ default prints three significant figures. Units are the caller's.</p></dd>
 <dt id="arg-name">name<a class="anchor" aria-label="anchor" href="#arg-name"></a></dt>
 <dd><p>The label of the replicates' column.</p></dd>
 
+
+<dt id="arg-line-label">line_label<a class="anchor" aria-label="anchor" href="#arg-line-label"></a></dt>
+<dd><p>Optional function turning a whisker end into the text of
+its right-hand axis label; defaults to <code>label</code>.</p></dd>
+
+
+<dt id="arg-floor">floor<a class="anchor" aria-label="anchor" href="#arg-floor"></a></dt>
+<dd><p>Optional lower bound of the vertical axis, such as 0 for a
+quantity that cannot be negative. The axis then starts there, with no
+break below it, and room is added below it only for a reference below the
+lower line. A replicate or reference below <code>floor</code> (beyond rounding) is
+an error. Without it the axis is fitted to the data.</p></dd>
+
+
+<dt id="arg-sizes">sizes<a class="anchor" aria-label="anchor" href="#arg-sizes"></a></dt>
+<dd><p>Optional named numeric overriding the default sizes:
+<code>reference</code> (the references' points, 4.2), <code>outlier</code> (the replicates
+beyond the whiskers, 2.4) and <code>text</code> (the references' labels, 3.5).</p></dd>
+
+
+<dt id="arg-legend">legend<a class="anchor" aria-label="anchor" href="#arg-legend"></a></dt>
+<dd><p>Optional named character, <code>simulated</code> and <code>reference</code>: draws
+a one-column legend with these labels for the replicates beyond the
+whiskers and the references' points. An entry shows only when its points
+are drawn. Without it there is no legend.</p></dd>
+
+
+<dt id="arg-axis-label">axis_label<a class="anchor" aria-label="anchor" href="#arg-axis-label"></a></dt>
+<dd><p>Optional function for the left axis's labels, such as
+<code><a href="https://scales.r-lib.org/reference/label_number.html" class="external-link">scales::label_comma()</a></code>; without it, ggplot2 formats them.</p></dd>
+
 </dl></div>
     <div class="section level2">
     <h2 id="value">Value<a class="anchor" aria-label="anchor" href="#value"></a></h2>
@@ -104,6 +152,11 @@ default prints three significant figures. Units are the caller's.</p></dd>
     <p>Whether the whiskers are an acceptance range or only a spread is the
 caller's to say: a calibration that scores pooled statistics, not
 replicates, should say the box is a spread.</p>
+<p>The lines' labels are the y scale's secondary axis, so adding
+another y scale to the plot drops them; format the left axis with
+<code>axis_label</code> instead. Without <code>legend</code> the points' colours are fixed; with
+it, the plot holds a colour scale for them. <code>floor</code> needs the scales
+package.</p>
     </div>
     <div class="section level2">
     <h2 id="see-also">See also<a class="anchor" aria-label="anchor" href="#see-also"></a></h2>

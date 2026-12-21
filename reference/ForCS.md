@@ -230,11 +230,13 @@ Inherited methods
 
 - `SpinupMortalityFraction`:
 
-  (Optional) Numeric in `[0, 1)`. Extra fraction of each cohort's
+  (Optional) Numeric in `[0, 0.5]`. Extra fraction of each cohort's
   biomass removed as age-related mortality in every spin-up year (ForCS
   `CohortBiomass.ComputeAgeMortality`); lowers spun-up biomass while the
   DOM spin-up still receives its inputs. `NULL` (default) omits the
-  line, which ForCS reads as 0.
+  line, which ForCS reads as 0. A value above 0 warns: ForCS adds it
+  after capping age mortality at the cohort's biomass, so a spin-up
+  cohort near its longevity stops the run.
 
 - `OutputTables`:
 
@@ -261,7 +263,12 @@ Inherited methods
   `ReturnInterval` (integer \>= 1, years), `CycleDisturbance` and
   `LastDisturbance` (each `"fire 1"` to `"fire 5"`, or a single-word
   disturbance type). The spin-up of a listed ecoregion cycles a stand of
-  the return interval's age. `NULL` (default) omits it.
+  the return interval's age. `NULL` (default) omits it. Only ForCS
+  builds with the return-interval spin-up (its `integration/4.2.x`
+  branches) read this or `SpinUpLastDisturbanceMap`; the released ForCS
+  stops at them, so [`write()`](https://rdrr.io/r/base/write.html)
+  refuses both unless
+  `options(landisutils.forcs_return_interval_spinup = TRUE)`.
 
 - `SpinUpLastDisturbanceMap`:
 
@@ -294,7 +301,11 @@ Inherited methods
 
 - `EcoSppDOMParameters`:
 
-  `data.frame`.
+  `data.frame` with columns `Ecoregion`, `Species`, `DOMPool`,
+  `DecayRate`, `AmountT0`, `Q10`: one row per ecoregion, species and DOM
+  pool. This and the next three tables are written to CSV files, which
+  ForCS reads by column name: columns with all of these names (ignoring
+  case) are matched by name, otherwise taken in this order.
 
 - `ForCSProportions`:
 
@@ -302,19 +313,25 @@ Inherited methods
 
 - `ANPPTimeSeries`:
 
-  `data.frame`.
+  `data.frame` with columns `Year`, `Ecoregion`, `Species`, `ANPP`,
+  `ANPP-Std`, with a Year 0 row for each ecoregion and species.
 
 - `MaxBiomassTimeSeries`:
 
-  `data.frame`.
+  `data.frame` with columns `Year`, `Ecoregion`, `Species`,
+  `MaxBiomass`, with a Year 0 row for each ecoregion and species.
 
 - `EstablishProbabilities`:
 
-  `data.frame`.
+  `data.frame` with columns `Year`, `Ecoregion`, `Species`,
+  `Probability`, with a Year 0 row for each ecoregion and species.
 
 - `RootDynamics`:
 
-  `data.frame`.
+  `data.frame` with columns `Ecoregion`, `Species`, `MinABio`, `Ratio`,
+  `PropFine`, `FineTurnover`, `CoarseTurnover`, in this order: up to 5
+  rows per ecoregion and species, the first with `MinABio` 0, then
+  rising.
 
 ------------------------------------------------------------------------
 
