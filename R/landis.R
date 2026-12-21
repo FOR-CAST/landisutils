@@ -60,6 +60,28 @@ landis_replicate <- function(
 
   scenario_dir <- fs::path_real(scenario_dir)
   indices <- if (!is.null(rep_index)) as.integer(rep_index) else seq_len(as.integer(n_reps))
+
+  ## RandomNumberSeed is a uint > 0 (Library-Core v8 src/Implementation/main/EditableScenario.cs:
+  ## 236-239); R writes it as an integer, so the last replicate's seed must also fit one.
+  if (!is.null(base_seed)) {
+    ok <- length(base_seed) == 1L &&
+      is.numeric(base_seed) &&
+      is.finite(base_seed) &&
+      base_seed == round(base_seed) &&
+      base_seed >= 1 &&
+      as.numeric(base_seed) + max(indices) - 1 <= .Machine$integer.max
+    if (!ok) {
+      stop(
+        "base_seed must be a whole number from 1 to ",
+        .Machine$integer.max - max(indices) + 1,
+        " for ",
+        max(indices),
+        " replicates, not ",
+        deparse1(base_seed),
+        call. = FALSE
+      )
+    }
+  }
   rep_dirs <- fs::path(scenario_dir, sprintf("rep%02d", indices))
 
   if (is.null(files)) {

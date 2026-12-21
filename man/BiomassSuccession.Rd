@@ -67,7 +67,7 @@ One of \code{"WardSeedDispersal"}, \code{"NoDispersal"}, \code{"UniversalDispers
 
     \item{\code{FireReductionParameters}}{\code{data.frame}.}
 
-    \item{\code{HarvestReductionParameters}}{\code{data.frame}.}
+    \item{\code{HarvestReductionParameters}}{\code{data.frame}, or \code{NULL} for no rows.}
   }
   \if{html}{\out{</div>}}
 }
@@ -127,7 +127,8 @@ One of \code{"WardSeedDispersal"}, \code{"NoDispersal"}, \code{"UniversalDispers
       \item{\code{EcoregionParameters}}{\code{data.frame}.}
       \item{\code{SpeciesEcoregionDataFile}}{Character. Relative file path.}
       \item{\code{FireReductionParameters}}{\code{data.frame}.}
-      \item{\code{HarvestReductionParameters}}{\code{data.frame}.}
+      \item{\code{HarvestReductionParameters}}{\code{data.frame}. \code{NULL} writes the keyword
+with no rows, which the parser accepts.}
     }
     \if{html}{\out{</div>}}
   }

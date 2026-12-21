@@ -9,7 +9,8 @@ insertDGSHarvestReductionParameters(df)
 \arguments{
 \item{df}{\code{data.frame} with columns \code{PrescriptionName}, \code{DeadWoodReduction},
 \code{DeadLitterReduction}, \code{SOMReduction}, \code{CohortWoodRemoval},
-\code{CohortLeafRemoval}.}
+\code{CohortLeafRemoval}. \code{NULL} writes the keyword with no rows, which the
+parser requires.}
 }
 \value{
 Character string(s) to write to the suitable LANDIS-II input file.

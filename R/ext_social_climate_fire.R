@@ -182,6 +182,7 @@ SocialClimateFire <- R6Class(
         !is.null(self$AccidentalIgnitionsMap),
         !is.null(self$LightningIgnitionsMap),
         !is.null(self$RxIgnitionsMap),
+        !is.null(self$AccidentalSuppressionMap),
         !is.null(self$LightningSuppressionMap),
         !is.null(self$RxSuppressionMap),
         !is.null(self$GroundSlopeMap),
@@ -190,8 +191,6 @@ SocialClimateFire <- R6Class(
         !is.null(self$LightningIgnitionsCoeffs),
         !is.null(self$AccidentalIgnitionsCoeffs),
         !is.null(self$IgnitionDistribution),
-        !is.null(self$LightningIgnitionsBinomialCoeffs),
-        !is.null(self$AccidentalIgnitionsBinomialCoeffs),
         !is.null(self$MaximumFineFuels),
         !is.null(self$MaximumRxWindSpeed),
         !is.null(self$MaximumRxFireIntensity),
@@ -210,6 +209,43 @@ SocialClimateFire <- R6Class(
         !is.null(self$Suppression_CSV_File),
         !is.null(self$DeadWoodTable)
       )
+
+      ## the binomial lines are read only after `IgnitionDistribution ZeroInflatedPoisson`; after
+      ## Poisson the parser expects MaximumFineFuels next (InputParameterParser.cs:289-315)
+      zip <- identical(self$IgnitionDistribution, "ZeroInflatedPoisson")
+      binom <- c(self$LightningIgnitionsBinomialCoeffs, self$AccidentalIgnitionsBinomialCoeffs)
+      if (zip && !(length(binom) == 4L && all(is.finite(binom)))) {
+        stop(
+          "IgnitionDistribution ZeroInflatedPoisson needs LightningIgnitionsBinomialCoeffs and ",
+          "AccidentalIgnitionsBinomialCoeffs, 2 finite numbers each",
+          call. = FALSE
+        )
+      }
+      if (!zip && any(!is.na(binom))) {
+        warning(
+          "IgnitionDistribution is Poisson, so the binomial coefficients are not written: Social ",
+          "Climate Fire reads them only under ZeroInflatedPoisson",
+          call. = FALSE
+        )
+      }
+      ## prescribed fires start on days `RxFirstDayFire` to `RxLastDayFire - 1` of 0 to 363
+      ## (PlugIn.cs:47, 312-321); a window with no such day gives none, with no message
+      first <- self$FirstDayRxFires
+      last <- self$LastDayRxFires
+      if (self$NumberRxAnnualFires > 0 && max(first, 0) >= min(last, 364)) {
+        warning(
+          sprintf(
+            paste0(
+              "FirstDayRxFires (%s) and LastDayRxFires (%s) leave no day for prescribed fires: ",
+              "Social Climate Fire starts them on days FirstDayRxFires to LastDayRxFires - 1, of ",
+              "days 0 to 363"
+            ),
+            first,
+            last
+          ),
+          call. = FALSE
+        )
+      }
 
       writeLines(
         c(
@@ -262,26 +298,30 @@ SocialClimateFire <- R6Class(
 
           insertValue("IgnitionDistribution", self$IgnitionDistribution, blank_line = TRUE),
 
-          insertValue(
-            "LightningIgnitionsBinomialB0",
-            self$LightningIgnitionsBinomialCoeffs[1],
-            blank_line = FALSE
-          ),
-          insertValue(
-            "LightningIgnitionsBinomialB1",
-            self$LightningIgnitionsBinomialCoeffs[2],
-            blank_line = FALSE
-          ),
-          insertValue(
-            "AccidentalIgnitionsBinomialB0",
-            self$AccidentalIgnitionsBinomialCoeffs[1],
-            blank_line = FALSE
-          ),
-          insertValue(
-            "AccidentalIgnitionsBinomialB1",
-            self$AccidentalIgnitionsBinomialCoeffs[2],
-            blank_line = FALSE
-          ),
+          if (zip) {
+            c(
+              insertValue(
+                "LightningIgnitionsBinomialB0",
+                self$LightningIgnitionsBinomialCoeffs[1],
+                blank_line = FALSE
+              ),
+              insertValue(
+                "LightningIgnitionsBinomialB1",
+                self$LightningIgnitionsBinomialCoeffs[2],
+                blank_line = FALSE
+              ),
+              insertValue(
+                "AccidentalIgnitionsBinomialB0",
+                self$AccidentalIgnitionsBinomialCoeffs[1],
+                blank_line = FALSE
+              ),
+              insertValue(
+                "AccidentalIgnitionsBinomialB1",
+                self$AccidentalIgnitionsBinomialCoeffs[2],
+                blank_line = FALSE
+              )
+            )
+          },
 
           insertValue("MaximumFineFuels", self$MaximumFineFuels),
 
@@ -425,6 +465,9 @@ SocialClimateFire <- R6Class(
       if (missing(value)) {
         return(private$.TimeZeroPET)
       } else {
+        if (!identical(is.na(value), TRUE)) {
+          .checkValue(value, "TimeZeroPET")
+        }
         private$.TimeZeroPET <- value
       }
     },
@@ -434,6 +477,9 @@ SocialClimateFire <- R6Class(
       if (missing(value)) {
         return(private$.TimeZeroCWD)
       } else {
+        if (!identical(is.na(value), TRUE)) {
+          .checkValue(value, "TimeZeroCWD")
+        }
         private$.TimeZeroCWD <- value
       }
     },
@@ -462,15 +508,11 @@ SocialClimateFire <- R6Class(
       if (missing(value)) {
         return(private$.DynamicAccidentalIgnitionMaps)
       } else {
-        ## is.na() of a data.frame is a matrix, which `||` refuses, so test it only on a non-table
-        if (is.null(value) || (!is.data.frame(value) && is.na(value))) {
-          value <- data.frame(Year = integer(0), FileName = character(0))
-        } else {
-          stopifnot(inherits(value, "data.frame"))
-        }
-        value$FileName <- .relPath(value$FileName, self$path)
-
-        private$.DynamicAccidentalIgnitionMaps <- value
+        private$.DynamicAccidentalIgnitionMaps <- .scfDynamicMaps(
+          value,
+          self$path,
+          "DynamicAccidentalIgnitionMaps"
+        )
       }
     },
 
@@ -489,15 +531,11 @@ SocialClimateFire <- R6Class(
       if (missing(value)) {
         return(private$.DynamicLightningIgnitionMaps)
       } else {
-        ## is.na() of a data.frame is a matrix, which `||` refuses, so test it only on a non-table
-        if (is.null(value) || (!is.data.frame(value) && is.na(value))) {
-          value <- data.frame(Year = integer(0), FileName = character(0))
-        } else {
-          stopifnot(inherits(value, "data.frame"))
-        }
-        value$FileName <- .relPath(value$FileName, self$path)
-
-        private$.DynamicLightningIgnitionMaps <- value
+        private$.DynamicLightningIgnitionMaps <- .scfDynamicMaps(
+          value,
+          self$path,
+          "DynamicLightningIgnitionMaps"
+        )
       }
     },
 
@@ -516,15 +554,7 @@ SocialClimateFire <- R6Class(
       if (missing(value)) {
         return(private$.DynamicRxIgnitionMaps)
       } else {
-        ## is.na() of a data.frame is a matrix, which `||` refuses, so test it only on a non-table
-        if (is.null(value) || (!is.data.frame(value) && is.na(value))) {
-          value <- data.frame(Year = integer(0), FileName = character(0))
-        } else {
-          stopifnot(inherits(value, "data.frame"))
-        }
-        value$FileName <- .relPath(value$FileName, self$path)
-
-        private$.DynamicRxIgnitionMaps <- value
+        private$.DynamicRxIgnitionMaps <- .scfDynamicMaps(value, self$path, "DynamicRxIgnitionMaps")
       }
     },
 
@@ -561,15 +591,11 @@ SocialClimateFire <- R6Class(
       if (missing(value)) {
         return(private$.DynamicAccidentalSuppressionMaps)
       } else {
-        ## is.na() of a data.frame is a matrix, which `||` refuses, so test it only on a non-table
-        if (is.null(value) || (!is.data.frame(value) && is.na(value))) {
-          value <- data.frame(Year = integer(0), FileName = character(0))
-        } else {
-          stopifnot(inherits(value, "data.frame"))
-        }
-        value$FileName <- .relPath(value$FileName, self$path)
-
-        private$.DynamicAccidentalSuppressionMaps <- value
+        private$.DynamicAccidentalSuppressionMaps <- .scfDynamicMaps(
+          value,
+          self$path,
+          "DynamicAccidentalSuppressionMaps"
+        )
       }
     },
 
@@ -605,7 +631,7 @@ SocialClimateFire <- R6Class(
       if (missing(value)) {
         return(private$.LightningIgnitionsCoeffs)
       } else {
-        stopifnot(length(value) == 2L)
+        .checkCoeffs(value, "LightningIgnitionsCoeffs", 2L)
 
         private$.LightningIgnitionsCoeffs <- value
       }
@@ -616,7 +642,7 @@ SocialClimateFire <- R6Class(
       if (missing(value)) {
         return(private$.AccidentalIgnitionsCoeffs)
       } else {
-        stopifnot(length(value) == 2L)
+        .checkCoeffs(value, "AccidentalIgnitionsCoeffs", 2L)
 
         private$.AccidentalIgnitionsCoeffs <- value
       }
@@ -641,7 +667,7 @@ SocialClimateFire <- R6Class(
       if (missing(value)) {
         return(private$.LightningIgnitionsBinomialCoeffs)
       } else {
-        stopifnot(length(value) == 2L)
+        .checkCoeffs(value, "LightningIgnitionsBinomialCoeffs", 2L, na_ok = TRUE)
 
         private$.LightningIgnitionsBinomialCoeffs <- value
       }
@@ -652,7 +678,7 @@ SocialClimateFire <- R6Class(
       if (missing(value)) {
         return(private$.AccidentalIgnitionsBinomialCoeffs)
       } else {
-        stopifnot(length(value) == 2L)
+        .checkCoeffs(value, "AccidentalIgnitionsBinomialCoeffs", 2L, na_ok = TRUE)
 
         private$.AccidentalIgnitionsBinomialCoeffs <- value
       }
@@ -663,6 +689,15 @@ SocialClimateFire <- R6Class(
       if (missing(value)) {
         return(private$.MaximumFineFuels)
       } else {
+        ## fine fuels are divided by it (FireEvent.cs:271-274), and 0 gives Inf or NaN
+        ok <- is.null(value) || (is.numeric(value) && length(value) == 1L && is.finite(value))
+        if (!ok || (!is.null(value) && value <= 0)) {
+          stop(
+            "MaximumFineFuels must be a number above 0 (fine fuels are divided by it); got ",
+            paste(format(value), collapse = ", "),
+            call. = FALSE
+          )
+        }
         private$.MaximumFineFuels <- value
       }
     },
@@ -672,6 +707,7 @@ SocialClimateFire <- R6Class(
       if (missing(value)) {
         return(private$.MaximumRxWindSpeed)
       } else {
+        .checkValue(value, "MaximumRxWindSpeed")
         private$.MaximumRxWindSpeed <- value
       }
     },
@@ -681,7 +717,11 @@ SocialClimateFire <- R6Class(
       if (missing(value)) {
         return(private$.MaximumRxFireWeatherIndex)
       } else {
-        private$.MaximumRxFireWeatherIndex <- value %||% NA_real_
+        value <- value %||% NA_real_
+        if (!identical(is.na(value), TRUE)) {
+          .checkValue(value, "MaximumRxFireWeatherIndex")
+        }
+        private$.MaximumRxFireWeatherIndex <- value
       }
     },
 
@@ -690,7 +730,11 @@ SocialClimateFire <- R6Class(
       if (missing(value)) {
         return(private$.MinimumRxFireWeatherIndex)
       } else {
-        private$.MinimumRxFireWeatherIndex <- value %||% NA_real_
+        value <- value %||% NA_real_
+        if (!identical(is.na(value), TRUE)) {
+          .checkValue(value, "MinimumRxFireWeatherIndex")
+        }
+        private$.MinimumRxFireWeatherIndex <- value
       }
     },
 
@@ -699,7 +743,11 @@ SocialClimateFire <- R6Class(
       if (missing(value)) {
         return(private$.MaximumRxTemperature)
       } else {
-        private$.MaximumRxTemperature <- value %||% NA_real_
+        value <- value %||% NA_real_
+        if (!identical(is.na(value), TRUE)) {
+          .checkValue(value, "MaximumRxTemperature")
+        }
+        private$.MaximumRxTemperature <- value
       }
     },
 
@@ -708,7 +756,11 @@ SocialClimateFire <- R6Class(
       if (missing(value)) {
         return(private$.MinimumRxRelativeHumidity)
       } else {
-        private$.MinimumRxRelativeHumidity <- value %||% NA_real_
+        value <- value %||% NA_real_
+        if (!identical(is.na(value), TRUE)) {
+          .checkValue(value, "MinimumRxRelativeHumidity")
+        }
+        private$.MinimumRxRelativeHumidity <- value
       }
     },
 
@@ -717,6 +769,22 @@ SocialClimateFire <- R6Class(
       if (missing(value)) {
         return(private$.MaximumRxFireIntensity)
       } else {
+        ## a prescribed fire's intensity, 1 to 10, is capped at `(byte) RxMaxFireIntensity`
+        ## (FireEvent.cs:350-353): the run goes on with any value, so one outside 1 to 10 warns
+        .checkValue(value, "MaximumRxFireIntensity", whole = TRUE)
+        if (!is.null(value) && (value < 1 || value > 10)) {
+          warning(
+            sprintf(
+              paste0(
+                "MaximumRxFireIntensity of %s is outside 1 to 10, the range of fire intensity: ",
+                "Social Climate Fire caps prescribed fires at %s (it keeps the value in a byte)"
+              ),
+              format(value),
+              format(value %% 256)
+            ),
+            call. = FALSE
+          )
+        }
         private$.MaximumRxFireIntensity <- value
       }
     },
@@ -726,6 +794,7 @@ SocialClimateFire <- R6Class(
       if (missing(value)) {
         return(private$.NumberRxAnnualFires)
       } else {
+        .checkValue(value, "NumberRxAnnualFires", whole = TRUE)
         private$.NumberRxAnnualFires <- value
       }
     },
@@ -735,6 +804,7 @@ SocialClimateFire <- R6Class(
       if (missing(value)) {
         return(private$.NumberRxDailyFires)
       } else {
+        .checkValue(value, "NumberRxDailyFires", whole = TRUE)
         private$.NumberRxDailyFires <- value
       }
     },
@@ -744,6 +814,7 @@ SocialClimateFire <- R6Class(
       if (missing(value)) {
         return(private$.FirstDayRxFires)
       } else {
+        .checkValue(value, "FirstDayRxFires", whole = TRUE)
         private$.FirstDayRxFires <- value
       }
     },
@@ -753,15 +824,17 @@ SocialClimateFire <- R6Class(
       if (missing(value)) {
         return(private$.LastDayRxFires)
       } else {
+        .checkValue(value, "LastDayRxFires", whole = TRUE)
         private$.LastDayRxFires <- value
       }
     },
 
-    #' @field TargetRxSize Real. Maximum size for prescribed fire ($ha$).
+    #' @field TargetRxSize Integer. Maximum size for prescribed fire ($ha$).
     TargetRxSize = function(value) {
       if (missing(value)) {
         return(private$.TargetRxSize)
       } else {
+        .checkValue(value, "TargetRxSize", whole = TRUE)
         private$.TargetRxSize <- value
       }
     },
@@ -784,7 +857,7 @@ SocialClimateFire <- R6Class(
       if (missing(value)) {
         return(private$.MaximumSpreadAreaCoeffs)
       } else {
-        stopifnot(length(value) == 3L)
+        .checkCoeffs(value, "MaximumSpreadAreaCoeffs", 3L)
 
         private$.MaximumSpreadAreaCoeffs <- value
       }
@@ -795,7 +868,7 @@ SocialClimateFire <- R6Class(
       if (missing(value)) {
         return(private$.SpreadProbabilityCoeffs)
       } else {
-        stopifnot(length(value) == 4L)
+        .checkCoeffs(value, "SpreadProbabilityCoeffs", 4L)
 
         private$.SpreadProbabilityCoeffs <- value
       }
@@ -806,7 +879,7 @@ SocialClimateFire <- R6Class(
       if (missing(value)) {
         return(private$.SiteMortalityCoeffs)
       } else {
-        stopifnot(length(value) == 7L)
+        .checkCoeffs(value, "SiteMortalityCoeffs", 7L)
 
         private$.SiteMortalityCoeffs <- value
       }
@@ -817,7 +890,7 @@ SocialClimateFire <- R6Class(
       if (missing(value)) {
         return(private$.CohortMortalityCoeffs)
       } else {
-        stopifnot(length(value) == 3L)
+        .checkCoeffs(value, "CohortMortalityCoeffs", 3L)
 
         private$.CohortMortalityCoeffs <- value
       }
@@ -828,6 +901,7 @@ SocialClimateFire <- R6Class(
       if (missing(value)) {
         return(private$.LadderFuelMaxAge)
       } else {
+        .checkValue(value, "LadderFuelMaxAge", whole = TRUE)
         private$.LadderFuelMaxAge <- value
       }
     },
@@ -837,15 +911,16 @@ SocialClimateFire <- R6Class(
       if (missing(value)) {
         return(private$.LadderFuelSpeciesList)
       } else {
-        private$.LadderFuelSpeciesList <- value
+        private$.LadderFuelSpeciesList <- .checkLadderFuelSpecies(value)
       }
     },
 
-    #' @field SuppressionMaxWindSpeed Real. Maximum wind speed ($m/s$) for fire suppression.
+    #' @field SuppressionMaxWindSpeed Integer. Maximum wind speed ($m/s$) for fire suppression.
     SuppressionMaxWindSpeed = function(value) {
       if (missing(value)) {
         return(private$.SuppressionMaxWindSpeed)
       } else {
+        .checkValue(value, "SuppressionMaxWindSpeed", whole = TRUE)
         private$.SuppressionMaxWindSpeed <- value
       }
     },
@@ -865,7 +940,7 @@ SocialClimateFire <- R6Class(
         return(private$.DeadWoodTable)
       } else {
         if (is.data.frame(value)) {
-          stopifnot(ncol(value) == 2L)
+          value <- .checkDeadWoodTable(value)
         } else if (is.null(value) || is.na(value)) {
           value <- data.frame(Species = character(0), Age = integer(0))
         } else {
@@ -880,7 +955,11 @@ SocialClimateFire <- R6Class(
 
 #' Prepare `Suppression_CSV_File` for Social-Climate-Fire extension
 #'
-#' @param df data.frame corresponding to `Suppression_CSV_File` table
+#' @param df data.frame corresponding to `Suppression_CSV_File` table, with the columns
+#'   `IgnitionType` (`Accidental`, `Lightning`, `Rx` or `Prescribed`), `MapCode` (0 to 3),
+#'   `FWI_Break_1`, `FWI_Break_2`, `Suppress_Category_0`, `Suppress_Category_1` and
+#'   `Suppress_Category_2` (percent, 0 to 100), in any order and any case. Each ignition type and
+#'   map code pair is listed once.
 #'
 #' @template param_path
 #'
@@ -892,10 +971,16 @@ SocialClimateFire <- R6Class(
 #'
 #' @export
 prepSuppression_CSV_File <- function(df, path, filename = "suppression.csv") {
-  stopifnot(ncol(df) == 7L, all(dplyr::pull(df, 1) %in% c("Accidental", "Lightning", "Rx")))
+  .checkSuppressionTable(df)
+  df <- as.data.frame(df) ## data.table's `[` does not select columns by a variable
 
+  ## the FWI breaks are doubles, so each is written with a decimal point (see .as_landis_double());
+  ## only the other text columns are quoted
+  brk <- match(c("fwi_break_1", "fwi_break_2"), tolower(names(df)))
+  quote <- which(vapply(df, function(x) is.character(x) || is.factor(x), logical(1)))
+  df[brk] <- lapply(df[brk], function(x) .as_landis_double(as.numeric(as.character(x))))
   file <- file.path(path, filename)
-  write.csv(df, file, row.names = FALSE)
+  write.csv(df, file, row.names = FALSE, quote = setdiff(quote, brk))
 
   return(file)
 }
@@ -935,9 +1020,193 @@ insertDeadWoodTable <- function(df = NULL) {
 
   c(
     glue::glue("DeadWoodTable"),
-    apply(df, 1, function(x) {
-      glue::glue_collapse(x, sep = "    ")
-    }),
+    .landisTableLines(df, ints = names(df)[2L], subject = "DeadWoodTable"),
     glue::glue("") ## add blank line after each item group
   )
+}
+
+## `n` coefficients, each read as a double by ReadVar (InputParameterParser.cs:273-287, 375-441):
+## finite numbers, or with `na_ok`, all NA (the binomial pair, which Poisson does not read). NULL is
+## an unset field, which write() refuses where it is required.
+.checkCoeffs <- function(value, name, n, na_ok = FALSE) {
+  if (is.null(value) || (na_ok && length(value) == n && all(is.na(value)))) {
+    return(invisible(value))
+  }
+  if (!is.numeric(value) || length(value) != n || !all(is.finite(value))) {
+    stop(
+      name,
+      " must be ",
+      n,
+      " finite numbers; got ",
+      paste(format(value, trim = TRUE), collapse = ", "),
+      call. = FALSE
+    )
+  }
+  invisible(value)
+}
+
+## A Social Climate Fire map table, which the parser reads as Dynamic Fire reads its own
+## (InputParameterParser.cs:84, 127, 170, 221): each Year above the one before it, from 0. NULL or
+## NA is an empty table.
+.scfDynamicMaps <- function(value, path, field) {
+  if (is.null(value) || (!is.data.frame(value) && length(value) == 1L && is.na(value))) {
+    value <- data.frame(Year = integer(0), FileName = character(0))
+  }
+  .dynamicFileTable(value, path, field)
+}
+
+## LadderFuelSpeciesList as the parser reads it (InputParameterParser.cs:447-472): names split on
+## white space, each once. Returns the split names; NULL is an unset field.
+.checkLadderFuelSpecies <- function(x) {
+  if (is.null(x)) {
+    return(NULL)
+  }
+  x <- as.character(x)
+  probs <- .landisProblems()
+  probs$add(is.na(x), "species must not be NA", paste("item", seq_along(x)))
+  probs$stop_if_any("LadderFuelSpeciesList")
+  sp <- unlist(strsplit(trimws(x), "[[:space:]]+"))
+  probs$add(
+    duplicated(sp),
+    "species listed more than once (Social Climate Fire stops with \"appears more than once\")",
+    sp
+  )
+  probs$stop_if_any("LadderFuelSpeciesList")
+  sp
+}
+
+## DeadWoodTable rows as the parser reads them, by position (InputParameterParser.cs:516-540): a
+## one-word species, then a whole minimum age. Every row is kept, and a killed cohort counts as dead
+## wood once for each row it matches (FireEvent.cs:426-433), so a repeated species warns; so does an
+## age below 0, which counts every cohort, as 0 does. Each age must also be below the species'
+## longevity (DeadWood.cs:61-72), which needs the species file: validate_landis_scenario() checks it.
+.checkDeadWoodTable <- function(df) {
+  if (!is.data.frame(df) || ncol(df) != 2L) {
+    stop("DeadWoodTable must have 2 columns: species and minimum age", call. = FALSE)
+  }
+  sp <- as.character(df[[1L]])
+  raw <- as.character(df[[2L]])
+  age <- suppressWarnings(as.numeric(raw))
+  probs <- .landisProblems()
+  probs$add(
+    is.na(sp) | !grepl("^[^[:space:]]+$", sp),
+    "species must be one word",
+    paste0("'", sp, "'")
+  )
+  probs$add(!is.finite(age) | age != round(age), "Age must be a whole number", sp, raw)
+  probs$stop_if_any("DeadWoodTable")
+  warn <- .landisProblems()
+  warn$add(
+    duplicated(sp),
+    paste(
+      "DeadWoodTable lists a species more than once, so Social Climate Fire counts each killed",
+      "cohort as dead wood once per row it matches"
+    ),
+    sp
+  )
+  warn$add(
+    age < 0,
+    "DeadWoodTable ages below 0 count every cohort of the species, as 0 does",
+    sp,
+    raw
+  )
+  for (m in warn$messages()) {
+    warning(m, call. = FALSE)
+  }
+  df
+}
+
+## The suppression CSV as Social Climate Fire reads it (InputParameterParser.cs:480-501): by column
+## name, ignoring case, so other columns are ignored. MapCode is a whole number from 0 to 3, the FWI
+## breaks 0 or more, and the categories whole numbers from 0 to 100 (SuppressionTable.cs:55-131);
+## the rest is .suppressionRowChecks().
+.checkSuppressionTable <- function(df) {
+  cols <- c(
+    "IgnitionType",
+    "MapCode",
+    "FWI_Break_1",
+    "FWI_Break_2",
+    paste0("Suppress_Category_", 0:2)
+  )
+  if (!is.data.frame(df)) {
+    stop("Suppression table must be a data.frame", call. = FALSE)
+  }
+  given <- tolower(names(df))
+  n <- vapply(tolower(cols), function(x) sum(given == x), 1L)
+  if (any(n != 1L)) {
+    stop(
+      "Suppression table must have each of the columns ",
+      paste(cols, collapse = ", "),
+      " once, in any case (Social Climate Fire reads them by name)",
+      if (any(n == 0L)) paste0("; missing: ", paste(cols[n == 0L], collapse = ", ")),
+      if (any(n > 1L)) paste0("; given more than once: ", paste(cols[n > 1L], collapse = ", ")),
+      call. = FALSE
+    )
+  }
+  col <- function(x) as.character(df[[match(tolower(x), given)]])
+  id <- paste("row", seq_len(nrow(df)))
+  probs <- .landisProblems()
+  range <- function(x, lo, hi = Inf, whole = FALSE) {
+    v <- suppressWarnings(as.numeric(col(x)))
+    ok <- is.finite(v) & v >= lo & v <= hi & (!whole | v == round(v))
+    what <- paste0(" must be ", if (whole) "a whole number" else "a number", .rangeText(lo, hi))
+    probs$add(!ok, paste0(x, what), id, col(x))
+    ifelse(ok, v, NA)
+  }
+  code <- range("MapCode", 0, 3, whole = TRUE)
+  b1 <- range("FWI_Break_1", 0)
+  b2 <- range("FWI_Break_2", 0)
+  for (x in cols[5:7]) {
+    range(x, 0, 100, whole = TRUE)
+  }
+  rows <- .suppressionRowChecks(col("IgnitionType"), code, b1, b2, id, col("MapCode"))
+  msgs <- c(probs$messages(), rows$problems)
+  if (length(msgs) > 0L) {
+    stop(
+      "Suppression table that LANDIS-II would reject:\n",
+      paste0("  ", msgs, collapse = "\n"),
+      call. = FALSE
+    )
+  }
+  for (m in rows$warnings) {
+    warning(m, call. = FALSE)
+  }
+  invisible(df)
+}
+
+## The checks of a suppression table's rows that its column types do not cover, shared with
+## validate_landis_scenario(): IgnitionType is Accidental, Lightning, Rx or Prescribed, in any case
+## (IgnitionTypeParse(), InputParameterParser.cs:675-685); rows are keyed by ignition type and map
+## code (:497-499), so a repeated pair stops the run; and a first FWI break above the second leaves
+## Suppress_Category_1 unused (FireEvent.cs:504-512), which warns. `code`, `b1` and `b2` are numbers,
+## NA where invalid, and `raw` the map codes as given. Returns the problems, the warnings, and each
+## row's key as Social Climate Fire computes it, MapCode + 10 x ignition type (Accidental 0,
+## Lightning 1, Rx 2; FireEvent.cs:14-19), NA where invalid.
+.suppressionRowChecks <- function(type, code, b1, b2, id, raw = code) {
+  type <- as.character(type)
+  t <- tolower(type)
+  t[t %in% "prescribed"] <- "rx"
+  index <- match(t, c("accidental", "lightning", "rx")) - 1L
+  probs <- .landisProblems()
+  probs$add(
+    is.na(index),
+    "IgnitionType must be Accidental, Lightning, Rx or Prescribed, in any case",
+    id,
+    type
+  )
+  key <- code + 10 * index
+  probs$add(
+    !is.na(key) & duplicated(key),
+    "each IgnitionType and MapCode pair must be listed once",
+    id,
+    paste(type, raw)
+  )
+  warn <- .landisProblems()
+  warn$add(
+    b1 > b2,
+    "FWI_Break_1 above FWI_Break_2, so Social Climate Fire never uses Suppress_Category_1",
+    id,
+    paste(b1, ">", b2)
+  )
+  list(problems = probs$messages(), warnings = warn$messages(), keys = key)
 }

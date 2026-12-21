@@ -135,7 +135,8 @@ are NOT included here; they are discovered by \code{\link[=tar_landis]{tar_landi
       \item{\code{TornadoWidth}}{Numeric. Mean width of tornado events (km).}
       \item{\code{TornadoIntensityTable}}{Numeric vector of length 5 giving the percentage of
 tornado events with maximum intensity in each class \verb{0.2, 0.4, 0.6, 0.8, 1.0};
-must sum to 100.}
+must sum to exactly 100 as
+LANDIS-II adds them, in order (thirds such as \code{100 / 3} do not).}
       \item{\code{TornadoProp}}{Numeric. Proportion of events that are tornadoes (0-1);
 the remainder are derechos.}
       \item{\code{DerechoLengthLambda}}{Numeric. Weibull lambda for derecho event length (km).}
@@ -143,15 +144,19 @@ the remainder are derechos.}
       \item{\code{DerechoWidth}}{Numeric. Mean width of derecho events (km).}
       \item{\code{DerechoIntensityTable}}{Numeric vector of length 5 giving the percentage of
 derecho events with maximum intensity in each class \verb{0.2, 0.4, 0.6, 0.8, 1.0};
-must sum to 100.}
+must sum to exactly 100 as
+LANDIS-II adds them, in order (thirds such as \code{100 / 3} do not).}
       \item{\code{PropIntensityVar}}{Numeric. Variability in wind intensity within an event (0-1).}
       \item{\code{WindDirectionTable}}{Numeric vector of length 4 giving the percentage of events
-with primary direction \verb{N-S, NE-SW, E-W, SE-NW}; must sum to 100.}
+with primary direction \verb{N-S, NE-SW, E-W, SE-NW}; must sum to exactly 100 as
+LANDIS-II adds them, in order (thirds such as \code{100 / 3} do not).}
       \item{\code{EcoregionModifiers}}{\code{data.frame} with columns \code{Ecoregion}, \code{Modifier}
-(\code{Modifier} in \verb{[-1, 1]}); optional.}
+(\code{Modifier} in \verb{[-1, 1]}), one row per ecoregion; optional.}
       \item{\code{WindSeverities}}{\code{data.frame} with columns \code{Severity}, \code{LowerAge},
-\code{UpperAge}, \code{WindspeedMortalityThreshold}; rows must be ordered by decreasing
-\code{Severity}. Defaults to \code{\link[=defaultLinearWindSeverities]{defaultLinearWindSeverities()}}.}
+\code{UpperAge}, \code{WindspeedMortalityThreshold}: severities 5 to 1 in that
+order, with age bands (percent of longevity) that start at 0, each
+starting where the one before ends, and the last ending at 100.
+Defaults to \code{\link[=defaultLinearWindSeverities]{defaultLinearWindSeverities()}}.}
       \item{\code{IntensityMapNames}}{Character. File pattern for wind intensity output maps;
 must contain the literal \code{{timestep}} placeholder.}
       \item{\code{SeverityMapNames}}{Character. File pattern for wind severity output maps;

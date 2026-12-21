@@ -10,7 +10,8 @@ insertNECNHarvestReductionParameters(df)
 \item{df}{\code{data.frame} with columns \code{PrescriptionName}, \code{DeadWoodReduction},
 \code{DeadLitterReduction}, \code{SOMReduction}, \code{CohortWoodRemoval}, \code{CohortLeafRemoval}.
 \code{SOMReduction} is required by the runtime NECN parser even though the v8
-user guide §2.35 documents only the other four numeric columns.}
+user guide §2.35 documents only the other four numeric columns. \code{NULL}
+writes the keyword with no rows, which the parser requires.}
 }
 \value{
 Character string(s) to write to the suitable LANDIS-II input file.

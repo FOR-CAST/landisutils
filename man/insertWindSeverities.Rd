@@ -8,7 +8,9 @@ insertWindSeverities(df)
 }
 \arguments{
 \item{df}{\code{data.frame} with columns \code{Severity}, \code{LowerAge}, \code{UpperAge},
-\code{MortalityProbability}. Rows must be ordered by decreasing \code{Severity}.}
+\code{MortalityProbability}, checked by \code{.checkWindSeverities()}: \code{Severity}
+5, 4, 3, 2, 1 in that order, with age bands running from 0 to 100 without
+gaps.}
 }
 \value{
 Character string(s) to write to the suitable LANDIS-II input file.

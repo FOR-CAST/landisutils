@@ -14,13 +14,13 @@ roadType(
 )
 }
 \arguments{
-\item{id}{Integer. Road type ID.}
+\item{id}{Integer. Road type ID, 1 or more.}
 
 \item{name}{Character. Road type name (no whitespace).}
 
-\item{costMultiplier}{Numeric. Multiplicative cost value.}
+\item{costMultiplier}{Numeric. Multiplicative cost value, 0 or more.}
 
-\item{fluxMin, fluxMax}{Numeric. Required when the parent
+\item{fluxMin, fluxMax}{Numeric, 0 or more. Required when the parent
 \link{ForestRoadsSimulation}'s \code{SimulationOfWoodFlux} is enabled.}
 
 \item{maxAge}{Integer. Required when the parent's \code{SimulationOfRoadAging}

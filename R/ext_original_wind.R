@@ -20,10 +20,14 @@ OriginalWind <- R6Class(
     #' @param Timestep Integer.
     #' @param WindEventParametersTable `data.frame` with columns `Ecoregion`,
     #'   `MaxSize`, `MeanSize`, `MinSize`, `WindRotationPeriod`
-    #'   (see [prepWindEventParametersTable()]).
+    #'   (see [prepWindEventParametersTable()]): one row per ecoregion, sizes
+    #'   with `MinSize <= MeanSize <= MaxSize` and `MeanSize` above 0, and a
+    #'   whole rotation period of 1 or more.
     #' @param WindSeverities `data.frame` with columns `Severity`, `LowerAge`,
-    #'   `UpperAge`, `MortalityProbability`; rows must be ordered by decreasing
-    #'   `Severity`. Defaults to [defaultWindSeverities()].
+    #'   `UpperAge`, `MortalityProbability`: severities 5 to 1 in that order,
+    #'   with age bands (percent of longevity) that start at 0, each starting
+    #'   where the one before ends, and the last ending at 100.
+    #'   Defaults to [defaultWindSeverities()].
     #' @param MapNames Character. File pattern for writing outputs to disk;
     #'   must contain `{timestep}`.
     #' @param SummaryLogFile Character. Relative file path.
@@ -104,18 +108,7 @@ OriginalWind <- R6Class(
         return(private$.WindEventParametersTable)
       } else {
         if (!is.null(value)) {
-          stopifnot(
-            is.data.frame(value),
-            all(
-              c("Ecoregion", "MaxSize", "MeanSize", "MinSize", "WindRotationPeriod") %in%
-                colnames(value)
-            ),
-            all(value$MinSize >= 0),
-            all(value$MaxSize >= value$MinSize),
-            all(value$MeanSize >= value$MinSize),
-            all(value$MeanSize <= value$MaxSize),
-            all(as.integer(value$WindRotationPeriod) >= 0L)
-          )
+          .checkWindEventTable(value)
         }
         private$.WindEventParametersTable <- value
       }
@@ -128,16 +121,7 @@ OriginalWind <- R6Class(
         return(private$.WindSeverities)
       } else {
         if (!is.null(value)) {
-          stopifnot(
-            is.data.frame(value),
-            all(c("Severity", "LowerAge", "UpperAge", "MortalityProbability") %in% colnames(value)),
-            all(as.integer(value$Severity) >= 0L),
-            all(value$LowerAge >= 0, value$LowerAge <= 100),
-            all(value$UpperAge >= 0, value$UpperAge <= 100),
-            all(value$UpperAge >= value$LowerAge),
-            all(value$MortalityProbability >= 0, value$MortalityProbability <= 1),
-            !is.unsorted(rev(value$Severity)) ## decreasing order
-          )
+          .checkWindSeverities(value, "MortalityProbability")
         }
         private$.WindSeverities <- value
       }
@@ -236,12 +220,9 @@ prepWindEventParametersTable <- function(ecoregion_params) {
 #'
 #' @keywords internal
 insertWindEventParametersTable <- function(df) {
-  stopifnot(
-    is.data.frame(df),
-    all(c("Ecoregion", "MaxSize", "MeanSize", "MinSize", "WindRotationPeriod") %in% colnames(df))
-  )
-
   cols <- c("Ecoregion", "MaxSize", "MeanSize", "MinSize", "WindRotationPeriod")
+  .checkTableColumns(df, cols, "WindEventParametersTable")
+  df <- as.data.frame(df) ## data.table's `[` does not select columns by a variable
 
   c(
     glue::glue(">> Wind Event Parameters"),
@@ -249,9 +230,11 @@ insertWindEventParametersTable <- function(df) {
     glue::glue(">>                 Max   Mean  Min  Rotation"),
     glue::glue(">> Ecoregion       Size  Size  Size Period"),
     glue::glue(">> ------------------------------------------"),
-    apply(df[, cols, drop = FALSE], 1, function(x) {
-      glue::glue_collapse(x, sep = "    ")
-    }),
+    .landisTableLines(
+      df[, cols, drop = FALSE],
+      ints = "WindRotationPeriod",
+      subject = "WindEventParametersTable"
+    ),
     glue::glue("") ## add blank line after each item group
   )
 }
@@ -259,7 +242,9 @@ insertWindEventParametersTable <- function(df) {
 #' Specify the `WindSeverities` table for the Original Wind extension
 #'
 #' @param df `data.frame` with columns `Severity`, `LowerAge`, `UpperAge`,
-#'   `MortalityProbability`. Rows must be ordered by decreasing `Severity`.
+#'   `MortalityProbability`, checked by `.checkWindSeverities()`: `Severity`
+#'   5, 4, 3, 2, 1 in that order, with age bands running from 0 to 100 without
+#'   gaps.
 #'
 #' @template return_insert
 #'
@@ -267,17 +252,12 @@ insertWindEventParametersTable <- function(df) {
 #'
 #' @keywords internal
 insertWindSeverities <- function(df) {
-  stopifnot(
-    is.data.frame(df),
-    all(c("Severity", "LowerAge", "UpperAge", "MortalityProbability") %in% colnames(df))
+  .checkTableColumns(
+    df,
+    c("Severity", "LowerAge", "UpperAge", "MortalityProbability"),
+    "WindSeverities"
   )
-
-  rows <- apply(df, 1, function(x) {
-    glue::glue(
-      "    {x[['Severity']]}        {x[['LowerAge']]}% to {x[['UpperAge']]}%        ",
-      "{x[['MortalityProbability']]}"
-    )
-  })
+  rows <- .windSeverityLines(df, "MortalityProbability")
 
   c(
     glue::glue("WindSeverities"),
@@ -288,4 +268,45 @@ insertWindSeverities <- function(df) {
     rows,
     glue::glue("") ## add blank line after each item group
   )
+}
+
+## Original Wind's event table as its parser and run read it (Extension-Base-Wind 84ab061
+## src/InputParameterParser.cs:45-87: each ecoregion once, as one word, the sizes as doubles and
+## the rotation period as an int; src/EventParameters.cs:26-50: sizes 0 or more and in order;
+## src/Event.cs:143-145, 161 divide by MeanSize and the rotation period).
+.checkWindEventTable <- function(df) {
+  subject <- "WindEventParametersTable"
+  cols <- c("Ecoregion", "MaxSize", "MeanSize", "MinSize", "WindRotationPeriod")
+  .checkTableColumns(df, cols, subject)
+  df <- as.data.frame(df) ## data.table's `[` does not select columns by a variable
+  probs <- .landisProblems()
+  probs$add(!vapply(df[cols[-1]], is.numeric, NA), "columns must be numeric", cols[-1])
+  probs$stop_if_any(subject)
+
+  eco <- as.character(df$Ecoregion)
+  probs$add(is.na(eco) | !grepl("^\\S+$", eco), "Ecoregion must be one word", sQuote(eco, FALSE))
+  dup <- unique(eco[duplicated(eco) & !is.na(eco)])
+  probs$add(rep(TRUE, length(dup)), "Ecoregion listed more than once", dup)
+
+  mx <- df$MaxSize
+  mn <- df$MeanSize
+  mi <- df$MinSize
+  sizes <- paste(mi, mn, mx, sep = ", ")
+  probs$add(
+    !(is.finite(mi) & is.finite(mn) & is.finite(mx)) | pmin(mi, mn, mx) < 0,
+    "sizes must be finite numbers of 0 or more",
+    eco,
+    sizes
+  )
+  probs$add(mi > mn | mn > mx, "sizes must have MinSize <= MeanSize <= MaxSize", eco, sizes)
+  probs$add(mn == 0, "MeanSize must be above 0 (Original Wind divides by it)", eco, mn)
+  rp <- df$WindRotationPeriod
+  probs$add(
+    !is.finite(rp) | rp < 1 | rp > .Machine$integer.max | rp != round(rp),
+    "WindRotationPeriod must be a whole number of 1 or more (Original Wind divides by it)",
+    eco,
+    rp
+  )
+  probs$stop_if_any(subject)
+  invisible(df)
 }

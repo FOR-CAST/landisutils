@@ -1305,8 +1305,10 @@ landis_archive_rep <- function(run_dir, final_dir, max_tries = 5L, backoff_sec =
 #'   the rep dir already contains a completed `Landis-log.txt` *and* a
 #'   `log/input_hash.json` sidecar whose recorded hash matches the current
 #'   inputs (per-input-file MD5 + `base_seed` + `rep_index` + `scenario_file`;
-#'   see [landis_input_hash()]). When `TRUE`, the skip check is bypassed and
-#'   LANDIS-II is invoked unconditionally.
+#'   see [landis_input_hash()]), or differs from them only in ways
+#'   [landis_rep_is_current()] accepts (an older form of the hash, or the
+#'   landisutils version stamp in the inputs). When `TRUE`, the skip check is
+#'   bypassed and LANDIS-II is invoked unconditionally.
 #' @param cpu_limit,mem_limit,mem_margin Passed to [landis_run_docker()] when
 #'   `method = "docker"`. See that function's documentation for semantics;
 #'   defaults are `2`, `NULL` (no memory cap), and `1.5` respectively. Each
@@ -1486,8 +1488,9 @@ tar_landis <- function(
   ## collation locale (landis_input_hash()). The skip check also accepts the
   ## locale-sorted hashes written by landisutils 0.0.149 and earlier
   ## (landis_rep_is_current()), so replicates finished before an upgrade are not
-  ## re-simulated. Both live in exported functions rather than inline, so later
-  ## changes to them do not rewrite every target's command.
+  ## re-simulated; nor are replicates whose inputs differ only in the landisutils
+  ## version stamp (landis_restamp_md5()). All of these live in exported functions
+  ## rather than inline, so later changes to them do not rewrite every target's command.
   hash_expr <- bquote({
     .hash_file <- file.path(.final_rep_dir, "log", "input_hash.json")
     .input_hash <- landisutils::landis_input_hash(

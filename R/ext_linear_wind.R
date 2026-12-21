@@ -21,7 +21,8 @@ LinearWind <- R6Class(
     #' @param TornadoWidth Numeric. Mean width of tornado events (km).
     #' @param TornadoIntensityTable Numeric vector of length 5 giving the percentage of
     #'   tornado events with maximum intensity in each class `0.2, 0.4, 0.6, 0.8, 1.0`;
-    #'   must sum to 100.
+    #'   must sum to exactly 100 as
+    #'   LANDIS-II adds them, in order (thirds such as `100 / 3` do not).
     #' @param TornadoProp Numeric. Proportion of events that are tornadoes (0-1);
     #'   the remainder are derechos.
     #' @param DerechoLengthLambda Numeric. Weibull lambda for derecho event length (km).
@@ -29,15 +30,19 @@ LinearWind <- R6Class(
     #' @param DerechoWidth Numeric. Mean width of derecho events (km).
     #' @param DerechoIntensityTable Numeric vector of length 5 giving the percentage of
     #'   derecho events with maximum intensity in each class `0.2, 0.4, 0.6, 0.8, 1.0`;
-    #'   must sum to 100.
+    #'   must sum to exactly 100 as
+    #'   LANDIS-II adds them, in order (thirds such as `100 / 3` do not).
     #' @param PropIntensityVar Numeric. Variability in wind intensity within an event (0-1).
     #' @param WindDirectionTable Numeric vector of length 4 giving the percentage of events
-    #'   with primary direction `N-S, NE-SW, E-W, SE-NW`; must sum to 100.
+    #'   with primary direction `N-S, NE-SW, E-W, SE-NW`; must sum to exactly 100 as
+    #'   LANDIS-II adds them, in order (thirds such as `100 / 3` do not).
     #' @param EcoregionModifiers `data.frame` with columns `Ecoregion`, `Modifier`
-    #'   (`Modifier` in `[-1, 1]`); optional.
+    #'   (`Modifier` in `[-1, 1]`), one row per ecoregion; optional.
     #' @param WindSeverities `data.frame` with columns `Severity`, `LowerAge`,
-    #'   `UpperAge`, `WindspeedMortalityThreshold`; rows must be ordered by decreasing
-    #'   `Severity`. Defaults to [defaultLinearWindSeverities()].
+    #'   `UpperAge`, `WindspeedMortalityThreshold`: severities 5 to 1 in that
+    #'   order, with age bands (percent of longevity) that start at 0, each
+    #'   starting where the one before ends, and the last ending at 100.
+    #'   Defaults to [defaultLinearWindSeverities()].
     #' @param IntensityMapNames Character. File pattern for wind intensity output maps;
     #'   must contain the literal `{timestep}` placeholder.
     #' @param SeverityMapNames Character. File pattern for wind severity output maps;
@@ -244,7 +249,7 @@ LinearWind <- R6Class(
         return(private$.TornadoIntensityTable)
       } else {
         if (!is.null(value)) {
-          .checkIntensityTable(value)
+          .checkPercentTable(value, 5L, "TornadoIntensityTable")
         }
         private$.TornadoIntensityTable <- value
       }
@@ -305,7 +310,7 @@ LinearWind <- R6Class(
         return(private$.DerechoIntensityTable)
       } else {
         if (!is.null(value)) {
-          .checkIntensityTable(value)
+          .checkPercentTable(value, 5L, "DerechoIntensityTable")
         }
         private$.DerechoIntensityTable <- value
       }
@@ -330,12 +335,7 @@ LinearWind <- R6Class(
         return(private$.WindDirectionTable)
       } else {
         if (!is.null(value)) {
-          stopifnot(
-            is.numeric(value),
-            length(value) == 4,
-            all(value >= 0, value <= 100),
-            isTRUE(all.equal(sum(value), 100))
-          )
+          .checkPercentTable(value, 4L, "WindDirectionTable")
         }
         private$.WindDirectionTable <- value
       }
@@ -347,11 +347,7 @@ LinearWind <- R6Class(
         return(private$.EcoregionModifiers)
       } else {
         if (!is.null(value)) {
-          stopifnot(
-            is.data.frame(value),
-            all(c("Ecoregion", "Modifier") %in% colnames(value)),
-            all(value$Modifier >= -1, value$Modifier <= 1)
-          )
+          .checkEcoregionModifiers(value)
         }
         private$.EcoregionModifiers <- value
       }
@@ -364,19 +360,7 @@ LinearWind <- R6Class(
         return(private$.WindSeverities)
       } else {
         if (!is.null(value)) {
-          stopifnot(
-            is.data.frame(value),
-            all(
-              c("Severity", "LowerAge", "UpperAge", "WindspeedMortalityThreshold") %in%
-                colnames(value)
-            ),
-            all(as.integer(value$Severity) >= 0L),
-            all(value$LowerAge >= 0, value$LowerAge <= 100),
-            all(value$UpperAge >= 0, value$UpperAge <= 100),
-            all(value$UpperAge >= value$LowerAge),
-            all(value$WindspeedMortalityThreshold >= 0, value$WindspeedMortalityThreshold <= 1),
-            !is.unsorted(rev(value$Severity)) ## decreasing order
-          )
+          .checkWindSeverities(value, "WindspeedMortalityThreshold")
         }
         private$.WindSeverities <- value
       }
@@ -426,16 +410,6 @@ LinearWind <- R6Class(
   )
 )
 
-#' @keywords internal
-.checkIntensityTable <- function(value) {
-  stopifnot(
-    is.numeric(value),
-    length(value) == 5,
-    all(value >= 0, value <= 100),
-    isTRUE(all.equal(sum(value), 100))
-  )
-}
-
 #' Default `WindSeverities` table for the Linear Wind extension
 #'
 #' Matches the example in the LANDIS-II Linear Wind Disturbance v3 User Guide.
@@ -469,19 +443,8 @@ defaultLinearWindSeverities <- function() {
 #'
 #' @keywords internal
 insertLinearWindIntensityTable <- function(name, pct) {
-  .checkIntensityTable(pct)
-
-  intensities <- c(0.2, 0.4, 0.6, 0.8, 1.0)
-
-  rows <- vapply(
-    seq_along(pct),
-    function(i) {
-      as.character(glue::glue(
-        "    {format(pct[i], width = 5)}    >> {format(intensities[i], nsmall = 1)}"
-      ))
-    },
-    character(1)
-  )
+  .checkPercentTable(pct, 5L, name)
+  rows <- sprintf("    %5s    >> %s", .landisNumber(pct), c("0.2", "0.4", "0.6", "0.8", "1.0"))
 
   c(
     glue::glue("{name}"),
@@ -504,17 +467,8 @@ insertLinearWindIntensityTable <- function(name, pct) {
 #'
 #' @keywords internal
 insertWindDirectionTable <- function(pct) {
-  stopifnot(is.numeric(pct), length(pct) == 4, isTRUE(all.equal(sum(pct), 100)))
-
-  directions <- c("N-S", "NE-SW", "E-W", "SE-NW")
-
-  rows <- vapply(
-    seq_along(pct),
-    function(i) {
-      as.character(glue::glue("    {format(pct[i], width = 5)}    >> {directions[i]}"))
-    },
-    character(1)
-  )
+  .checkPercentTable(pct, 4L, "WindDirectionTable")
+  rows <- sprintf("    %5s    >> %s", .landisNumber(pct), c("N-S", "NE-SW", "E-W", "SE-NW"))
 
   c(
     glue::glue("WindDirectionTable"),
@@ -548,11 +502,12 @@ insertLinearWindEcoregionModifiers <- function(df) {
     return(c(header, glue::glue("")))
   }
 
-  stopifnot(all(c("Ecoregion", "Modifier") %in% colnames(df)))
-
-  rows <- apply(df[, c("Ecoregion", "Modifier"), drop = FALSE], 1, function(x) {
-    glue::glue_collapse(x, sep = "    ")
-  })
+  .checkTableColumns(df, c("Ecoregion", "Modifier"), "EcoregionModifiers")
+  df <- as.data.frame(df) ## data.table's `[` does not select columns by a variable
+  rows <- .landisTableLines(
+    df[, c("Ecoregion", "Modifier"), drop = FALSE],
+    subject = "EcoregionModifiers"
+  )
 
   c(header, rows, glue::glue(""))
 }
@@ -560,7 +515,9 @@ insertLinearWindEcoregionModifiers <- function(df) {
 #' Specify the `WindSeverities` table for the Linear Wind extension
 #'
 #' @param df `data.frame` with columns `Severity`, `LowerAge`, `UpperAge`,
-#'   `WindspeedMortalityThreshold`. Rows must be ordered by decreasing `Severity`.
+#'   `WindspeedMortalityThreshold`, checked by `.checkWindSeverities()`:
+#'   `Severity` 5, 4, 3, 2, 1 in that order, with age bands running from 0 to
+#'   100 without gaps.
 #'
 #' @template return_insert
 #'
@@ -568,17 +525,12 @@ insertLinearWindEcoregionModifiers <- function(df) {
 #'
 #' @keywords internal
 insertLinearWindSeverities <- function(df) {
-  stopifnot(
-    is.data.frame(df),
-    all(c("Severity", "LowerAge", "UpperAge", "WindspeedMortalityThreshold") %in% colnames(df))
+  .checkTableColumns(
+    df,
+    c("Severity", "LowerAge", "UpperAge", "WindspeedMortalityThreshold"),
+    "WindSeverities"
   )
-
-  rows <- apply(df, 1, function(x) {
-    glue::glue(
-      "    {x[['Severity']]}        {x[['LowerAge']]}% to {x[['UpperAge']]}%        ",
-      "{x[['WindspeedMortalityThreshold']]}"
-    )
-  })
+  rows <- .windSeverityLines(df, "WindspeedMortalityThreshold")
 
   c(
     glue::glue("WindSeverities"),
@@ -588,4 +540,56 @@ insertLinearWindSeverities <- function(df) {
     rows,
     glue::glue("") ## add blank line after each item group
   )
+}
+
+## Linear Wind's intensity and direction tables (Extension-LinearWind fde2947
+## src/InputParameterParser.cs:76-93, :117-134, :143-161): the parser adds the percentages in
+## order, as doubles, and stops unless the total is exactly 100. R's sum() adds in extended
+## precision, so add the written values one at a time instead.
+.checkPercentTable <- function(value, n, subject) {
+  if (
+    !is.numeric(value) || length(value) != n || !all(is.finite(value) & value >= 0 & value <= 100)
+  ) {
+    stop(
+      subject,
+      " must be ",
+      n,
+      " numbers from 0 to 100; got ",
+      paste(format(value, trim = TRUE), collapse = ", "),
+      call. = FALSE
+    )
+  }
+  written <- .landisNumber(value)
+  total <- Reduce(`+`, as.numeric(written))
+  if (total != 100) {
+    stop(
+      subject,
+      " percentages, added in order as written, do not come to exactly 100 ",
+      "(LANDIS-II stops on that): ",
+      paste(written, collapse = ", "),
+      "; total ",
+      sprintf("%.17g", total),
+      call. = FALSE
+    )
+  }
+  invisible(value)
+}
+
+## Linear Wind's ecoregion modifiers (Extension-LinearWind fde2947
+## src/InputParameterParser.cs:172-196): each ecoregion once, as one word, with a number.
+.checkEcoregionModifiers <- function(df) {
+  subject <- "EcoregionModifiers"
+  .checkTableColumns(df, c("Ecoregion", "Modifier"), subject)
+  probs <- .landisProblems()
+  probs$add(!is.numeric(df$Modifier), "columns must be numeric", "Modifier")
+  probs$stop_if_any(subject)
+
+  eco <- as.character(df$Ecoregion)
+  probs$add(is.na(eco) | !grepl("^\\S+$", eco), "Ecoregion must be one word", sQuote(eco, FALSE))
+  dup <- unique(eco[duplicated(eco) & !is.na(eco)])
+  probs$add(rep(TRUE, length(dup)), "Ecoregion listed more than once", dup)
+  m <- df$Modifier
+  probs$add(is.na(m) | m < -1 | m > 1, "Modifier must be from -1 to 1", eco, m)
+  probs$stop_if_any(subject)
+  invisible(df)
 }

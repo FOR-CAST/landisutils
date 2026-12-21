@@ -4,7 +4,7 @@
 \alias{landis_directive}
 \title{Read a directive's value from a LANDIS-II configuration file}
 \usage{
-landis_directive(file, directive, default = NA_character_)
+landis_directive(file, directive, default = NA_character_, unquote = TRUE)
 }
 \arguments{
 \item{file}{Character path to the configuration file.}
@@ -13,6 +13,10 @@ landis_directive(file, directive, default = NA_character_)
 
 \item{default}{Value to return when the file is missing or the directive is
 absent. Defaults to \code{NA_character_}.}
+
+\item{unquote}{Logical. Remove the double quotes around the value, as
+LANDIS-II does for text values. \code{FALSE} keeps them, as LANDIS-II does for
+yes/no values.}
 }
 \value{
 A length-1 character value, or \code{default}.

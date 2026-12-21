@@ -153,7 +153,11 @@ testthat::test_that("scenario() lists a disturbance extension in scenario.txt", 
   )
   ext_dist$add_file("test-disturbance.txt")
 
-  .scenario_call("test_scenario", list(fix$ext, ext_dist), fix$cc, tmp_pth)
+  ## a name no landisutils class writes cannot be checked against the extension tables
+  testthat::expect_warning(
+    .scenario_call("test_scenario", list(fix$ext, ext_dist), fix$cc, tmp_pth),
+    "cannot check: Test Disturbance"
+  )
 
   lines <- readLines(file.path(tmp_pth, "test_scenario.txt"))
 
@@ -221,4 +225,159 @@ testthat::test_that("LandisScenario$replicate() is additive and leaves existing 
   testthat::expect_true(fs::dir_exists(file.path(tmp_pth, "rep04")))
   testthat::expect_true(all(file.exists(file.path(tmp_pth, "rep04", scen$files))))
   testthat::expect_true(file.exists(file.path(tmp_pth, "rep01", "sentinel.txt")))
+})
+
+## ---------------------------------------------------------------------------
+## Scenario values as the LANDIS-II v8 core reads them: Library-Core branch v8 (6da4194),
+## src/Implementation/main/ScenarioParser.cs, EditableScenario.cs and Model.cs.
+
+.scenario_file_fixture <- function(dir) {
+  for (f in c("species.txt", "ecoregions.txt", "ecoregions.tif", "a.txt", "b.txt", "c.txt")) {
+    file.create(file.path(dir, f))
+  }
+  dir
+}
+
+.write_scenario <- function(dir, ...) {
+  args <- utils::modifyList(
+    list(
+      path = dir,
+      duration = 10L,
+      cell_length = 100,
+      species_file = file.path(dir, "species.txt"),
+      ecoregions_files = file.path(dir, c("ecoregions.txt", "ecoregions.tif")),
+      succession_ext_files = c("Biomass Succession" = file.path(dir, "a.txt")),
+      validate = FALSE
+    ),
+    list(...)
+  )
+  readLines(do.call(write_landis_scenario_file, args))
+}
+
+testthat::test_that("write_landis_scenario_file() stops on a Duration or CellLength LANDIS-II rejects", {
+  dir <- .scenario_file_fixture(withr::local_tempdir("test_scenario_values_"))
+
+  testthat::expect_error(.write_scenario(dir, duration = 10.5), "Duration must be a whole number")
+  testthat::expect_error(.write_scenario(dir, duration = -1), "Duration must be a whole number")
+  testthat::expect_error(
+    .write_scenario(dir, cell_length = 0),
+    "CellLength must be a number greater than 0"
+  )
+  testthat::expect_error(
+    .write_scenario(dir, cell_length = NA),
+    "CellLength must be a number greater than 0"
+  )
+})
+
+testthat::test_that("write_landis_scenario_file() writes CellLength without truncating it", {
+  dir <- .scenario_file_fixture(withr::local_tempdir("test_scenario_cell_"))
+
+  lines <- .write_scenario(dir, cell_length = 30.5)
+  testthat::expect_match(grep("^CellLength", lines, value = TRUE), "^CellLength\\s+30\\.5$")
+})
+
+testthat::test_that("write_landis_scenario_file() stops when CellLength differs from the map's cells", {
+  dir <- .scenario_file_fixture(withr::local_tempdir("test_scenario_res_"))
+  r <- terra::rast(
+    nrows = 3,
+    ncols = 3,
+    xmin = 0,
+    xmax = 300,
+    ymin = 0,
+    ymax = 300,
+    crs = "EPSG:3005"
+  )
+  terra::values(r) <- 1L
+  terra::writeRaster(r, file.path(dir, "ecoregions.tif"), overwrite = TRUE, datatype = "INT1U")
+
+  testthat::expect_match(grep("^CellLength", .write_scenario(dir), value = TRUE), "100$")
+  testthat::expect_error(
+    .write_scenario(dir, cell_length = 90),
+    "CellLength must equal the ecoregions map's square cell size: CellLength \\(90 m; map cells 100 x 100\\)"
+  )
+})
+
+testthat::test_that("write_landis_scenario_file() stops on extensions in the wrong table or listed twice", {
+  dir <- .scenario_file_fixture(withr::local_tempdir("test_scenario_exts_"))
+
+  testthat::expect_error(
+    .write_scenario(dir, disturbance_ext_files = c("Output Biomass" = file.path(dir, "b.txt"))),
+    "disturbance table lists an extension of another type: Output Biomass \\(other\\)"
+  )
+  testthat::expect_error(
+    .write_scenario(dir, succession_ext_files = c("Original Fire" = file.path(dir, "a.txt"))),
+    "succession table lists an extension of another type: Original Fire \\(disturbance\\)"
+  )
+  testthat::expect_error(
+    .write_scenario(
+      dir,
+      other_ext_files = c(
+        "Output Biomass" = file.path(dir, "b.txt"),
+        "Output Biomass" = file.path(dir, "c.txt")
+      )
+    ),
+    "extension listed twice: Output Biomass"
+  )
+  testthat::expect_warning(
+    .write_scenario(dir, other_ext_files = c("My Output" = file.path(dir, "b.txt"))),
+    "My Output"
+  )
+})
+
+testthat::test_that("write_landis_scenario_file() quotes extension file paths that contain spaces", {
+  dir <- .scenario_file_fixture(withr::local_tempdir("test_scenario_quote_"))
+  dir.create(file.path(dir, "my exts"))
+  file.create(file.path(dir, "my exts", "fire.txt"))
+
+  lines <- .write_scenario(
+    dir,
+    disturbance_ext_files = c("Original Fire" = file.path(dir, "my exts", "fire.txt"))
+  )
+  testthat::expect_match(grep("Original Fire", lines, value = TRUE), "\"my exts/fire.txt\"$")
+})
+
+testthat::test_that("scenario() requires CellLength and defaults DisturbancesRandomOrder to no", {
+  tmp_pth <- withr::local_tempdir("test_scenario_defaults_")
+  fix <- .scenario_fixture(tmp_pth)
+  call <- function(...) {
+    scenario(
+      name = "scen",
+      extensions = list(fix$ext),
+      climate_config = fix$cc,
+      path = tmp_pth,
+      validate = FALSE,
+      Duration = 20,
+      EcoregionsFiles = file.path(tmp_pth, c("ecoregions.txt", "ecoregions.tif")),
+      SpeciesInputFile = file.path(tmp_pth, "species.txt"),
+      ...
+    )
+  }
+
+  testthat::expect_error(call(), "CellLength must be a number greater than 0")
+  scen <- call(CellLength = 100)
+  lines <- readLines(file.path(tmp_pth, "scen.txt"))
+  testthat::expect_match(grep("DisturbancesRandomOrder", lines, value = TRUE), "no$")
+})
+
+testthat::test_that("the scenario check knows every extension class's name and type", {
+  src <- list.files(testthat::test_path("..", "..", "R"), "^ext_.*[.]R$", full.names = TRUE)
+  testthat::skip_if(length(src) == 0L, "package sources not available (installed-package test run)")
+
+  grab <- function(lines, re) sub(re, "\\1", grep(re, lines, value = TRUE))
+  found <- lapply(src, function(f) {
+    x <- readLines(f)
+    name <- grab(x, '^\\s*private\\$\\.LandisData <- "([^"]+)"$')
+    if (length(name) == 0L) {
+      return(NULL)
+    }
+    scen <- grab(x, '^\\s*private\\$\\.scenarioName <- "([^"]+)"$')
+    stats::setNames(grab(x, '^\\s*self\\$type <- "([a-z]+)"$'), if (length(scen)) scen else name)
+  })
+  found <- unlist(found)
+
+  testthat::expect_length(found, length(.landisExtensionTypes))
+  testthat::expect_identical(
+    found[order(names(found))],
+    .landisExtensionTypes[order(names(.landisExtensionTypes))]
+  )
 })

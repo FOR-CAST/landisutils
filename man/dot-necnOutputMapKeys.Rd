@@ -2,11 +2,11 @@
 % Please edit documentation in R/ext_necn_succession.R
 \name{.necnOutputMapKeys}
 \alias{.necnOutputMapKeys}
-\title{Allowed keys in \code{NECNSuccession$OutputMaps}, from Table 3 of user guide.}
+\title{Allowed keys in \code{NECNSuccession$OutputMaps} (parser lines 366-419)}
 \usage{
 .necnOutputMapKeys
 }
 \description{
-Allowed keys in \code{NECNSuccession$OutputMaps}, from Table 3 of user guide.
+Allowed keys in \code{NECNSuccession$OutputMaps} (parser lines 366-419)
 }
 \keyword{internal}

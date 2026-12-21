@@ -54,6 +54,126 @@
   invisible(TRUE)
 }
 
+## Collect problems with a LANDIS-II input and stop once, listing all of them (internal).
+## `add(bad, what, ids, detail)` records "what: id (detail), ..." for the elements where `bad` is
+## TRUE (NA counts as FALSE); `ids` and `detail` are the same length as `bad`.
+## `stop_if_any(subject)` stops with every problem recorded so far. Long lists are cut to the first
+## 10 items.
+.landisProblems <- function() {
+  msgs <- character(0)
+  list(
+    add = function(bad, what, ids, detail = NULL) {
+      bad <- bad & !is.na(bad)
+      if (any(bad)) {
+        items <- if (is.null(detail)) ids[bad] else paste0(ids[bad], " (", detail[bad], ")")
+        if (length(items) > 10L) {
+          items <- c(items[1:10], sprintf("... (%d in all)", length(items)))
+        }
+        msgs <<- c(msgs, paste0(what, ": ", paste(items, collapse = ", ")))
+      }
+      invisible(NULL)
+    },
+    messages = function() msgs,
+    stop_if_any = function(subject) {
+      if (length(msgs) > 0L) {
+        stop(
+          subject,
+          " that LANDIS-II would reject:\n",
+          paste0("  ", msgs, collapse = "\n"),
+          call. = FALSE
+        )
+      }
+      invisible(NULL)
+    }
+  )
+}
+
+## One number from `lo` to `hi`, the check a LANDIS-II parser's VerifyRange() makes; `whole` also
+## requires a whole number. NULL passes, for an optional field left unset. Stops naming the field and
+## the value. The value must be finite: LANDIS-II reads numbers with .NET's double.Parse and
+## int.Parse (Library-Utilities 1293ebe, src/input/InputValues.cs:22-36), which do not read the
+## "Inf" R writes.
+.checkValue <- function(value, name, lo = -Inf, hi = Inf, whole = FALSE) {
+  if (is.null(value)) {
+    return(invisible(NULL))
+  }
+  ok <- is.numeric(value) && length(value) == 1L && is.finite(value) && value >= lo && value <= hi
+  if (!ok || (whole && value != round(value))) {
+    inf <- is.numeric(value) && length(value) == 1L && is.infinite(value)
+    stop(
+      name,
+      " must be ",
+      if (inf) "a finite " else "a ",
+      if (whole) "whole number" else "number",
+      .rangeText(lo, hi),
+      "; got ",
+      paste(format(value), collapse = ", "),
+      call. = FALSE
+    )
+  }
+  invisible(value)
+}
+
+## " from lo to hi", " of lo or more" or " of hi or less" for a message, "" when unbounded.
+.rangeText <- function(lo = -Inf, hi = Inf) {
+  num <- function(x) format(x, scientific = FALSE, trim = TRUE)
+  if (is.finite(lo) && is.finite(hi)) {
+    paste0(" from ", num(lo), " to ", num(hi))
+  } else if (is.finite(lo)) {
+    paste0(" of ", num(lo), " or more")
+  } else if (is.finite(hi)) {
+    paste0(" of ", num(hi), " or less")
+  } else {
+    ""
+  }
+}
+
+## Which values of `x` are whole numbers from `lo` to `hi`, as LANDIS-II's integer readers take them
+## (Library-Utilities 1293ebe, src/input/ParseMethodWrapper.cs:32-74). NA and text that is not a
+## number fail.
+.wholeIn <- function(x, lo, hi) {
+  v <- suppressWarnings(as.numeric(as.character(x)))
+  !is.na(v) & v >= lo & v <= hi & v == round(v)
+}
+
+## A `{variable}` file-name template, checked as Library-Utilities 1293ebe checks it
+## (src/OutputPath.cs:34-123): a variable is the text from `{` to the next `}`, `{LEFT-BRACE}`
+## stands for a brace, every other variable must be in `known`, and each in `required` must appear.
+## NULL passes. Stops naming the parameter `name`.
+.checkTemplate <- function(x, name, known = "timestep", required = "timestep") {
+  if (is.null(x)) {
+    return(invisible(NULL))
+  }
+  if (!is.character(x) || length(x) != 1L || is.na(x)) {
+    stop(name, " must be one file-name template", call. = FALSE)
+  }
+  vars <- regmatches(x, gregexpr("\\{[^}]*\\}", x))[[1L]]
+  vars <- setdiff(substring(vars, 2L, nchar(vars) - 1L), "LEFT-BRACE")
+  unknown <- setdiff(vars, known)
+  if (length(unknown) > 0L) {
+    stop(
+      name,
+      ": unknown template variable ",
+      paste0("{", unknown, "}", collapse = ", "),
+      "; got ",
+      x,
+      call. = FALSE
+    )
+  }
+  missing <- setdiff(required, vars)
+  if (length(missing) > 0L) {
+    stop(
+      name,
+      ": the template must include ",
+      paste0("{", missing, "}", collapse = ", "),
+      "; got ",
+      x,
+      call. = FALSE
+    )
+  }
+  invisible(x)
+}
+
 #' @keywords internal
 .checkPath <- function(path) {
   path <- fs::path_norm(path) |> fs::dir_create()
@@ -83,14 +203,35 @@ landisutilsVersion <- function() {
 landisutilsHeader <- function() {
   ## NB: NO timestamp here. Generated files must be byte-reproducible so that
   ## tar_landis()'s input-hash skip-check is stable across re-writes of an
-  ## unchanged scenario -- a timestamp would change the hash on every Phase-3
-  ## rebuild and needlessly re-run every replicate. The package version is kept:
-  ## an intentional landisutils bump legitimately invalidates reps.
+  ## unchanged scenario -- a timestamp would change the hash on every rebuild and
+  ## needlessly re-run every replicate. The package version is kept, as a
+  ## record of what wrote the file; landis_rep_is_current() accepts a replicate whose
+  ## inputs differ only in it (.landisutils_stamp()), so a rewrite under another version
+  ## that leaves the content as it was does not re-run replicates.
   c(
     glue::glue(">> generated by `landisutils` (v{landisutilsVersion()})"),
     glue::glue(">> do not edit by hand; manual changes to this file may be overwritten"),
     glue::glue("")
   )
+}
+
+## The version stamp landisutilsHeader() opens a file with, from `>>` to the closing parenthesis,
+## or NA when `path` does not open with one. Reads only the first 128 bytes, so binary files cost
+## nothing.
+.landisutils_stamp <- function(path) {
+  prefix <- charToRaw(">> generated by `landisutils` (v")
+  head <- readBin(path, "raw", 128L)
+  if (length(head) <= length(prefix) || !identical(head[seq_along(prefix)], prefix)) {
+    return(NA_character_)
+  }
+  close <- match(charToRaw(")"), head[-seq_along(prefix)])
+  if (is.na(close) || close == 1L) {
+    return(NA_character_)
+  }
+  if (!all(head[length(prefix) + seq_len(close - 1L)] %in% charToRaw("0123456789."))) {
+    return(NA_character_)
+  }
+  rawToChar(head[seq_len(length(prefix) + close)])
 }
 
 #' Write a LANDIS-II `LandisData` header block
@@ -113,6 +254,9 @@ insertLandisData <- function(x) {
 #' @param type Character, specifying the parameter type (i.e., the LANDIS-II name for the input).
 #'
 #' @param value A single parameter value of integer, numeric, or character type.
+#'   A character value is written in double quotes, with inner `"` escaped, when
+#'   it is empty, contains whitespace or starts with a quote. A value containing
+#'   `<<` (a LANDIS-II comment) is refused.
 #'
 #' @param blank_line Logical. Should a blank line be added after the line?
 #'
@@ -124,10 +268,24 @@ insertValue <- function(type, value, blank_line = TRUE) {
 
   if (!is.na(value)) {
     if (is.character(value)) {
-      ## LANDIS-II's parser only accepts double-quoted strings when the value contains whitespace;
-      ## bare tokens (yes/no, enum values, paths without spaces) must be emitted unquoted.
-      if (grepl("[[:space:]]", value)) {
-        out <- glue::glue("{type}    \"{value}\"")
+      ## The Landis.Utilities reader (Library-Utilities 1293ebe): `<<` starts a comment anywhere in
+      ## a line (Library-Core src/Core/Data.cs:58-70); a value starting with a quote is read to the
+      ## next same quote, with only \" and \' as escapes; any other value is one word, quotes and
+      ## all; an empty value fails as "Missing value" (src/String.cs:50-96, src/input/InputLine.cs).
+      if (grepl("<<", value, fixed = TRUE)) {
+        stop(type, ": `<<` starts a comment in LANDIS-II files; got ", value, call. = FALSE)
+      }
+      if (!nzchar(value) || grepl("[[:space:]]", value) || grepl("^['\"]", value)) {
+        if (grepl("\\\\('|$)", value)) {
+          stop(
+            type,
+            ": a backslash before ' or at the end of a quoted value is dropped by LANDIS-II; got ",
+            value,
+            call. = FALSE
+          )
+        }
+        quoted <- gsub("\"", "\\\"", value, fixed = TRUE)
+        out <- glue::glue("{type}    \"{quoted}\"")
       } else {
         out <- glue::glue("{type}    {value}")
       }

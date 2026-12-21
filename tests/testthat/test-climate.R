@@ -697,9 +697,10 @@ testthat::test_that("prepClimateConfig() passes supplied settings through", {
 
   cc <- prepClimateConfig(
     tmp_pth,
-    ClimateTimeSeries = "Monthly_SequencedYears",
+    ## fire weather is computed only from daily data
+    ClimateTimeSeries = "Daily_SequencedYears",
     ClimateFile = clim[1],
-    SpinUpClimateTimeSeries = "Monthly_SequencedYears",
+    SpinUpClimateTimeSeries = "Daily_SequencedYears",
     SpinUpClimateFile = clim[1], ## the same file for both
     GenerateClimateOutputFiles = FALSE,
     UsingFireClimate = TRUE,
@@ -884,17 +885,192 @@ testthat::test_that("insertClimateConfigFile() quotes the file and closes the gr
 testthat::test_that("writeClimateData() writes an unquoted CSV without row names", {
   tmp_pth <- withr::local_tempdir("test_climate_data_write_")
   f <- file.path(tmp_pth, "climate-data.csv")
-  df <- data.frame(
-    Year = c(2001L, 2001L),
-    Month = c(1L, 1L),
-    Day = c(1L, 2L),
-    Variable = c("precip", "precip"),
-    eco1 = c(0.5, 1.25)
+  ## one complete year: the Climate Library needs 12 months of Tmin, Tmax and precipitation
+  df <- expand.grid(
+    Variable = c("Tmin", "Tmax", "precip"),
+    Month = 1:12,
+    Year = 2001L,
+    stringsAsFactors = FALSE
   )
+  df <- df[, c("Year", "Month", "Variable")]
+  df$eco1 <- 0.5
+  df$eco1[3] <- 1.25
 
   testthat::expect_identical(writeClimateData(df, f), f)
   testthat::expect_identical(
-    readLines(f),
-    c("Year,Month,Day,Variable,eco1", "2001,1,1,precip,0.5", "2001,1,2,precip,1.25")
+    readLines(f)[1:4],
+    c("Year,Month,Variable,eco1", "2001,1,Tmin,0.5", "2001,1,Tmax,0.5", "2001,1,precip,1.25")
+  )
+})
+
+## NOTE: the rules below are those of the LANDIS-II Climate Library: Library-Climate 39a520c, with
+## the stricter limit of its v5 and v6 builds where they differ (src/Utility/InputParameters.cs,
+## src/ClimateDataParser.cs).
+.climate_table <- function(
+  years = 2000:2001,
+  vars = c("Tmin", "Tmax", "precip"),
+  ecos = c("eco1", "eco2")
+) {
+  df <- expand.grid(Variable = vars, Month = 1:12, Year = years, stringsAsFactors = FALSE)
+  df <- df[, c("Year", "Month", "Variable")]
+  for (e in ecos) {
+    df[[e]] <- 1.5
+  }
+  df
+}
+
+.climate_daily <- function(vars = c("Tmin", "Tmax", "precip")) {
+  d <- seq(as.Date("2000-01-01"), as.Date("2001-12-31"), by = "day")
+  df <- expand.grid(Variable = vars, i = seq_along(d), stringsAsFactors = FALSE)
+  data.frame(
+    Year = as.integer(format(d[df$i], "%Y")),
+    Month = as.integer(format(d[df$i], "%m")),
+    Day = as.integer(format(d[df$i], "%d")),
+    Variable = df$Variable,
+    eco1 = 2.5
+  )
+}
+
+testthat::test_that("writeClimateData() writes complete monthly and daily tables", {
+  tmp <- withr::local_tempdir("test_climate_write_")
+
+  f <- writeClimateData(.climate_table(), file.path(tmp, "monthly.csv"))
+  testthat::expect_identical(readLines(f)[1], "Year,Month,Variable,eco1,eco2")
+  testthat::expect_length(readLines(f), 1L + 2L * 12L * 3L)
+
+  f <- writeClimateData(.climate_daily(), file.path(tmp, "daily.csv"))
+  testthat::expect_identical(readLines(f)[1], "Year,Month,Day,Variable,eco1")
+})
+
+testthat::test_that("writeClimateData() stops on tables the Climate Library rejects", {
+  f <- file.path(withr::local_tempdir("test_climate_bad_"), "clim.csv")
+  w <- function(df) writeClimateData(df, f)
+
+  df <- .climate_table()
+  df$eco2[5] <- NA
+  testthat::expect_error(w(df), "values must be finite numbers: eco2 \\(1 value\\)")
+
+  df <- .climate_table()
+  testthat::expect_error(w(rbind(df, df[1, ])), "repeated time step and Variable: 2000 1 Tmin")
+
+  testthat::expect_error(
+    w(.climate_table(vars = c("Tmin", "Tmax", "precip", "AET"))),
+    "Variable names the Climate Library does not read: AET"
+  )
+
+  df <- .climate_table()
+  testthat::expect_error(
+    w(df[!(df$Year == 2001 & df$Month == 12), ]),
+    "years without 12 months: 2001"
+  )
+
+  df <- .climate_table()
+  testthat::expect_error(
+    w(df[!(df$Year == 2000 & df$Month == 3 & df$Variable == "Tmax"), ]),
+    "needed at every time step: Tmax \\(1 missing\\)"
+  )
+
+  df <- .climate_table(vars = c("Tmin", "Tmax", "precip", "windSpeed"))
+  testthat::expect_error(
+    w(df[!(df$Year == 2001 & df$Variable == "windSpeed"), ]),
+    "given at every time step or none: windSpeed"
+  )
+
+  df <- .climate_table()
+  names(df)[4] <- "eco 1"
+  testthat::expect_error(w(df), "ecoregion column names must not contain spaces: eco 1")
+
+  testthat::expect_error(
+    w(.climate_table()[, c("Month", "Year", "Variable", "eco1", "eco2")]),
+    "columns must start Year, Month, Variable (monthly data)",
+    fixed = TRUE
+  )
+  testthat::expect_error(
+    w(.climate_daily()[, c("Month", "Year", "Day", "Variable", "eco1")]),
+    "columns must start Year, Month, Day, Variable (daily data)",
+    fixed = TRUE
+  )
+
+  df <- .climate_daily()
+  testthat::expect_error(
+    w(df[!(df$Year == 2001 & df$Month == 1 & df$Day == 1), ]),
+    "years without 365 or 366 days: 2001"
+  )
+
+  testthat::expect_false(file.exists(f))
+})
+
+testthat::test_that("prepClimateConfig() stops on fire-weather start values the Climate Library rejects", {
+  tmp_pth <- withr::local_tempdir("test_climate_config_fwi_")
+  clim <- .climate_config_fixture(tmp_pth)
+  prep <- function(...) {
+    prepClimateConfig(
+      tmp_pth,
+      ClimateTimeSeries = "Daily_RandomYears",
+      ClimateFile = clim[1],
+      SpinUpClimateTimeSeries = "Daily_RandomYears",
+      SpinUpClimateFile = clim[2],
+      UsingFireClimate = "yes",
+      ...
+    )
+  }
+
+  testthat::expect_error(
+    prep(FineFuelMoistureCode = 103),
+    "FineFuelMoistureCode must be a whole number from 0 to 102"
+  )
+  testthat::expect_error(
+    prep(FineFuelMoistureCode = 85.5),
+    "FineFuelMoistureCode must be a whole number"
+  )
+  testthat::expect_error(
+    prep(DuffMoistureCode = 501),
+    "DuffMoistureCode must be a whole number from 0 to 500"
+  )
+  testthat::expect_error(
+    prep(DroughtCode = 366),
+    "DroughtCode must be a whole number from 0 to 365"
+  )
+  testthat::expect_error(
+    prep(FirstDayFire = 0),
+    "FirstDayFire must be a whole number from 1 to 365"
+  )
+  testthat::expect_error(
+    prep(LastDayFire = 20),
+    "LastDayFire must be a whole number from 30 to 365"
+  )
+  testthat::expect_error(
+    prepClimateConfig(
+      tmp_pth,
+      ClimateTimeSeries = "Monthly_RandomYears",
+      ClimateFile = clim[1],
+      SpinUpClimateTimeSeries = "Monthly_RandomYears",
+      SpinUpClimateFile = clim[2],
+      UsingFireClimate = "yes"
+    ),
+    "UsingFireClimate needs a Daily_ ClimateTimeSeries"
+  )
+})
+
+testthat::test_that("prepClimateConfig() writes AtmosphericPressure as a setting only when given", {
+  tmp_pth <- withr::local_tempdir("test_climate_config_atm_")
+  clim <- .climate_config_fixture(tmp_pth)
+  prep <- function(...) {
+    prepClimateConfig(
+      tmp_pth,
+      ClimateTimeSeries = "Monthly_RandomYears",
+      ClimateFile = clim[1],
+      SpinUpClimateTimeSeries = "Monthly_RandomYears",
+      SpinUpClimateFile = clim[2],
+      ...
+    )
+    readLines(file.path(tmp_pth, "climate-config.txt"))
+  }
+
+  testthat::expect_true(any(grepl("^>> AtmosphericPressure\\s+100$", prep())))
+  testthat::expect_true(any(grepl("^AtmosphericPressure\\s+95$", prep(AtmosphericPressure = 95))))
+  testthat::expect_error(
+    prep(AtmosphericPressure = 20),
+    "AtmosphericPressure must be a whole number from 30 to 120"
   )
 })

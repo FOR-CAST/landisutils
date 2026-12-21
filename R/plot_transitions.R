@@ -1,6 +1,6 @@
 ## Vegetation dynamics: species biomass and transition plots ------------------------------------------
 ##
-## Two data sources are supported; both produce identical output suitable for all
+## Two data sources are supported; both produce output suitable for all
 ## downstream functions (leading_species, community_label, transition_data, plot_transitions):
 ##
 ##   read_biomass_output_rasters() -- general-purpose; reads Output.Biomass-v4 rasters
@@ -10,8 +10,9 @@
 ##
 ##   read_biomass_c_snapshots() -- ForCS-specific fast path; reads log_BiomassC.csv
 ##       (per-cohort, per-cell, every timestep, already written by ForCS with no extra
-##       config needed).  Uses awk pre-filtering to keep memory use manageable even for
-##       multi-GB files.  Not applicable to non-ForCS succession extensions.
+##       config needed).  Filters it with Arrow while reading, to keep memory use
+##       manageable even for multi-GB files.  Not applicable to non-ForCS succession
+##       extensions.
 ##
 ## Two classification schemes are provided:
 ##   - leading_species()  -- cell label = species with highest total biomass
@@ -24,7 +25,7 @@ utils::globalVariables(c(
   "Wood", "Leaf", "CrsRoot", "FineRoot", "Age",
   "ecoregion", "row", "column", "species", "Time", "replicate", "scenario",
   "biomass", "total_biomass", "label", "n", "alluvium",
-  "stratum", "x", "y"
+  "stratum", "x", "y", "total"
 ))
 
 ## ---- data reading -------------------------------------------------------------------------------
@@ -34,7 +35,8 @@ utils::globalVariables(c(
 #' **ForCS-specific fast path.** Reads one or more `log_BiomassC.csv` files
 #' (one per replicate) and returns per-cell, per-species total biomass at the
 #' requested snapshot years.
-#' Uses `awk` to pre-filter the files before parsing, keeping memory usage
+#' Arrow filters the files to `times` and `cell_mask` while reading them, and the
+#' cohorts are summed one block of the file at a time, keeping memory use
 #' manageable for large (multi-GB) CSV files.
 #'
 #' This function avoids the LANDIS-II raster-output overhead because ForCS writes
@@ -46,14 +48,19 @@ utils::globalVariables(c(
 #' age cohorts of each species per cell, then converted from g C m^-2 to Mg C ha^-1
 #' (multiply by 0.01).
 #'
+#' A log from a ForCS run with a succession `Timestep` above 1 is refused: ForCS
+#' writes every cell's cohorts once per year of the timestep, all at the same
+#' `Time`, so their sum would count each cohort that many times.
+#'
 #' @param paths Character vector of paths to `log_BiomassC.csv` files (one per replicate).
 #'   Each file must contain the ForCS per-cohort columns:
 #'   `Time, row, column, ecoregion, species, Age, Wood, Leaf, CrsRoot, FineRoot`.
 #' @param times Integer vector of snapshot years to extract.
 #' @param run_name Character. Scenario directory label attached as a `scenario` column.
 #'   If `NULL` (default), `scenario` is set to `basename(dirname(dirname(paths[1])))`.
-#' @param cell_mask `data.frame` or `NULL`. If provided, must have integer columns `row`
-#'   and `column` identifying the cells to **retain** (all others are dropped).
+#' @param cell_mask `data.frame` or `NULL`. If provided, must have whole-number columns
+#'   `row` (below 2^22) and `column` (below 2^31)
+#'   identifying the cells to **retain** (all others are dropped).
 #'   Use this to restrict results to the core study area when the simulation was
 #'   run over a larger buffered extent.  The `row`/`column` values must correspond
 #'   to 1-indexed raster coordinates within the **buffered** simulation grid, not a
@@ -63,7 +70,8 @@ utils::globalVariables(c(
 #'
 #' @returns A `data.table` with columns
 #'   `scenario, replicate, Time, row, column, ecoregion, species, biomass`
-#'   where `biomass` is total live biomass in Mg C ha^-1.
+#'   where `biomass` is total live biomass in Mg C ha^-1, ordered by replicate (in
+#'   the order of `paths`), then `Time, row, column, ecoregion, species`.
 #'   This is the canonical format accepted by all downstream functions
 #'   ([leading_species()], [community_label()], [biomass_landscape_summary()]).
 #'
@@ -76,24 +84,31 @@ read_biomass_c_snapshots <- function(paths, times, run_name = NULL, cell_mask = 
   stopifnot(is.character(paths), length(paths) >= 1L, is.numeric(times), length(times) >= 1L)
   if (!is.null(cell_mask)) {
     stopifnot(is.data.frame(cell_mask), all(c("row", "column") %in% names(cell_mask)))
-    cell_mask <- data.table::as.data.table(cell_mask)[, .(row, column)]
+    whole_below <- function(x, hi) {
+      is.numeric(x) && all(x >= 0 & x < hi & x == trunc(x), na.rm = TRUE)
+    }
+    if (!whole_below(cell_mask$row, 2^22) || !whole_below(cell_mask$column, 2^31)) {
+      stop(
+        "read_biomass_c_snapshots(): cell_mask needs whole-number row (0 to 2^22 - 1) ",
+        "and column (0 to 2^31 - 1) values",
+        call. = FALSE
+      )
+    }
   }
 
   times <- as.integer(times)
-
-  cols <- c("Time", "row", "column", "ecoregion", "species", "Wood", "Leaf", "CrsRoot", "FineRoot")
 
   purrr::map(paths, function(path) {
     replicate_dir <- basename(dirname(path))
     scenario_label <- run_name %||% basename(dirname(dirname(path)))
 
-    dt <- .fread_biomass_c_times(path, times, cols, cell_mask)
-
-    ## sum over cohort age classes; convert g C/m?^2 -> Mg C/ha (x 0.01)
-    dt <- dt[,
-      .(biomass = sum(Wood + Leaf + CrsRoot + FineRoot) * 0.01),
-      by = .(Time, row, column, ecoregion, species)
-    ]
+    ## a Scanner, not arrow::as_record_batch_reader(): its reader returns the batches in
+    ## the file's order and pauses the scan while 1 GiB of them wait to be read, where
+    ## the query's own reader does neither
+    query <- .biomass_c_cohort_query(path, times, cell_mask)
+    reader <- arrow::Scanner$create(query)$ToRecordBatchReader()
+    dt <- .sum_biomass_c_cohorts(reader, path)
+    data.table::setorderv(dt, c("Time", "row", "column", "ecoregion", "species"))
 
     dt[, `:=`(scenario = scenario_label, replicate = replicate_dir)]
     data.table::setcolorder(
@@ -105,31 +120,104 @@ read_biomass_c_snapshots <- function(paths, times, run_name = NULL, cell_mask = 
     data.table::rbindlist()
 }
 
-## Read log_BiomassC.csv rows matching `times` (and, when given, the cells in
-## `cell_mask`), selecting only `cols`.
-## arrow::open_dataset() creates a lazy Scanner that reads the file in chunks and
-## applies the filter at the Arrow compute level; only matching rows are materialised
-## in R. The cell mask is applied there too, as a semi-join, not after collect():
-## snapshot times usually span most of the file, so filtering cells afterwards
-## materialised every cell first -- about three times the rows of a core mask, and
-## enough to exhaust memory with several replicates read at once.
+## Lazy Arrow query over log_BiomassC.csv: one row per cohort at `times` (and, when
+## given, in the cells of `cell_mask`), with the cell and species keys and the cohort's
+## total biomass `Wood + Leaf + CrsRoot + FineRoot` (added in that order, as R adds them).
+## arrow::open_dataset() reads the file in blocks and filters each block as it is read.
+##
+## The cell mask is applied here, before any row reaches R: the snapshot times span most
+## of the file, so masking afterwards would bring about three times the rows of a core
+## mask into R. It is a filter on a numeric cell key, row * 2^31 + column, not a
+## semi-join: Arrow's hash join took more memory than the filter for the same rows. The
+## key is exact in a double for rows below 2^22, which read_biomass_c_snapshots()
+## checks, and a row at or above that gives a key no mask key can equal.
 ##
 ## ForCS writes headers with a space after each comma (e.g. "Time, row, column").
 ## Arrow does not strip these, so column names arrive as " row", " column", etc.
 ## dplyr::rename_with(trimws) normalises them before filtering/selecting.
-.fread_biomass_c_times <- function(path, times, cols, cell_mask = NULL) {
+.biomass_c_cohort_query <- function(path, times, cell_mask = NULL) {
   q <- arrow::open_dataset(path, format = "csv") |>
     dplyr::rename_with(trimws) |>
     dplyr::filter(.data$Time %in% times)
   if (!is.null(cell_mask)) {
-    ## int64 to match the CSV reader's inference for whole-number columns
-    mask <- arrow::arrow_table(
-      row = arrow::Array$create(cell_mask$row, type = arrow::int64()),
-      column = arrow::Array$create(cell_mask$column, type = arrow::int64())
-    )
-    q <- dplyr::semi_join(q, mask, by = c("row", "column"))
+    key_base <- 2^31
+    keys <- as.numeric(cell_mask$row) * key_base + as.numeric(cell_mask$column)
+    q <- dplyr::filter(q, (as.numeric(.data$row) * key_base + as.numeric(.data$column)) %in% keys)
   }
-  q |> dplyr::select(dplyr::all_of(cols)) |> dplyr::collect() |> data.table::as.data.table()
+  dplyr::transmute(
+    q,
+    Time = as.integer(.data$Time),
+    row = as.integer(.data$row),
+    column = as.integer(.data$column),
+    ecoregion = as.integer(.data$ecoregion),
+    species = .data$species,
+    total = .data$Wood + .data$Leaf + .data$CrsRoot + .data$FineRoot
+  )
+}
+
+## Sum each cell's cohorts of each species, one record batch of `reader` (over
+## .biomass_c_cohort_query(), in the file's order) at a time, so that the sums are held
+## and the cohort rows are not: a 400-year log has about 19 cohorts per cell and species,
+## and collecting them all before summing took 80 GB.
+##
+## ForCS writes a cell's cohorts of one species on consecutive lines, so each run of
+## lines with the same keys is one sum. The last run of a batch may go on in the next
+## batch, so it is carried over and summed there. A key found in two runs is refused:
+## ForCS writes every cell's cohorts once per year of its succession Timestep, all at the
+## same Time, so with a Timestep above 1 the cohorts repeat and their sum would count
+## each cohort that many times.
+##
+## The sums are base::sum(), which accumulates in long double where the platform has
+## one. GForce's sum() and Arrow's grouped sum accumulate in double: on real logs,
+## Arrow's changed the last bits of 28% to 43% of the values. GForce is therefore off.
+## Biomass is converted from g C m^-2 to Mg C ha^-1 (x 0.01).
+.sum_biomass_c_cohorts <- function(reader, path) {
+  keys <- c("Time", "row", "column", "ecoregion", "species")
+  old <- options(datatable.optimize = 1L)
+  on.exit(options(old), add = TRUE)
+  repeated <- function() {
+    stop(
+      path,
+      " lists a cell's cohorts of one species more than once at one Time, as ForCS does ",
+      "when its succession Timestep is above 1",
+      call. = FALSE
+    )
+  }
+  carry <- data.table::data.table(
+    Time = integer(),
+    row = integer(),
+    column = integer(),
+    ecoregion = integer(),
+    species = character(),
+    total = numeric()
+  )
+  ## starts with an empty result, which is the result when no line is at `times`
+  sums <- list(carry[, .(Time, row, column, ecoregion, species, biomass = total)])
+  repeat {
+    batch <- reader$read_next_batch()
+    dt <- if (is.null(batch)) carry else data.table::rbindlist(list(carry, as.data.frame(batch)))
+    if (nrow(dt) > 0L) {
+      run <- data.table::rleidv(dt, cols = keys)
+      n_runs <- run[length(run)]
+      if (data.table::uniqueN(dt, by = keys) < n_runs) {
+        repeated()
+      }
+      done <- is.null(batch) | run < n_runs
+      carry <- dt[!done]
+      sums[[length(sums) + 1L]] <- dt[done][,
+        .(biomass = sum(total) * 0.01),
+        by = .(Time, row, column, ecoregion, species)
+      ]
+    }
+    if (is.null(batch)) {
+      break
+    }
+  }
+  dt <- data.table::rbindlist(sums)
+  if (anyDuplicated(dt, by = keys) > 0L) {
+    repeated()
+  }
+  dt
 }
 
 #' Open + collect a per-scenario biomass_snapshots Arrow dataset
@@ -156,7 +244,7 @@ read_biomass_c_snapshots <- function(paths, times, run_name = NULL, cell_mask = 
 #'
 #' @return A tibble with columns
 #'   `scenario, replicate, Time, row, column, ecoregion, species, biomass`
-#'   (matching [`read_biomass_c_snapshots()`]'s output), or `NULL`.
+#'   (the columns of [`read_biomass_c_snapshots()`]'s output), or `NULL`.
 #'
 #' @family Vegetation transition helpers
 #'

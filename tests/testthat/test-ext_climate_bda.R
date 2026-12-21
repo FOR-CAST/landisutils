@@ -318,3 +318,26 @@ testthat::test_that("module blocks with no content write nothing", {
     fixed = TRUE
   )
 })
+
+testthat::test_that("BDA species parameters accept a data.table", {
+  df <- data.frame(
+    Species = c("piceglau", "abiebals"),
+    MinorHostAge = 0,
+    MinorHostSRDProb = 0.25,
+    SecondHostAge = 20,
+    SecondHostSRDProb = 0.5,
+    MajorHostAge = 40,
+    MajorHostSRDProb = 1.0,
+    Class3Age = 0,
+    Class3VulnProb = 0,
+    Class2Age = 20,
+    Class2VulnProb = 0.15,
+    Class1Age = 50,
+    Class1VulnProb = 0.42,
+    CFSConifer = "yes"
+  )
+  testthat::expect_identical(
+    insertBDASpeciesParameters(data.table::as.data.table(df)),
+    insertBDASpeciesParameters(df)
+  )
+})

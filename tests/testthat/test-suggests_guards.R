@@ -5,8 +5,9 @@
 ## happens to have the package installed. It only surfaces for a user who does not have it, as
 ## "there is no package called 'arrow'" thrown from somewhere deep in the call stack.
 ##
-## arrow (99 MB), ggplot2 and ggalluvial are Suggests because most consumers of this package write
-## LANDIS-II configs and run the model without ever reading a parquet dataset or drawing a figure.
+## arrow (99 MB), ggplot2, ggalluvial and scales are Suggests because most consumers of this package
+## write LANDIS-II configs and run the model without ever reading a parquet dataset or drawing a
+## figure.
 
 ## Private helpers that call into a Suggests package without guarding, because each is reached from
 ## exactly one exported function and that function guards. Listed explicitly rather than exempting
@@ -14,11 +15,11 @@
 .guard_exempt <- c(
   ".cached_cellids_global", ## <- prep_monthly_weather_biosim()
   ".append_clim_monthly_global", ## <- prep_monthly_weather_biosim()
-  ".fread_biomass_c_times" ## <- read_biomass_c_snapshots()
+  ".biomass_c_cohort_query" ## <- read_biomass_c_snapshots()
 )
 
 testthat::test_that("every Suggests-package call sits inside a guarded function", {
-  pkgs <- c("arrow", "ggplot2", "ggalluvial")
+  pkgs <- c("arrow", "ggplot2", "ggalluvial", "scales")
   src <- list.files(testthat::test_path("..", "..", "R"), pattern = "[.][Rr]$", full.names = TRUE)
   testthat::skip_if(length(src) == 0L, "package sources not available (installed-package test run)")
 
@@ -65,5 +66,5 @@ testthat::test_that("the Suggests-guarded packages are not Imports", {
 
   ## Guarding costs nothing if the package quietly returns to Imports: the guard passes, the
   ## dependency is back, and the 153 MB this bought is silently spent again.
-  testthat::expect_false(any(c("arrow", "ggplot2", "ggalluvial", "cffdrs") %in% imports))
+  testthat::expect_false(any(c("arrow", "ggplot2", "ggalluvial", "cffdrs", "scales") %in% imports))
 })

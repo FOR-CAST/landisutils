@@ -17,41 +17,47 @@ ForestRoadsSimulation <- R6Class(
     #' @param HeuristicForNetworkConstruction Character. One of `"Random"`,
     #'   `"ClosestFirst"`, `"FarthestFirst"` (case-insensitive). Normalized on
     #'   write to the form expected by the upstream parser
-    #'   (`"Closestfirst"`, `"Farthestfirst"`).
-    #' @param SkiddingDistance Numeric. Distance (m) wood can be skidded
-    #'   before requiring a road.
+    #'   (`"Closestfirst"`, `"Farthestfirst"`). `"Random"` warns: this release of
+    #'   the extension builds no roads with it.
+    #' @param SkiddingDistance Integer. Distance (m) wood can be skidded
+    #'   before requiring a road; a whole number of 0 or more.
     #' @param LoopingBehavior Logical (or `"yes"`/`"no"`). Whether road
     #'   looping is enabled.
     #' @param LoopingMinDistance,LoopingMaxDistance,LoopingMaxPercentageOfRoads,LoopingMaxCost,LoopingProbability
-    #'   Numeric. Required when `LoopingBehavior` is truthy.
+    #'   Required when `LoopingBehavior` is truthy. `LoopingMaxCost` is a number
+    #'   of 0 or more; the others are whole numbers of 0 or more, the two
+    #'   percentages at most 100.
     #' @param OutputsOfRoadNetworkMaps Character. Output path for road-network
-    #'   raster maps.
+    #'   raster maps, ending in `.tif`. The extension replaces the last 4
+    #'   characters with `-<timestep>.tif`.
     #' @param OutputsOfRoadLog Character. Output directory for road-construction
     #'   logs.
     #' @param RasterOfBuildableZones Character. Input raster path defining
     #'   buildable zones.
     #' @param InitialRoadNetworkMap Character. Input raster path with the
     #'   initial road network.
-    #' @param DistanceCost Numeric. Base cost per unit distance.
+    #' @param DistanceCost Numeric. Base cost per unit distance, 0 or more.
     #' @param CoarseElevationRaster Character. Coarse-elevation raster path.
     #' @param CoarseElevationCosts List of `ElevationCostRange` objects (see
-    #'   [elevationCostRange()]).
+    #'   [elevationCostRange()]), each starting where the one before ends.
     #' @param FineElevationRaster (Optional) Character. Fine-elevation raster
     #'   path; pass `NULL` or `"none"` to disable.
     #' @param FineElevationCosts (Optional) List of `ElevationCostRange`
     #'   objects; required when `FineElevationRaster` is set.
     #' @param CoarseWaterRaster (Optional) Character. Coarse-water raster path.
-    #' @param CoarseWaterCost (Optional) Numeric. Required when
-    #'   `CoarseWaterRaster` is set.
+    #' @param CoarseWaterCost (Optional) Integer. Required when
+    #'   `CoarseWaterRaster` is set; a whole number of 0 or more.
     #' @param FineWaterRaster (Optional) Character. Fine-water raster path.
-    #' @param FineWaterCost (Optional) Numeric. Required when
-    #'   `FineWaterRaster` is set.
+    #' @param FineWaterCost (Optional) Integer. Required when
+    #'   `FineWaterRaster` is set; a whole number of 0 or more.
     #' @param SoilsRaster (Optional) Character. Soils raster path.
     #' @param SimulationOfRoadAging Logical (or `"yes"`/`"no"`).
     #' @param SimulationOfWoodFlux Logical (or `"yes"`/`"no"`).
-    #' @param RoadTypes List of `RoadType` objects (see [roadType()]).
+    #' @param RoadTypes List of `RoadType` objects (see [roadType()]), with
+    #'   unique IDs and `costMultiplier` increasing down the list. With
+    #'   `SimulationOfWoodFlux`, each flux range starts where the one before ends.
     #' @param RoadTypesForExitingWood List of `ExitRoadType` objects (see
-    #'   [exitRoadType()]).
+    #'   [exitRoadType()]), with unique IDs.
     initialize = function(
       path,
       Timestep = NULL,
@@ -142,6 +148,66 @@ ForestRoadsSimulation <- R6Class(
           !is.null(self$LoopingMaxPercentageOfRoads),
           !is.null(self$LoopingMaxCost),
           !is.null(self$LoopingProbability)
+        )
+        ## FRS DijkstraSearch.cs:392 divides by LoopingMaxCost, and compares LoopingProbability,
+        ## like PlugIn.cs:224 LoopingMaxPercentageOfRoads, on a 0-100 scale
+        if (self$LoopingMaxCost == 0) {
+          warning(
+            "LoopingMaxCost 0: Forest Roads builds no loops, as it divides by LoopingMaxCost",
+            call. = FALSE
+          )
+        }
+        for (f in c("LoopingProbability", "LoopingMaxPercentageOfRoads")) {
+          if (self[[f]] > 100) {
+            warning(f, " ", self[[f]], " acts as 100: it is a percentage", call. = FALSE)
+          }
+        }
+      }
+
+      ## FRS MapManager.cs:917-962: the Random branch returns an empty list of sites
+      if (identical(self$HeuristicForNetworkConstruction, "Random")) {
+        warning(
+          "HeuristicForNetworkConstruction Random: this Forest Roads release builds no roads with it",
+          call. = FALSE
+        )
+      }
+      out <- self$OutputsOfRoadNetworkMaps
+      if (!is.null(out) && !grepl("\\.tif$", out, ignore.case = TRUE)) {
+        warning(
+          "OutputsOfRoadNetworkMaps does not end in .tif: Forest Roads writes ",
+          substr(out, 1L, nchar(out) - 4L),
+          "-<timestep>.tif",
+          call. = FALSE
+        )
+      }
+
+      ## FRS RoadCatalogue.cs:104-113 (with wood flux); RoadType.cs:21-27 makes an ID in the exit
+      ## table an exit wherever it is listed
+      flux <- lapply(self$RoadTypes, function(r) c(r$fluxMin, r$fluxMax))
+      if (self$SimulationOfWoodFlux == "yes" && all(lengths(flux) == 2L)) {
+        lo <- vapply(flux, `[`, numeric(1), 1L)
+        hi <- vapply(flux, `[`, numeric(1), 2L)
+        if (any(hi <= lo) || any(utils::tail(lo, -1L) != utils::head(hi, -1L))) {
+          stop(
+            "RoadTypes: with SimulationOfWoodFlux, each flux range must have upper > lower and ",
+            "start where the one before ends; got ",
+            paste0(lo, "-", hi, collapse = ", "),
+            call. = FALSE
+          )
+        }
+      }
+      both <- intersect(
+        vapply(self$RoadTypes, function(r) r$id, integer(1)),
+        vapply(self$RoadTypesForExitingWood, function(r) r$id, integer(1))
+      )
+      if (length(both) > 0L) {
+        warning(
+          if (length(both) == 1L) "road ID " else "road IDs ",
+          toString(both),
+          if (length(both) == 1L) " is" else " are",
+          " in both RoadTypes and RoadTypesForExitingWood: Forest Roads reads it as an exit and as ",
+          "an ordinary road",
+          call. = FALSE
         )
       }
 
@@ -293,10 +359,15 @@ ForestRoadsSimulation <- R6Class(
       if (missing(value)) {
         private$.SkiddingDistance
       } else {
-        if (!is.null(value)) {
-          stopifnot(is.numeric(value), length(value) == 1L, value >= 0)
-        }
-        private$.SkiddingDistance <- value
+        ## FRS InputParametersParser.cs:61-91, 118-120, 208-223 and the InputParameters.cs setters
+        ## read these as whole numbers or numbers of 0 or more
+        private$.SkiddingDistance <- .checkValue(
+          value,
+          "SkiddingDistance",
+          0,
+          .Machine$integer.max,
+          whole = TRUE
+        )
       }
     },
 
@@ -314,7 +385,13 @@ ForestRoadsSimulation <- R6Class(
       if (missing(value)) {
         private$.LoopingMinDistance
       } else {
-        private$.LoopingMinDistance <- value
+        private$.LoopingMinDistance <- .checkValue(
+          value,
+          "LoopingMinDistance",
+          0,
+          .Machine$integer.max,
+          whole = TRUE
+        )
       }
     },
 
@@ -323,7 +400,13 @@ ForestRoadsSimulation <- R6Class(
       if (missing(value)) {
         private$.LoopingMaxDistance
       } else {
-        private$.LoopingMaxDistance <- value
+        private$.LoopingMaxDistance <- .checkValue(
+          value,
+          "LoopingMaxDistance",
+          0,
+          .Machine$integer.max,
+          whole = TRUE
+        )
       }
     },
 
@@ -332,7 +415,13 @@ ForestRoadsSimulation <- R6Class(
       if (missing(value)) {
         private$.LoopingMaxPercentageOfRoads
       } else {
-        private$.LoopingMaxPercentageOfRoads <- value
+        private$.LoopingMaxPercentageOfRoads <- .checkValue(
+          value,
+          "LoopingMaxPercentageOfRoads",
+          0,
+          .Machine$integer.max,
+          whole = TRUE
+        )
       }
     },
 
@@ -341,7 +430,7 @@ ForestRoadsSimulation <- R6Class(
       if (missing(value)) {
         private$.LoopingMaxCost
       } else {
-        private$.LoopingMaxCost <- value
+        private$.LoopingMaxCost <- .frsCost(value, "LoopingMaxCost")
       }
     },
 
@@ -350,7 +439,13 @@ ForestRoadsSimulation <- R6Class(
       if (missing(value)) {
         private$.LoopingProbability
       } else {
-        private$.LoopingProbability <- value
+        private$.LoopingProbability <- .checkValue(
+          value,
+          "LoopingProbability",
+          0,
+          .Machine$integer.max,
+          whole = TRUE
+        )
       }
     },
 
@@ -359,6 +454,16 @@ ForestRoadsSimulation <- R6Class(
       if (missing(value)) {
         private$.OutputsOfRoadNetworkMaps
       } else {
+        ## FRS b2f1345 MapManager.cs:201-203 removes the last 4 characters and adds -<timestep>.tif
+        .checkLogPath(value, "OutputsOfRoadNetworkMaps")
+        if (!is.null(value) && nchar(value) < 4L) {
+          stop(
+            "OutputsOfRoadNetworkMaps must have 4 characters or more: Forest Roads removes the ",
+            "last 4; got ",
+            value,
+            call. = FALSE
+          )
+        }
         private$.OutputsOfRoadNetworkMaps <- value
       }
     },
@@ -395,7 +500,7 @@ ForestRoadsSimulation <- R6Class(
       if (missing(value)) {
         private$.DistanceCost
       } else {
-        private$.DistanceCost <- value
+        private$.DistanceCost <- .frsCost(value, "DistanceCost")
       }
     },
 
@@ -404,7 +509,7 @@ ForestRoadsSimulation <- R6Class(
       if (missing(value)) {
         private$.CoarseElevationRaster
       } else {
-        private$.CoarseElevationRaster <- value
+        private$.CoarseElevationRaster <- .frsNone(value)
       }
     },
 
@@ -421,7 +526,7 @@ ForestRoadsSimulation <- R6Class(
           value <- list(value)
         }
         stopifnot(is.list(value), all(vapply(value, inherits, logical(1), "ElevationCostRange")))
-        private$.CoarseElevationCosts <- value
+        private$.CoarseElevationCosts <- .frsContiguous(value, "CoarseElevationCosts")
       }
     },
 
@@ -430,7 +535,7 @@ ForestRoadsSimulation <- R6Class(
       if (missing(value)) {
         private$.FineElevationRaster
       } else {
-        private$.FineElevationRaster <- value
+        private$.FineElevationRaster <- .frsNone(value)
       }
     },
 
@@ -447,7 +552,7 @@ ForestRoadsSimulation <- R6Class(
           value <- list(value)
         }
         stopifnot(is.list(value), all(vapply(value, inherits, logical(1), "ElevationCostRange")))
-        private$.FineElevationCosts <- value
+        private$.FineElevationCosts <- .frsContiguous(value, "FineElevationCosts")
       }
     },
 
@@ -456,7 +561,7 @@ ForestRoadsSimulation <- R6Class(
       if (missing(value)) {
         private$.CoarseWaterRaster
       } else {
-        private$.CoarseWaterRaster <- value
+        private$.CoarseWaterRaster <- .frsNone(value)
       }
     },
 
@@ -465,7 +570,13 @@ ForestRoadsSimulation <- R6Class(
       if (missing(value)) {
         private$.CoarseWaterCost
       } else {
-        private$.CoarseWaterCost <- value
+        private$.CoarseWaterCost <- .checkValue(
+          value,
+          "CoarseWaterCost",
+          0,
+          .Machine$integer.max,
+          whole = TRUE
+        )
       }
     },
 
@@ -474,7 +585,7 @@ ForestRoadsSimulation <- R6Class(
       if (missing(value)) {
         private$.FineWaterRaster
       } else {
-        private$.FineWaterRaster <- value
+        private$.FineWaterRaster <- .frsNone(value)
       }
     },
 
@@ -483,7 +594,13 @@ ForestRoadsSimulation <- R6Class(
       if (missing(value)) {
         private$.FineWaterCost
       } else {
-        private$.FineWaterCost <- value
+        private$.FineWaterCost <- .checkValue(
+          value,
+          "FineWaterCost",
+          0,
+          .Machine$integer.max,
+          whole = TRUE
+        )
       }
     },
 
@@ -492,7 +609,7 @@ ForestRoadsSimulation <- R6Class(
       if (missing(value)) {
         private$.SoilsRaster
       } else {
-        private$.SoilsRaster <- value
+        private$.SoilsRaster <- .frsNone(value)
       }
     },
 
@@ -527,6 +644,16 @@ ForestRoadsSimulation <- R6Class(
           value <- list(value)
         }
         stopifnot(is.list(value), all(vapply(value, inherits, logical(1), "RoadType")))
+        .frsUniqueIds(value, "RoadTypes")
+        ## FRS RoadCatalogue.cs:130-136
+        cost <- vapply(value, function(r) r$costMultiplier, numeric(1))
+        if (is.unsorted(cost, strictly = TRUE)) {
+          stop(
+            "RoadTypes: costMultiplier must increase down the table; got ",
+            toString(cost),
+            call. = FALSE
+          )
+        }
         private$.RoadTypes <- value
       }
     },
@@ -544,6 +671,7 @@ ForestRoadsSimulation <- R6Class(
           value <- list(value)
         }
         stopifnot(is.list(value), all(vapply(value, inherits, logical(1), "ExitRoadType")))
+        .frsUniqueIds(value, "RoadTypesForExitingWood")
         private$.RoadTypesForExitingWood <- value
       }
     }
@@ -552,7 +680,8 @@ ForestRoadsSimulation <- R6Class(
 
 #' Construct an elevation cost-range entry
 #'
-#' @param lower,upper Numeric. Inclusive elevation thresholds (m).
+#' @param lower,upper Integer. Thresholds, whole numbers with `lower < upper`;
+#'   the range holds values from `lower` up to, but not including, `upper`.
 #' @param value Numeric. Additive (for `CoarseElevationCosts`) or
 #'   multiplicative (for `FineElevationCosts`) cost.
 #'
@@ -567,20 +696,34 @@ elevationCostRange <- function(lower, upper, value) {
     length(lower) == 1L,
     is.numeric(upper),
     length(upper) == 1L,
-    upper >= lower,
     is.numeric(value),
     length(value) == 1L
   )
+  ## FRS b2f1345 InputParametersParser.cs:133-135 reads whole thresholds and a number;
+  ## ElevationCostRanges.cs:51-57 needs upper > lower
+  int <- .Machine$integer.max
+  if (!isTRUE(.wholeIn(lower, -int, int) && .wholeIn(upper, -int, int) && lower < upper)) {
+    stop(
+      "elevationCostRange: lower and upper must be whole numbers with lower < upper; got ",
+      lower,
+      ", ",
+      upper,
+      call. = FALSE
+    )
+  }
+  if (!is.finite(value)) {
+    stop("elevationCostRange: value must be a finite number; got ", value, call. = FALSE)
+  }
 
   structure(list(lower = lower, upper = upper, value = value), class = "ElevationCostRange")
 }
 
 #' Construct a non-exit road type
 #'
-#' @param id Integer. Road type ID.
+#' @param id Integer. Road type ID, 1 or more.
 #' @param name Character. Road type name (no whitespace).
-#' @param costMultiplier Numeric. Multiplicative cost value.
-#' @param fluxMin,fluxMax Numeric. Required when the parent
+#' @param costMultiplier Numeric. Multiplicative cost value, 0 or more.
+#' @param fluxMin,fluxMax Numeric, 0 or more. Required when the parent
 #'   [ForestRoadsSimulation]'s `SimulationOfWoodFlux` is enabled.
 #' @param maxAge Integer. Required when the parent's `SimulationOfRoadAging`
 #'   is enabled.
@@ -593,26 +736,31 @@ elevationCostRange <- function(lower, upper, value) {
 roadType <- function(id, name, costMultiplier, fluxMin = NULL, fluxMax = NULL, maxAge = NULL) {
   stopifnot(
     !is.null(id),
-    as.integer(id) > 0L,
     is.character(name),
     length(name) == 1L,
     !grepl("\\s", name),
     is.numeric(costMultiplier),
     length(costMultiplier) == 1L
   )
+  ## FRS b2f1345 RoadCatalogue.cs:63-66 refuses negative IDs, costs, fluxes and ages
+  at <- paste0("roadType ", name, ": ")
+  .checkValue(id, paste0(at, "id"), 1, .Machine$integer.max, whole = TRUE)
+  .frsCost(costMultiplier, paste0(at, "costMultiplier"))
 
   if (!is.null(fluxMin) || !is.null(fluxMax)) {
-    stopifnot(
-      !is.null(fluxMin),
-      !is.null(fluxMax),
-      is.numeric(fluxMin),
-      is.numeric(fluxMax),
-      fluxMax >= fluxMin
-    )
+    stopifnot(!is.null(fluxMin), !is.null(fluxMax), is.numeric(fluxMin), is.numeric(fluxMax))
+    if (!isTRUE(is.finite(fluxMin) && is.finite(fluxMax) && fluxMin >= 0 && fluxMax >= fluxMin)) {
+      stop(
+        at,
+        "flux must be 0 or more, with fluxMax >= fluxMin; got ",
+        fluxMin,
+        "-",
+        fluxMax,
+        call. = FALSE
+      )
+    }
   }
-  if (!is.null(maxAge)) {
-    stopifnot(as.integer(maxAge) > 0L)
-  }
+  .checkValue(maxAge, paste0(at, "maxAge"), 1, .Machine$integer.max, whole = TRUE)
 
   structure(
     list(
@@ -638,13 +786,8 @@ roadType <- function(id, name, costMultiplier, fluxMin = NULL, fluxMax = NULL, m
 #'
 #' @export
 exitRoadType <- function(id, name) {
-  stopifnot(
-    !is.null(id),
-    as.integer(id) > 0L,
-    is.character(name),
-    length(name) == 1L,
-    !grepl("\\s", name)
-  )
+  stopifnot(!is.null(id), is.character(name), length(name) == 1L, !grepl("\\s", name))
+  .checkValue(id, paste0("exitRoadType ", name, ": id"), 1, .Machine$integer.max, whole = TRUE)
 
   structure(list(id = as.integer(id), name = name), class = "ExitRoadType")
 }
@@ -808,4 +951,51 @@ insertExitRoadTypes <- function(roads) {
 #' @keywords internal
 .frsHeuristicForWrite <- function(x) {
   switch(x, Random = "Random", ClosestFirst = "Closestfirst", FarthestFirst = "Farthestfirst", x)
+}
+
+## A Forest Roads cost: a finite number of 0 or more, as the InputParameters.cs setters take it
+## (FRS b2f1345). NULL passes. Stops naming `name`.
+.frsCost <- function(value, name) {
+  ok <- is.null(value) ||
+    (is.numeric(value) && length(value) == 1L && isTRUE(is.finite(value) && value >= 0))
+  if (!ok) {
+    stop(name, " must be a finite number of 0 or more; got ", toString(value), call. = FALSE)
+  }
+  value
+}
+
+## An optional Forest Roads raster: FRS MapManager.cs:95-110 skips only `none`, `None` and "", and
+## opens a file for any other spelling, while the parser skips the cost lines for any case of NONE.
+.frsNone <- function(value) {
+  if (!is.null(value) && identical(toupper(value), "NONE")) "none" else value
+}
+
+## Elevation cost ranges as FRS ElevationCostRanges.cs:60-63 takes them: each starts where the one
+## before ends.
+.frsContiguous <- function(ranges, name) {
+  lo <- vapply(ranges, function(r) r$lower, numeric(1))
+  hi <- vapply(ranges, function(r) r$upper, numeric(1))
+  if (any(utils::tail(lo, -1L) != utils::head(hi, -1L))) {
+    stop(
+      name,
+      ": each range must start where the one before ends; got ",
+      paste0(lo, "-", hi, collapse = ", "),
+      call. = FALSE
+    )
+  }
+  ranges
+}
+
+## FRS RoadCatalogue.cs:142-147 refuses an ID twice in one road table.
+.frsUniqueIds <- function(roads, name) {
+  ids <- vapply(roads, function(r) r$id, integer(1))
+  if (anyDuplicated(ids) > 0L) {
+    stop(
+      name,
+      ": road IDs must be unique; repeated: ",
+      toString(unique(ids[duplicated(ids)])),
+      call. = FALSE
+    )
+  }
+  invisible(roads)
 }

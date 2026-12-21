@@ -5,9 +5,8 @@
 ## logs) plus the `prov_*()` collectors that turn those parsers' output into
 ## the small `data.frame`s a build-provenance report appendix renders.
 ##
-## These were de-duplicated from the BC_HRV and gitanyow-partial-harvest
-## report-pipeline templates (`R/helpers.R`, `R/build_provenance.R`); they
-## are study-area-agnostic and depend only on other landisutils functions.
+## These were de-duplicated from two projects' report-pipeline templates;
+## they are study-area-agnostic and depend only on other landisutils functions.
 
 #' Parse a LANDIS-II `Landis-log.txt` for version metadata
 #'

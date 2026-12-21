@@ -13,7 +13,12 @@ prepPNEToutputsites(
 }
 \arguments{
 \item{df}{\code{data.frame} whose first column (\code{Site}) names each site, with
-the remaining columns matching \code{coords}.}
+the remaining columns matching \code{coords}. Site names must be distinct,
+ignoring case; \code{Row}
+and \code{Column} whole numbers of 1 or more, with no two sites on one cell;
+\code{MapCoordinatesX} and \code{MapCoordinatesY} below \code{MapCoordinatesMaxX} and
+\code{MapCoordinatesMaxY}. \code{\link[=validate_landis_scenario]{validate_landis_scenario()}} checks that each site is
+an active cell of the map.}
 
 \item{path}{Character. Path specifying a directory to use for the scenario runs.}
 

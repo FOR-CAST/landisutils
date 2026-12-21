@@ -151,3 +151,110 @@ testthat::test_that("an empty ecoregion-modifier table writes the header alone",
   empty <- data.frame(Ecoregion = character(0), Modifier = numeric(0))
   testthat::expect_identical(as.character(insertLinearWindEcoregionModifiers(empty)), out)
 })
+
+## a valid Linear Wind setup, from the Core8 test input cited at the top of this file
+.lw_core8 <- function(path) {
+  LinearWind$new(
+    path = path,
+    Timestep = 10L,
+    NumEventsMean = 8.4,
+    NumEventsStDev = 0.08,
+    TornadoLengthLambda = 25.75,
+    TornadoLengthAlpha = 26.5,
+    TornadoWidth = 0.420,
+    TornadoIntensityTable = c(0, 5, 20, 50, 25),
+    TornadoProp = 0.76,
+    DerechoLengthLambda = 178.0,
+    DerechoLengthAlpha = 3.6,
+    DerechoWidth = 40.000,
+    DerechoIntensityTable = c(5, 15, 50, 25, 5),
+    PropIntensityVar = 0.65,
+    WindDirectionTable = c(0, 30, 60, 10)
+  )
+}
+
+testthat::test_that("Linear Wind percentages add to exactly 100 the way LANDIS-II adds them", {
+  ## Extension-LinearWind fde2947 src/InputParameterParser.cs:76-93, :117-134, :143-161 add the
+  ## percentages in order, as doubles, and stop unless the total is exactly 100
+  tmp_pth <- withr::local_tempdir("test_LinearWind_")
+  ext <- .lw_core8(tmp_pth)
+
+  third <- "33.3333333333333, 33.3333333333333, 33.3333333333333"
+  testthat::expect_error(
+    ext$TornadoIntensityTable <- c(100 / 3, 100 / 3, 100 / 3, 0, 0),
+    paste0(
+      "TornadoIntensityTable percentages, added in order as written, do not come to exactly 100 ",
+      "(LANDIS-II stops on that): ",
+      third,
+      ", 0, 0"
+    ),
+    fixed = TRUE
+  )
+  testthat::expect_error(
+    ext$DerechoIntensityTable <- c(0, 0, 100 / 3, 100 / 3, 100 / 3),
+    "DerechoIntensityTable percentages, added in order as written",
+    fixed = TRUE
+  )
+  testthat::expect_error(
+    ext$WindDirectionTable <- c(100 / 3, 100 / 3, 100 / 3, 0),
+    "WindDirectionTable percentages, added in order as written",
+    fixed = TRUE
+  )
+  testthat::expect_error(
+    ext$WindDirectionTable <- c(50, 50, -10, 10),
+    "WindDirectionTable must be 4 numbers from 0 to 100; got 50, 50, -10, 10",
+    fixed = TRUE
+  )
+})
+
+testthat::test_that("Linear Wind ecoregion modifiers and severities are ones its parser reads", {
+  ## Extension-LinearWind fde2947 src/InputParameterParser.cs:180-189 (each ecoregion once, as one
+  ## word), :207-288 (severities 5 down to 1 over age bands from 0% to 100% that meet end to end)
+  tmp_pth <- withr::local_tempdir("test_LinearWind_")
+  ext <- .lw_core8(tmp_pth)
+
+  testthat::expect_error(
+    ext$EcoregionModifiers <- data.frame(
+      Ecoregion = c("101", "101", "a b"),
+      Modifier = c(-0.5, 0.2, 1.5)
+    ),
+    paste0(
+      "EcoregionModifiers that LANDIS-II would reject:\n",
+      "  Ecoregion must be one word: 'a b'\n",
+      "  Ecoregion listed more than once: 101\n",
+      "  Modifier must be from -1 to 1: a b (1.5)"
+    ),
+    fixed = TRUE
+  )
+  testthat::expect_error(
+    ext$WindSeverities <- transform(
+      defaultLinearWindSeverities(),
+      Severity = 1:5,
+      WindspeedMortalityThreshold = c(0.8, 0.75, 1.2, 0.5, 0.4)
+    ),
+    paste0(
+      "WindSeverities that LANDIS-II would reject:\n",
+      "  Severity must be 5, 4, 3, 2, 1 in that order: 1, 2, 3, 4, 5\n",
+      "  WindspeedMortalityThreshold must be from 0 to 1: severity 3 (1.2)"
+    ),
+    fixed = TRUE
+  )
+
+  ## numbers are written as LANDIS-II reads them: no exponent
+  ext$EcoregionModifiers <- data.frame(Ecoregion = "101", Modifier = 1e-5)
+  ext$write()
+  contents <- readLines(file.path(tmp_pth, ext$files[1]))
+  testthat::expect_true("101    0.00001" %in% contents)
+  testthat::expect_true("    5    0% to 20%    0.8" %in% contents)
+  testthat::expect_true("       25    >> 1.0" %in% contents)
+})
+
+testthat::test_that("Linear Wind tables may be data.tables", {
+  tmp_pth <- withr::local_tempdir("test_LinearWind_")
+  ext <- .lw_core8(tmp_pth)
+  ext$EcoregionModifiers <- data.table::data.table(Ecoregion = "101", Modifier = -0.5)
+  ext$WindSeverities <- data.table::as.data.table(defaultLinearWindSeverities())
+  ext$write()
+  contents <- readLines(file.path(tmp_pth, ext$files[1]))
+  testthat::expect_true(all(c("101    -0.5", "    5    0% to 20%    0.8") %in% contents))
+})

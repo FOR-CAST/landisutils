@@ -193,3 +193,159 @@ testthat::test_that("DynamicFuels builds and writes with its default tables", {
     "MapFileNames"
   )
 })
+
+testthat::test_that("the Dynamic Fuels tables are written without exponents and refuse NA", {
+  out <- as.character(insertDisturbanceConversionTable(data.frame(
+    Fuel = 2,
+    Duration = 100000,
+    Prescription = "FireSeverity3"
+  )))
+  testthat::expect_identical(out[[4L]], "2    100000    FireSeverity3")
+  testthat::expect_error(
+    insertEcoregionTable(data.frame(FuelType = 1, Ecoregion = NA)),
+    "Ecoregion must not be NA: row 1",
+    fixed = TRUE
+  )
+  testthat::expect_identical(
+    as.character(insertSpeciesFuelCoefficients(data.frame(Species = "pinubank", Coef = 0.5)))[[4L]],
+    "pinubank    0.5"
+  )
+})
+
+testthat::test_that("DynamicFuels refuses species coefficients its parser rejects", {
+  tmp_pth <- withr::local_tempdir("test_DynamicFuels_coefficients_")
+  ext <- DynamicFuels$new(path = tmp_pth)
+  bad <- data.frame(
+    Species = c("abiebals", "abiebals", "acer rubr"),
+    FuelCoefficient = c(1, NA, 0.5)
+  )
+  testthat::expect_error(
+    ext$SpeciesFuelCoefficients <- bad,
+    "Species listed twice: abiebals",
+    fixed = TRUE
+  )
+  testthat::expect_error(
+    ext$SpeciesFuelCoefficients <- bad,
+    "Species must be one word: row 3 (acer rubr)",
+    fixed = TRUE
+  )
+  testthat::expect_error(
+    ext$SpeciesFuelCoefficients <- bad,
+    "FuelCoefficient must be a number: row 2 (NA)",
+    fixed = TRUE
+  )
+  testthat::expect_error(
+    ext$SpeciesFuelCoefficients <- data.frame(Species = "abiebals"),
+    "SpeciesFuelCoefficients must have 2 columns"
+  )
+})
+
+testthat::test_that("DynamicFuels refuses scalars its parser rejects or would read differently", {
+  tmp_pth <- withr::local_tempdir("test_DynamicFuels_scalars_")
+  ext <- DynamicFuels$new(path = tmp_pth)
+  testthat::expect_error(
+    ext$DeadFirMaxAge <- 150,
+    "DeadFirMaxAge must be a whole number from 0 to 100; got 150",
+    fixed = TRUE
+  )
+  testthat::expect_error(
+    ext$DeadFirMaxAge <- 15.5,
+    "DeadFirMaxAge must be a whole number from 0 to 100; got 15.5",
+    fixed = TRUE
+  )
+  ## as.integer() would have written 2
+  testthat::expect_error(
+    ext$HardwoodMaximum <- 2.5,
+    "HardwoodMaximum must be a whole number from 0 to 100; got 2.5",
+    fixed = TRUE
+  )
+})
+
+testthat::test_that("DynamicFuels refuses fuel types its parser rejects", {
+  tmp_pth <- withr::local_tempdir("test_DynamicFuels_types_")
+  ext <- DynamicFuels$new(path = tmp_pth)
+  ## NOTE: rows 2 and 6 of the FuelTypes table in the Core8 Dynamic Fuels test input,
+  ## <https://github.com/LANDIS-II-Foundation/Extension-Dynamic-Biomass-Fuels/blob/master/testings/Core8-DynamicFuels4.0/dynamic-fire_SetUpFuel.txt>,
+  ## are accepted
+  core8 <- tibble::tribble(
+    ~FuelType , ~BaseFuel           , ~AgeMin , ~AgeMax , ~Species                                                ,
+            2 , "Conifer"           ,       0 ,     500 , list("piceglau", "abiebals")                            ,
+            6 , "ConiferPlantation" ,       0 ,     100 , list("piceglau", "-abiebals", "-pinubank", "-pinustro")
+  )
+  ext$FuelTypes <- core8
+  testthat::expect_identical(ext$FuelTypes, core8)
+
+  bad <- tibble::tribble(
+    ~FuelType , ~BaseFuel , ~AgeMin , ~AgeMax , ~Species                      ,
+          100 , "Conifer" ,  0      ,     500 , list("piceglau")              ,
+            2 , "conifer" , 10      ,       5 , list("piceglau", "-piceglau") ,
+            2 , "Open"    , -1.5    ,      20 , list("-")                     ,
+            3 , "Open"    ,  0      ,      20 , list()
+  )
+  for (msg in c(
+    "FuelType must be a whole number from 1 to 99: row 1 (100)",
+    "FuelType listed twice: 2",
+    paste0(
+      "BaseFuel must be one of Conifer, ConiferPlantation, Deciduous, Open, NoFuel, Slash: ",
+      "FuelType 2 (conifer)"
+    ),
+    "AgeMin must be a whole number of 0 or more: FuelType 2 (-1.5)",
+    "AgeMax must be a whole number no less than AgeMin: FuelType 2 (10 to 5)",
+    "Species listed twice in a row: FuelType 2 (piceglau)",
+    "Species must name a species after \"-\": FuelType 2",
+    "Species must list at least one species: FuelType 3"
+  )) {
+    testthat::expect_error(ext$FuelTypes <- bad, msg, fixed = TRUE)
+  }
+})
+
+testthat::test_that("DynamicFuels refuses ecoregion and conversion rows its parser rejects", {
+  tmp_pth <- withr::local_tempdir("test_DynamicFuels_tables_")
+  ext <- DynamicFuels$new(path = tmp_pth)
+
+  eco <- data.frame(FuelType = c(2, 2, 3), Ecoregion = c("eco1", "eco2 eco2", ""))
+  for (msg in c(
+    paste0(
+      "FuelType listed twice (Dynamic Fuels keeps only the last row; list its ecoregions in one ",
+      "row, separated by spaces): 2"
+    ),
+    "Ecoregion listed twice in a row: FuelType 2 (eco2)",
+    "Ecoregion must name at least one ecoregion: FuelType 3"
+  )) {
+    testthat::expect_error(ext$EcoregionTable <- eco, msg, fixed = TRUE)
+  }
+  testthat::expect_error(
+    ext$EcoregionTable <- cbind(eco, Extra = 1),
+    "EcoregionTable must have 2 columns: fuel type, then ecoregion names",
+    fixed = TRUE
+  )
+
+  conv <- data.frame(Fuel = c(1, 14), Duration = c(20, 0), Prescription = c("WindSeverity3", " "))
+  for (msg in c(
+    "Fuel must be a whole number from 2 to 100: row 1 (1)",
+    "Duration must be a whole number of 1 or more: row 2 (0)",
+    "Prescription must name a prescription or severity: row 2"
+  )) {
+    testthat::expect_error(ext$DisturbanceConversionTable <- conv, msg, fixed = TRUE)
+  }
+})
+
+testthat::test_that("DynamicFuels write() needs each EcoregionTable fuel type in FuelTypes", {
+  tmp_pth <- withr::local_tempdir("test_DynamicFuels_write_")
+  ext <- DynamicFuels$new(
+    path = tmp_pth,
+    FuelTypes = tibble::tribble(
+      ~FuelType , ~BaseFuel , ~AgeMin , ~AgeMax , ~Species         ,
+              2 , "Conifer" ,       0 ,     500 , list("piceglau")
+    ),
+    EcoregionTable = data.frame(FuelType = c(2, 7), Ecoregion = c("eco1", "eco2"))
+  )
+  testthat::expect_error(
+    ext$write(),
+    paste0(
+      "EcoregionTable fuel types not in FuelTypes (Dynamic Fuels stops with \"was not previously ",
+      "listed\"): 7"
+    ),
+    fixed = TRUE
+  )
+})

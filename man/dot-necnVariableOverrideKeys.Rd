@@ -2,11 +2,11 @@
 % Please edit documentation in R/ext_necn_succession.R
 \name{.necnVariableOverrideKeys}
 \alias{.necnVariableOverrideKeys}
-\title{Allowed keys in \code{NECNSuccession$VariableOverrides}}
+\title{Allowed keys in \code{NECNSuccession$VariableOverrides} (parser lines 330-364)}
 \usage{
 .necnVariableOverrideKeys
 }
 \description{
-Allowed keys in \code{NECNSuccession$VariableOverrides}
+Allowed keys in \code{NECNSuccession$VariableOverrides} (parser lines 330-364)
 }
 \keyword{internal}

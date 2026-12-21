@@ -90,10 +90,14 @@ are NOT included here; they are discovered by \code{\link[=tar_landis]{tar_landi
       \item{\code{Timestep}}{Integer.}
       \item{\code{WindEventParametersTable}}{\code{data.frame} with columns \code{Ecoregion},
 \code{MaxSize}, \code{MeanSize}, \code{MinSize}, \code{WindRotationPeriod}
-(see \code{\link[=prepWindEventParametersTable]{prepWindEventParametersTable()}}).}
+(see \code{\link[=prepWindEventParametersTable]{prepWindEventParametersTable()}}): one row per ecoregion, sizes
+with \verb{MinSize <= MeanSize <= MaxSize} and \code{MeanSize} above 0, and a
+whole rotation period of 1 or more.}
       \item{\code{WindSeverities}}{\code{data.frame} with columns \code{Severity}, \code{LowerAge},
-\code{UpperAge}, \code{MortalityProbability}; rows must be ordered by decreasing
-\code{Severity}. Defaults to \code{\link[=defaultWindSeverities]{defaultWindSeverities()}}.}
+\code{UpperAge}, \code{MortalityProbability}: severities 5 to 1 in that order,
+with age bands (percent of longevity) that start at 0, each starting
+where the one before ends, and the last ending at 100.
+Defaults to \code{\link[=defaultWindSeverities]{defaultWindSeverities()}}.}
       \item{\code{MapNames}}{Character. File pattern for writing outputs to disk;
 must contain \code{{timestep}}.}
       \item{\code{SummaryLogFile}}{Character. Relative file path.

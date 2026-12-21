@@ -16,6 +16,7 @@ prepSpeciesData(df = NULL, type = NULL, path = NULL, filename = NULL)
 \item "core": generates core species data (\code{.txt}) file;
 \item "fire": generates \code{.csv} version for use with fire extensions;
 \item "succession": generates \code{.csv} version for use with succession extensions;
+its values are checked against the ranges Biomass Succession accepts;
 }}
 
 \item{path}{Character. Path specifying a directory to use for the scenario runs.}

@@ -42,7 +42,7 @@ One of \code{"WardSeedDispersal"}, \code{"NoDispersal"}, \code{"UniversalDispers
     \item{\code{SoilMaps}}{Named list of relative file paths. Required keys: \code{SoilDepthMapName}, \code{SoilDrainMapName}, \code{SoilBaseFlowMapName}, \code{SoilStormFlowMapName}, \code{SoilFieldCapacityMapName}, \code{SoilWiltingPointMapName}, \code{SoilPercentSandMapName}, \code{SoilPercentClayMapName}, \code{InitialSOM1CsurfMapName}, \code{InitialSOM1NsurfMapName}, \code{InitialSOM1CsoilMapName}, \code{InitialSOM1NsoilMapName}, \code{InitialSOM2CMapName}, \code{InitialSOM2NMapName}, \code{InitialSOM3CMapName}, \code{InitialSOM3NMapName}, \code{InitialDeadWoodSurfaceMapName}, \code{InitialDeadCoarseRootsMapName}.}
 
     \item{\code{OptionalClimateMaps}}{Named list of relative file paths.
-Allowed keys: \code{SlopeMapName}, \code{AspectMapName}, \code{NormalSWAMapName}, \code{NormalCWDMapName}, \code{NormalTempMapName}.}
+Allowed keys: \code{NormalSWAMapName}, \code{NormalCWDMapName}, \code{NormalTempMapName}, \code{SlopeMapName}, \code{AspectMapName}.}
 
     \item{\code{CalibrateMode}}{Logical, or character indicating "yes" or "no".}
 
@@ -58,39 +58,40 @@ Allowed keys: \code{SlopeMapName}, \code{AspectMapName}, \code{NormalSWAMapName}
 
     \item{\code{WaterDecayFunction}}{Character. One of \code{"Linear"} or \code{"Ratio"}.}
 
-    \item{\code{ProbabilityEstablishAdjust}}{Numeric.}
+    \item{\code{ProbabilityEstablishAdjust}}{Numeric in \verb{[0, 1]}.}
 
-    \item{\code{InitialMineralN}}{Numeric (g m-2).}
+    \item{\code{InitialMineralN}}{Numeric in \verb{[0, 5000]} (g m-2).}
 
     \item{\code{InitialFineFuels}}{Numeric in \verb{[0, 1]}.}
 
-    \item{\code{AtmosphericNSlope}}{Numeric.}
+    \item{\code{AtmosphericNSlope}}{Numeric in \verb{[-1, 2]}.}
 
-    \item{\code{AtmosphericNIntercept}}{Numeric.}
+    \item{\code{AtmosphericNIntercept}}{Numeric in \verb{[-1, 2]}.}
 
-    \item{\code{Latitude}}{Numeric (degrees).}
+    \item{\code{Latitude}}{Numeric in \verb{[0, 70]} (degrees).}
 
     \item{\code{DenitrificationRate}}{Numeric in \verb{[0, 1]}.}
 
-    \item{\code{DecayRateSurf}}{Numeric in \verb{[0, 1]}.}
+    \item{\code{DecayRateSurf}}{Numeric in \verb{[0, 10]}.}
 
-    \item{\code{DecayRateSOM1}}{Numeric in \verb{[0, 1]}.}
+    \item{\code{DecayRateSOM1}}{Numeric in \verb{[0, 10]}.}
 
     \item{\code{DecayRateSOM2}}{Numeric in \verb{[0, 1]}.}
 
     \item{\code{DecayRateSOM3}}{Numeric in \verb{[0, 1]}.}
 
-    \item{\code{GrassThresholdMultiplier}}{Numeric.}
+    \item{\code{GrassThresholdMultiplier}}{Numeric in \verb{[0, 10]}.}
 
     \item{\code{OutputMaps}}{Named list. See table 3 of the user guide.
-Allowed names: \code{ANPPMapName}, \code{ANPPMapFrequency}, \code{ANEEMapName}, \code{ANEEMapFrequency}, \code{SoilCarbonMapName}, \code{SoilNitrogenMapName}, \code{TotalCMapName}. \verb{*MapName} values are file-name
-templates and must contain the literal \code{{timestep}} placeholder
-(user guide §2.29) -- LANDIS-II replaces it with the simulation
-year, e.g. \code{"NECN/ANPP-{timestep}.tif"}.}
+Allowed names: \code{ANPPMapName}, \code{ANPPMapFrequency}, \code{ANEEMapName}, \code{ANEEMapFrequency}, \code{SoilCarbonMapName}, \code{SoilCarbonMapFrequency}, \code{SoilNitrogenMapName}, \code{SoilNitrogenMapFrequency}, \code{TotalCMapName}, \code{TotalCMapFrequency}. Each \verb{*MapName}, one
+word, needs its \verb{*MapFrequency}, a whole number of 1 or more. NECN
+ignores both values (see the \code{OutputMaps} argument).}
 
     \item{\code{CreateInputCommunityMaps}}{Logical, or character indicating "yes" or "no".}
 
-    \item{\code{VariableOverrides}}{Named list. Allowed names: \code{Stormflow}, \code{WaterFactor1}, \code{WaterFactor2}, \code{AnaerobicFactor1}, \code{AnaerobicFactor2}, \code{AnaerobicFactor3}.}
+    \item{\code{InputCommunityMapFrequency}}{Integer of 1 or more.}
+
+    \item{\code{VariableOverrides}}{Named list. Allowed names: \code{StormFlowOverride}, \code{WaterLossFactor1Override}, \code{WaterLossFactor2Override}, \code{AnaerobicFactor1Override}, \code{AnaerobicFactor2Override}, \code{AnaerobicFactor3Override}.}
 
     \item{\code{SpeciesParameters}}{Character. Relative file path.}
 
@@ -151,6 +152,7 @@ year, e.g. \code{"NECN/ANPP-{timestep}.tif"}.}
   GrassThresholdMultiplier = NULL,
   OutputMaps = NULL,
   CreateInputCommunityMaps = NULL,
+  InputCommunityMapFrequency = NULL,
   VariableOverrides = NULL,
   SpeciesParameters = NULL,
   DroughtMortalityParameters = NULL,
@@ -176,8 +178,8 @@ library configuration file.}
 and initial soil organic matter / dead wood map inputs. Keys must match
 the NECN keywords (Tables 1 and 2 of the user guide): \code{SoilDepthMapName}, \code{SoilDrainMapName}, \code{SoilBaseFlowMapName}, \code{SoilStormFlowMapName}, \code{SoilFieldCapacityMapName}, \code{SoilWiltingPointMapName}, \code{SoilPercentSandMapName}, \code{SoilPercentClayMapName}, \code{InitialSOM1CsurfMapName}, \code{InitialSOM1NsurfMapName}, \code{InitialSOM1CsoilMapName}, \code{InitialSOM1NsoilMapName}, \code{InitialSOM2CMapName}, \code{InitialSOM2NMapName}, \code{InitialSOM3CMapName}, \code{InitialSOM3NMapName}, \code{InitialDeadWoodSurfaceMapName}, \code{InitialDeadCoarseRootsMapName}.}
       \item{\code{OptionalClimateMaps}}{(Optional) Named list of relative file paths for
-any of \code{SlopeMapName}, \code{AspectMapName}, \code{NormalSWAMapName},
-\code{NormalCWDMapName}, \code{NormalTempMapName}.}
+any of \code{NormalSWAMapName}, \code{NormalCWDMapName}, \code{NormalTempMapName}, \code{SlopeMapName}, \code{AspectMapName}. They are written in
+that order, the order the parser reads them.}
       \item{\code{CalibrateMode}}{Logical, or character indicating "yes" or "no".}
       \item{\code{SmokeModelOutputs}}{Logical, or character indicating "yes" or "no".}
       \item{\code{Write_SWA_Maps}}{Logical, or character indicating "yes" or "no".}
@@ -186,30 +188,41 @@ any of \code{SlopeMapName}, \code{AspectMapName}, \code{NormalSWAMapName},
       \item{\code{Write_Species_Drought_Maps}}{Logical, or character indicating
 "yes" or "no".}
       \item{\code{WaterDecayFunction}}{Character. One of \code{"Linear"} or \code{"Ratio"}.}
-      \item{\code{ProbabilityEstablishAdjust}}{Numeric. Multiplier applied to the
-probability of establishment. Default \code{1.0}.}
-      \item{\code{InitialMineralN}}{Numeric. Initial mineral N ($g/m^2$).}
+      \item{\code{ProbabilityEstablishAdjust}}{Numeric in \verb{[0, 1]}. Multiplier applied
+to the probability of establishment. Default \code{1.0}.}
+      \item{\code{InitialMineralN}}{Numeric in \verb{[0, 5000]}. Initial mineral N ($g/m^2$).}
       \item{\code{InitialFineFuels}}{Numeric in \verb{[0, 1]}. Fraction of initial dead wood
 allocated to fine fuels.}
-      \item{\code{AtmosphericNSlope}}{Numeric. Slope for linear N-deposition model.}
-      \item{\code{AtmosphericNIntercept}}{Numeric. Intercept for linear N-deposition model.}
-      \item{\code{Latitude}}{Numeric. Study-site latitude (degrees).}
+      \item{\code{AtmosphericNSlope}}{Numeric in \verb{[-1, 2]}. Slope for linear
+N-deposition model. Set it and \code{AtmosphericNIntercept} both to -1 to
+take N deposition from the climate library instead, or both to 0 or
+more; \verb{$write()} refuses any other pair.}
+      \item{\code{AtmosphericNIntercept}}{Numeric in \verb{[-1, 2]}. Intercept for linear
+N-deposition model; see \code{AtmosphericNSlope}.}
+      \item{\code{Latitude}}{Numeric in \verb{[0, 70]}. Study-site latitude (degrees).}
       \item{\code{DenitrificationRate}}{Numeric in \verb{[0, 1]}. Monthly fraction of mineral
 N lost through ammonia volatilization and denitrification.}
-      \item{\code{DecayRateSurf}}{Numeric in \verb{[0, 1]}. Max decay rate of SOM1-surface pool.}
-      \item{\code{DecayRateSOM1}}{Numeric in \verb{[0, 1]}. Max decay rate of SOM1-soil pool.}
+      \item{\code{DecayRateSurf}}{Numeric in \verb{[0, 10]}. Max decay rate of SOM1-surface pool.}
+      \item{\code{DecayRateSOM1}}{Numeric in \verb{[0, 10]}. Max decay rate of SOM1-soil pool.}
       \item{\code{DecayRateSOM2}}{Numeric in \verb{[0, 1]}. Max decay rate of SOM2 (slow) pool.}
       \item{\code{DecayRateSOM3}}{Numeric in \verb{[0, 1]}. Max decay rate of SOM3 (passive) pool.}
-      \item{\code{GrassThresholdMultiplier}}{(Optional) Numeric. Grass/tree competition
-multiplier; see user guide §2.28.}
+      \item{\code{GrassThresholdMultiplier}}{(Optional) Numeric in \verb{[0, 10]}.
+Grass/tree competition multiplier; see user guide §2.28.}
       \item{\code{OutputMaps}}{(Optional) Named list of optional output-map keywords and values.
-See table 3 of the user guide. Allowed names: \code{ANPPMapName}, \code{ANPPMapFrequency}, \code{ANEEMapName}, \code{ANEEMapFrequency}, \code{SoilCarbonMapName}, \code{SoilNitrogenMapName}, \code{TotalCMapName}.
-\verb{*MapName} values are file-name templates and must contain the literal
-\code{{timestep}} placeholder (user guide §2.29), e.g.
-\code{"NECN/ANPP-{timestep}.tif"}.}
+See table 3 of the user guide. Allowed names: \code{ANPPMapName}, \code{ANPPMapFrequency}, \code{ANEEMapName}, \code{ANEEMapFrequency}, \code{SoilCarbonMapName}, \code{SoilCarbonMapFrequency}, \code{SoilNitrogenMapName}, \code{SoilNitrogenMapFrequency}, \code{TotalCMapName}, \code{TotalCMapFrequency}.
+Each \verb{*MapName}, one word, needs its \verb{*MapFrequency}, a whole number of 1
+or more. NECN v8 ignores both values: it writes its maps every
+succession timestep whether or not these are set, to fixed paths such as
+\verb{NECN/AG_NPP-\{timestep\}.tif}, \verb{NECN/ANEE-\{timestep\}.tif},
+\verb{NECN/SOMTC-\{timestep\}.tif}, \verb{NECN/SoilN-\{timestep\}.tif} and
+\verb{NECN/TotalC-\{timestep\}.tif}. A \verb{*MapName} only adds the map to the
+run's metadata.}
       \item{\code{CreateInputCommunityMaps}}{Logical, or character indicating "yes" or "no".}
+      \item{\code{InputCommunityMapFrequency}}{Integer. How often, in years, to write
+the input community maps; a whole number of 1 or more, required when
+\code{CreateInputCommunityMaps} is \code{TRUE}.}
       \item{\code{VariableOverrides}}{(Optional) Named list of numeric override values.
-Allowed names: \code{Stormflow}, \code{WaterFactor1}, \code{WaterFactor2}, \code{AnaerobicFactor1}, \code{AnaerobicFactor2}, \code{AnaerobicFactor3}.}
+Allowed names: \code{StormFlowOverride}, \code{WaterLossFactor1Override}, \code{WaterLossFactor2Override}, \code{AnaerobicFactor1Override}, \code{AnaerobicFactor2Override}, \code{AnaerobicFactor3Override}.}
       \item{\code{SpeciesParameters}}{Character. Relative file path to the
 species-parameters CSV (see §2.32, Table 4, of the user guide).}
       \item{\code{DroughtMortalityParameters}}{(Optional) Character. Relative file path
@@ -221,7 +234,8 @@ the user guide).}
 extension is used.}
       \item{\code{HarvestReductionParameters}}{(Optional) \code{data.frame} with columns
 \code{PrescriptionName}, \code{DeadWoodReduction}, \code{DeadLitterReduction},
-\code{CohortWoodRemoval}, \code{CohortLeafRemoval}.}
+\code{SOMReduction}, \code{CohortWoodRemoval}, \code{CohortLeafRemoval}. Without one,
+the table's keyword is written with no rows, as the parser requires it.}
     }
     \if{html}{\out{</div>}}
   }

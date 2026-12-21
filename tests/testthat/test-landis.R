@@ -331,3 +331,17 @@ testthat::test_that("landis_process() runs dotnet on the scenario in a backgroun
     all = FALSE
   )
 })
+
+testthat::test_that("landis_replicate stops on seeds LANDIS-II rejects", {
+  tmp <- withr::local_tempdir("test_landis_seeds_bad_")
+  writeLines(c("LandisData  \"Scenario\"", ""), file.path(tmp, "scenario.txt"))
+  rep <- function(seed) {
+    landis_replicate(tmp, n_reps = 2L, files = file.path(tmp, "scenario.txt"), base_seed = seed)
+  }
+
+  ## Library-Core v8 src/Implementation/main/EditableScenario.cs:236-239: a uint, > 0
+  testthat::expect_error(rep(0L), "base_seed must be a whole number from 1")
+  testthat::expect_error(rep(2.5), "base_seed must be a whole number from 1")
+  testthat::expect_error(rep(.Machine$integer.max), "base_seed must be a whole number from 1")
+  testthat::expect_false(dir.exists(file.path(tmp, "rep01")))
+})

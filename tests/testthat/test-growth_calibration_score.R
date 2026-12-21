@@ -404,6 +404,14 @@ test_that("climatic distance standardises so no variable dominates by unit", {
   expect_equal(d[[1L]], d[[3L]])
 })
 
+test_that("climatic distance accepts a data.table", {
+  climate <- data.frame(MAT = c(2, 3, 4), MAP = c(700, 1000, 1300))
+  expect_identical(
+    growth_climatic_distance(data.table::as.data.table(climate), target = c(MAT = 3, MAP = 1000)),
+    growth_climatic_distance(climate, target = c(MAT = 3, MAP = 1000))
+  )
+})
+
 test_that("a supplied scale overrides the observed spread", {
   climate <- tibble::tibble(MAT = c(2, 4))
   d <- growth_climatic_distance(climate, c(MAT = 3), scale = c(MAT = 2))

@@ -256,3 +256,235 @@ testthat::test_that("heuristics are written in the spelling the extension's pars
     c("Random", "Closestfirst", "Farthestfirst", "Other")
   )
 })
+
+.fr_new <- function(dir, ...) {
+  file.create(file.path(dir, c("z.tif", "r.tif")))
+  args <- list(
+    path = dir,
+    Timestep = 10L,
+    SkiddingDistance = 150,
+    RasterOfBuildableZones = "z.tif",
+    InitialRoadNetworkMap = "r.tif",
+    DistanceCost = 1,
+    CoarseElevationRaster = "none",
+    CoarseElevationCosts = list(elevationCostRange(0, 100, 0)),
+    RoadTypes = list(roadType(1L, "main", 1)),
+    RoadTypesForExitingWood = list(exitRoadType(2L, "exit"))
+  )
+  dots <- list(...)
+  args[names(dots)] <- dots
+  do.call(ForestRoadsSimulation$new, args)
+}
+
+testthat::test_that("Forest Roads numbers are ones its parser reads", {
+  ## FRS b2f1345 InputParametersParser.cs:61-91, 118-120, 208-223; InputParameters.cs setters
+  dir <- withr::local_tempdir("test_ForestRoads_")
+  int <- "must be a whole number from 0 to 2147483647"
+  testthat::expect_error(
+    .fr_new(dir, SkiddingDistance = 30.5),
+    paste("SkiddingDistance", int),
+    fixed = TRUE
+  )
+  testthat::expect_error(
+    .fr_new(dir, LoopingMinDistance = -1),
+    paste("LoopingMinDistance", int),
+    fixed = TRUE
+  )
+  testthat::expect_error(
+    .fr_new(dir, LoopingMaxDistance = 1.5),
+    paste("LoopingMaxDistance", int),
+    fixed = TRUE
+  )
+  testthat::expect_error(
+    .fr_new(dir, LoopingMaxPercentageOfRoads = -5),
+    paste("LoopingMaxPercentageOfRoads", int),
+    fixed = TRUE
+  )
+  testthat::expect_error(
+    .fr_new(dir, LoopingProbability = 2.5),
+    paste("LoopingProbability", int),
+    fixed = TRUE
+  )
+  testthat::expect_error(
+    .fr_new(dir, CoarseWaterCost = 1.5),
+    paste("CoarseWaterCost", int),
+    fixed = TRUE
+  )
+  testthat::expect_error(
+    .fr_new(dir, FineWaterCost = -1),
+    paste("FineWaterCost", int),
+    fixed = TRUE
+  )
+  testthat::expect_error(
+    .fr_new(dir, LoopingMaxCost = -1),
+    "LoopingMaxCost must be a finite number of 0 or more",
+    fixed = TRUE
+  )
+  testthat::expect_error(
+    .fr_new(dir, DistanceCost = Inf),
+    "DistanceCost must be a finite number",
+    fixed = TRUE
+  )
+})
+
+testthat::test_that("Forest Roads looping, heuristic and map names that build nothing warn", {
+  dir <- withr::local_tempdir("test_ForestRoads_")
+  loop <- list(
+    LoopingBehavior = TRUE,
+    LoopingMinDistance = 500,
+    LoopingMaxDistance = 1200,
+    LoopingMaxPercentageOfRoads = 10,
+    LoopingMaxCost = 10,
+    LoopingProbability = 16
+  )
+  new <- function(...) do.call(.fr_new, utils::modifyList(c(list(dir = dir), loop), list(...)))
+  testthat::expect_no_warning(new()$write())
+  ## FRS DijkstraSearch.cs:392 divides by LoopingMaxCost
+  testthat::expect_warning(
+    new(LoopingMaxCost = 0)$write(),
+    "LoopingMaxCost 0: Forest Roads builds no loops",
+    fixed = TRUE
+  )
+  ## FRS DijkstraSearch.cs:392 and PlugIn.cs:224 compare both on 0-100
+  testthat::expect_warning(
+    new(LoopingProbability = 150)$write(),
+    "LoopingProbability 150 acts as 100",
+    fixed = TRUE
+  )
+  testthat::expect_warning(
+    new(LoopingMaxPercentageOfRoads = 101)$write(),
+    "LoopingMaxPercentageOfRoads 101 acts as 100",
+    fixed = TRUE
+  )
+  ## FRS MapManager.cs:917-962: Random returns no sites
+  testthat::expect_warning(
+    new(HeuristicForNetworkConstruction = "Random")$write(),
+    "HeuristicForNetworkConstruction Random: this Forest Roads release builds no roads with it",
+    fixed = TRUE
+  )
+  ## FRS MapManager.cs:201-203 drops the last 4 characters and adds -<timestep>.tif
+  testthat::expect_error(
+    new(OutputsOfRoadNetworkMaps = "r.t"),
+    "OutputsOfRoadNetworkMaps must have 4 characters or more",
+    fixed = TRUE
+  )
+  testthat::expect_warning(
+    new(OutputsOfRoadNetworkMaps = "roads/net.tiff")$write(),
+    "OutputsOfRoadNetworkMaps does not end in .tif: Forest Roads writes roads/net.-<timestep>.tif",
+    fixed = TRUE
+  )
+  testthat::expect_no_warning(new(OutputsOfRoadNetworkMaps = "roads/net.TIF")$write())
+})
+
+testthat::test_that("an optional Forest Roads raster set to none, in any case, is written none", {
+  ## FRS MapManager.cs:95-110 skips only none, None and "", and opens a file named NONE
+  dir <- withr::local_tempdir("test_ForestRoads_")
+  ext <- .fr_new(
+    dir,
+    CoarseElevationRaster = "NONE",
+    FineElevationRaster = "NoNe",
+    SoilsRaster = "NONE"
+  )
+  testthat::expect_identical(
+    c(ext$CoarseElevationRaster, ext$FineElevationRaster, ext$SoilsRaster),
+    rep("none", 3)
+  )
+  ext$CoarseWaterRaster <- "None"
+  ext$FineWaterRaster <- "NONE"
+  testthat::expect_identical(c(ext$CoarseWaterRaster, ext$FineWaterRaster), c("none", "none"))
+})
+
+testthat::test_that("elevation cost ranges are whole, ascending and contiguous", {
+  ## FRS InputParametersParser.cs:133-134, ElevationCostRanges.cs:51-63
+  msg <- "elevationCostRange: lower and upper must be whole numbers with lower < upper"
+  testthat::expect_error(elevationCostRange(5, 5, 0), msg, fixed = TRUE)
+  testthat::expect_error(elevationCostRange(0.5, 5, 0), msg, fixed = TRUE)
+  testthat::expect_error(
+    elevationCostRange(0, 5, NA_real_),
+    "elevationCostRange: value must be a finite number",
+    fixed = TRUE
+  )
+  dir <- withr::local_tempdir("test_ForestRoads_")
+  ext <- .fr_new(dir)
+  testthat::expect_error(
+    ext$CoarseElevationCosts <- list(elevationCostRange(0, 9, 0), elevationCostRange(10, 20, 1)),
+    "CoarseElevationCosts: each range must start where the one before ends; got 0-9, 10-20",
+    fixed = TRUE
+  )
+  testthat::expect_error(
+    ext$FineElevationCosts <- list(elevationCostRange(5, 8, 1), elevationCostRange(0, 5, 1)),
+    "FineElevationCosts: each range must start where the one before ends; got 5-8, 0-5",
+    fixed = TRUE
+  )
+})
+
+testthat::test_that("road types are ones the road catalogue accepts", {
+  ## FRS RoadCatalogue.cs:63-66, 104-147
+  testthat::expect_error(
+    roadType(1L, "a", -1),
+    "roadType a: costMultiplier must be a finite number of 0 or more",
+    fixed = TRUE
+  )
+  testthat::expect_error(
+    roadType(1L, "a", 1, fluxMin = -1, fluxMax = 5),
+    "roadType a: flux must be 0 or more",
+    fixed = TRUE
+  )
+  testthat::expect_error(
+    roadType(1.5, "a", 1),
+    "roadType a: id must be a whole number",
+    fixed = TRUE
+  )
+  testthat::expect_error(
+    roadType(1L, "a", 1, maxAge = 2.5),
+    "roadType a: maxAge must be a whole number",
+    fixed = TRUE
+  )
+  testthat::expect_error(
+    exitRoadType(0, "x"),
+    "exitRoadType x: id must be a whole number",
+    fixed = TRUE
+  )
+
+  dir <- withr::local_tempdir("test_ForestRoads_")
+  ext <- .fr_new(dir)
+  testthat::expect_error(
+    ext$RoadTypes <- list(roadType(1L, "a", 1), roadType(1L, "b", 2)),
+    "RoadTypes: road IDs must be unique; repeated: 1",
+    fixed = TRUE
+  )
+  testthat::expect_error(
+    ext$RoadTypesForExitingWood <- list(exitRoadType(5L, "a"), exitRoadType(5L, "b")),
+    "RoadTypesForExitingWood: road IDs must be unique; repeated: 5",
+    fixed = TRUE
+  )
+  testthat::expect_error(
+    ext$RoadTypes <- list(roadType(1L, "a", 2), roadType(2L, "b", 2)),
+    "RoadTypes: costMultiplier must increase down the table; got 2, 2",
+    fixed = TRUE
+  )
+
+  flux <- list(
+    roadType(1L, "a", 1, fluxMin = 0, fluxMax = 500),
+    roadType(3L, "b", 2, fluxMin = 600, fluxMax = 900)
+  )
+  testthat::expect_error(
+    .fr_new(dir, SimulationOfWoodFlux = TRUE, RoadTypes = flux)$write(),
+    "RoadTypes: with SimulationOfWoodFlux, each flux range must have upper > lower and start where the one before ends; got 0-500, 600-900",
+    fixed = TRUE
+  )
+  testthat::expect_warning(
+    .fr_new(dir, RoadTypesForExitingWood = list(exitRoadType(1L, "mill")))$write(),
+    "road ID 1 is in both RoadTypes and RoadTypesForExitingWood",
+    fixed = TRUE
+  )
+  testthat::expect_warning(
+    .fr_new(
+      dir,
+      RoadTypes = list(roadType(1L, "a", 1), roadType(2L, "b", 2)),
+      RoadTypesForExitingWood = list(exitRoadType(1L, "mill"), exitRoadType(2L, "port"))
+    )$write(),
+    "road IDs 1, 2 are in both RoadTypes and RoadTypesForExitingWood",
+    fixed = TRUE
+  )
+})

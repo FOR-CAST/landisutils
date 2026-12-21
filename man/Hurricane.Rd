@@ -32,11 +32,11 @@ Other Hurricane helpers:
     \item{\code{StormOccurrenceProbabilities}}{\code{data.frame} with columns \code{Storms},
 \code{Probability}.}
 
-    \item{\code{LowBoundLandfallWindSpeed}}{Numeric.}
+    \item{\code{LowBoundLandfallWindSpeed}}{Whole number.}
 
-    \item{\code{ModeLandfallWindSpeed}}{Numeric.}
+    \item{\code{ModeLandfallWindSpeed}}{Whole number.}
 
-    \item{\code{HighBoundLandfallWindSpeed}}{Numeric.}
+    \item{\code{HighBoundLandfallWindSpeed}}{Whole number.}
 
     \item{\code{CoastalSlope}}{Numeric.}
 
@@ -50,7 +50,7 @@ Other Hurricane helpers:
 
     \item{\code{StormDirectionSigma}}{Numeric.}
 
-    \item{\code{MinimumWindSpeedforDamage}}{Numeric.}
+    \item{\code{MinimumWindSpeedforDamage}}{Whole number.}
 
     \item{\code{ExposureMaps}}{\code{data.frame} with columns \code{Degree}, \code{MapName}.}
 
@@ -59,7 +59,7 @@ Other Hurricane helpers:
     \item{\code{MapNames}}{Character. Output filename pattern; must contain
 \code{{timestep}}. Including \code{{stormNumber}} is recommended.}
 
-    \item{\code{LogFile}}{Character. Relative path.}
+    \item{\code{LogFile}}{Character. Relative path; required, but unused by LANDIS-II.}
 
     \item{\code{WindReductionTableCSV}}{Character. Relative path.}
 
@@ -124,33 +124,41 @@ are NOT included here; they are discovered by \code{\link[=tar_landis]{tar_landi
     \describe{
       \item{\code{path}}{Character. Directory path.}
       \item{\code{Timestep}}{Integer. Years.}
-      \item{\code{InputUnitsEnglish}}{Logical (or \code{"yes"}/\code{"no"}). When \code{TRUE},
-wind speeds are in mph; otherwise km/h.}
+      \item{\code{InputUnitsEnglish}}{Logical (or \code{"yes"}/\code{"no"}). When \code{TRUE}, the
+landfall wind speeds and the \code{WindSpeedVulnerabilities} wind speeds are
+in mph; otherwise km/h. \code{MinimumWindSpeedforDamage} is in km/h either way.}
       \item{\code{HurricaneRandomNumberSeed}}{Optional integer. Seed for the
 hurricane-specific RNG; lets hurricanes vary independently of the
 Core RNG. Omit to fall back to the Core seed.}
       \item{\code{StormOccurrenceProbabilities}}{\code{data.frame} with columns
-\code{Storms} (integer) and \code{Probability} (numeric); the probabilities
-must sum to \code{1.0}.}
-      \item{\code{LowBoundLandfallWindSpeed, ModeLandfallWindSpeed, HighBoundLandfallWindSpeed}}{Numeric. Landfall wind-speed distribution parameters (units per
-\code{InputUnitsEnglish}).}
+\code{Storms} (whole numbers, \verb{0, 1, 2, ...} in order) and \code{Probability}
+(numeric); the probabilities must sum to \code{1.0}. LANDIS-II counts storms
+by row, so other \code{Storms} values warn.}
+      \item{\code{LowBoundLandfallWindSpeed, ModeLandfallWindSpeed, HighBoundLandfallWindSpeed}}{Whole numbers. Landfall wind-speed distribution parameters (units per
+\code{InputUnitsEnglish}). \code{ModeLandfallWindSpeed} must be at least
+\code{LowBoundLandfallWindSpeed}, and \code{HighBoundLandfallWindSpeed} far
+enough above it that LANDIS-II's draw can return a speed.}
       \item{\code{CoastalSlope}}{Numeric. Slope factor relative to landscape.}
       \item{\code{MeanStormIntersectionX, MeanStormIntersectionY}}{Numeric. Mean
 storm-centre coordinates.}
       \item{\code{LandfallSigma}}{Numeric. Variance of landfalls around the mean.}
       \item{\code{StormDirectionMu, StormDirectionSigma}}{Numeric. Mean and standard
 deviation of storm direction (degrees).}
-      \item{\code{MinimumWindSpeedforDamage}}{Numeric. Damage threshold; should
-match the smallest wind threshold in \code{WindSpeedVulnerabilities}.}
-      \item{\code{ExposureMaps}}{\code{data.frame} with columns \code{Degree} (integer) and
-\code{MapName} (character).}
+      \item{\code{MinimumWindSpeedforDamage}}{Whole number. Damage threshold, in km/h
+even when \code{InputUnitsEnglish} is \code{TRUE} (LANDIS-II does not convert it);
+LANDIS-II lowers it to the smallest wind speed in
+\code{WindSpeedVulnerabilities}.}
+      \item{\code{ExposureMaps}}{\code{data.frame} with columns \code{Degree} (whole numbers, each
+once) and \code{MapName} (character); at least one row.}
       \item{\code{WindSpeedVulnerabilities}}{List of \code{WindSpeedVulnerability}
 sub-objects (see \code{\link[=windSpeedVulnerability]{windSpeedVulnerability()}}).}
       \item{\code{MapNames}}{Character. Output filename pattern; must contain
 the literal \code{{timestep}}. Including \code{{stormNumber}} is recommended
 so per-storm maps within a timestep do not overwrite one another.}
-      \item{\code{LogFile}}{Character. Relative file path for the CSV log.
-Defaults to \code{hurricane/hurricane-log.csv} inside the scenario directory.}
+      \item{\code{LogFile}}{Character. Relative file path written to the \code{LogFile}
+line, which LANDIS-II requires but does not use: Hurricane always writes
+\code{hurricane-events-log.csv} and \code{hurricane-summary-log.csv} in the
+scenario directory. Defaults to \code{hurricane/hurricane-log.csv}.}
       \item{\code{WindReductionTableCSV}}{Optional character. Relative path to a
 wind-reduction-factor CSV (links to the Output Cohort Statistics
 \code{Evenness} calculation). Omit to disable structure-based wind-speed

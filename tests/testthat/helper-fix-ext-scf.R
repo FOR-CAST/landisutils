@@ -37,9 +37,7 @@
     ClayMap = inputs[[10L]],
     LightningIgnitionsCoeffs = c(-8.5, 0.03),
     AccidentalIgnitionsCoeffs = c(-8.5, 0.03),
-    IgnitionDistribution = "Poisson",
-    LightningIgnitionsBinomialCoeffs = c(-8.5, 0.03),
-    AccidentalIgnitionsBinomialCoeffs = c(-8.5, 0.03),
+    IgnitionDistribution = "Poisson", ## so no binomial coefficients, which only ZIP reads
     MaximumFineFuels = 500,
     MaximumRxWindSpeed = 80,
     MaximumRxFireIntensity = 1,
@@ -58,5 +56,27 @@
     Suppression_CSV_File = inputs[[11L]],
     DeadWoodTable = data.frame(Species = "PinuJeff", Age = 22L),
     ...
+  )
+}
+
+## The Core8 Example_Suppression_Input.csv, with its `Mapcode` spelling: the parser reads the
+## columns by name, ignoring case (InputParameterParser.cs:480-501).
+.core8_suppression <- function() {
+  data.frame(
+    IgnitionType = rep(c("Accidental", "Lightning", "Rx"), each = 3L),
+    Mapcode = rep(1:3, 3L),
+    Suppress_Category_0 = rep(c(10, 30, 95), 3L),
+    FWI_Break_1 = 20,
+    Suppress_Category_1 = rep(c(20, 95, 95), 3L),
+    FWI_Break_2 = 30,
+    Suppress_Category_2 = rep(c(0, 10, 75), 3L)
+  )
+}
+
+## The Core8 DeadWoodTable.
+.core8_dead_wood <- function() {
+  data.frame(
+    Species = c("PinuJeff", "CaloDecu", "PinuCont", "PinuLamb", "AbieMagn", "AbieConc"),
+    Age = c(22L, 33L, 38L, 27L, 28L, 29L)
   )
 }

@@ -52,11 +52,55 @@ GDAL \code{Byte}, \code{Int16}, \code{Int32}, \code{Float32} and \code{Float64}.
 \item \strong{Orientation}: a map stored in the wrong row order relative to the
 ecoregions map is detected by comparing per-cell mask agreement against
 the agreement its vertically flipped self would achieve. See below.
+\item \strong{Ecoregions file}, as LANDIS-II reads it: four columns per row, an
+unquoted \code{Active} value of yes, y, no, n or - (in any case), unquoted map
+codes that are whole numbers from 0 to 65535, no map code or name used
+twice, no blank name, no quote without an end quote, and a row for every
+value on the ecoregions map, inactive cells included.
 \item \strong{Initial-communities integrity}: every map code present in the
 raster resolves to rows in the initial-communities CSV, allowing the one
 deliberately row-less empty-community code that
 \code{\link[=dedup_community_snapshot]{dedup_community_snapshot()}} creates; and the CSV is small enough that the
 LANDIS-II parser will not exhaust the container's memory reading it.
+\item \strong{Output map names}: LANDIS-II creates output maps only with the
+file extensions \code{.bin}, \code{.bmp}, \code{.gis}, \code{.img}, \code{.ingr}, \code{.tif} and
+\code{.vrt}, in lower case, so a map template ending in \code{.tiff} or \code{.TIF}
+would stop the run at its first output step.
+\item \strong{Succession tables}: for Biomass, NECN and DGS Succession, the
+species, ecoregion, fire-reduction and harvest-reduction tables against
+the core species and ecoregions files and the scenario's fire and harvest
+extensions. For NECN and DGS, also the columns and values of the species
+file (and NECN's drought-mortality file), and the soil (and NECN's
+climate) map values on active cells. For DGS, also that the scenario
+includes Output Biomass Reclass, and that the SHAW/GIPL config names its
+five input files and they exist. Some findings are warnings rather than
+problems, as LANDIS-II runs on: a Biomass Succession or DGS harvest
+prescription with no reduction row, and a NECN or DGS file column that
+the extension does not read.
+\item \strong{Harvest}: for Biomass Harvest, the species in its tables against
+the core species file; a \code{FireHazard} ranking without Dynamic Fuels;
+implementation years against \code{Duration}, and repeated implementations;
+stands that span two management areas; and percentage thinning that a
+Land Use Plus \code{InsectDefoliation} change would turn into whole-cohort
+removal. For Magic Harvest, that the scenario has a Biomass Harvest and
+that the file it re-reads is one. Prescriptions that would never harvest
+are warnings. For Land Use Plus, the species it names, and a land-use
+map for every year it runs: there, readable, the size of the ecoregions
+map, and holding only its map codes on active cells. For Forest Roads,
+an exit road in the initial road network, and elevation cost tables
+that cover the slopes and fine elevations of buildable cells; no Biomass
+Harvest, and road codes in neither road table, are warnings.
+\item \strong{Wind and hurricanes}: for Original Wind and Linear Wind, the
+ecoregions their tables name, each once, and for Original Wind a row for
+every active ecoregion on the ecoregions map. For Hurricane, the species
+in its vulnerability table (a species with no row is a warning), exposure
+maps holding 0-9 on active cells, and the two columns of its
+wind-reduction table.
+\item \strong{Yes/no settings}: Biomass Succession \code{SpinupCohorts}, Dynamic Fire
+\code{BuildUpIndex}, Hurricane \code{InputUnitsEnglish}, and Forest Roads
+\code{LoopingBehavior}, \code{SimulationOfRoadAging} and \code{SimulationOfWoodFlux}
+must be an unquoted yes, y, no, n or - (in any case), the only values
+LANDIS-II reads as yes or no.
 }
 }
 \section{Detecting a mirrored map}{
@@ -77,7 +121,7 @@ higher flipped, and flipping swaps the pair exactly. No absolute threshold is
 involved, which is what makes this robust: it is two measurements of the same
 landscape rather than a tuned constant.
 
-Measured on the two assembled BC_HRV scenarios, as-is versus flipped:
+Measured on two assembled production scenarios, as-is versus flipped:
 initial communities 0.9720/0.7605 and 0.9798/0.4945; fire ecoregions
 1.0000/0.7799 and 1.0000/0.4940.
 

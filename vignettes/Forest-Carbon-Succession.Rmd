@@ -285,7 +285,7 @@ snag_file <- prepSnagFile(
 
 ## don't need working files, they just need to exist
 init_comm_files <- c(
-  file.path(tmp_pth, "initial-communities.txt"),
+  file.path(tmp_pth, "initial-communities.csv"),
   file.path(tmp_pth, "initial-communities.gis")
 )
 purrr::walk2(.x = c("", ""), .y = init_comm_files, .f = writeLines)

@@ -606,6 +606,11 @@ necn_succession_for_fixture <- function(scen_dir) {
     2L                   , 0.5                    , 0.75                 , 0.15 , 0.95 , 0.50 ,
     3L                   , 1.0                    , 1.0                  , 0.35 , 1.00 , 0.75
   )
+  ## Core8 lists severities 1-3 (testing/Core8-NECN8-Landscape/NECN_LTB_landscape.txt). The fire
+  ## extensions write up to 5 (Dynamic Fire) or 10 (SCRPPLE), and NECN stops the run on a severity
+  ## with no row, so 4-10 repeat severity 3.
+  fire_params <- fire_params[c(1:3, rep(3L, 7L)), ]
+  fire_params$FireSeverity <- 1:10
   harvest_params <- tibble::tribble(
     ~PrescriptionName  , ~DeadWoodReduction , ~DeadLitterReduction , ~SOMReduction ,
     ~CohortWoodRemoval , ~CohortLeafRemoval ,
@@ -634,6 +639,32 @@ necn_succession_for_fixture <- function(scen_dir) {
     DecayRateSOM1 = 0.01,
     DecayRateSOM2 = 0.2,
     DecayRateSOM3 = 0.001,
+    ## The optional keywords below are here so the image parses them, in the order the writer
+    ## puts them (Extension-NECN-Succession@2b3aa3e, src/utility/InputParameterParser.cs:319-419).
+    ## The overrides are NECN's own defaults (src/OtherData.cs:169-191; a storm-flow override of 0
+    ## is no override, src/utility/ReadMaps.cs:94), so they leave the run unchanged.
+    CreateInputCommunityMaps = TRUE,
+    InputCommunityMapFrequency = 5L,
+    VariableOverrides = list(
+      StormFlowOverride = 0.0,
+      WaterLossFactor1Override = 0.8,
+      WaterLossFactor2Override = 0.8,
+      AnaerobicFactor1Override = 1.5,
+      AnaerobicFactor2Override = 3.0,
+      AnaerobicFactor3Override = 0.3
+    ),
+    OutputMaps = list(
+      ANPPMapName = "NECN/ANPP-{timestep}.tif",
+      ANPPMapFrequency = 5L,
+      ANEEMapName = "NECN/ANEE-{timestep}.tif",
+      ANEEMapFrequency = 5L,
+      SoilCarbonMapName = "NECN/SOC-{timestep}.tif",
+      SoilCarbonMapFrequency = 5L,
+      SoilNitrogenMapName = "NECN/SON-{timestep}.tif",
+      SoilNitrogenMapFrequency = 5L,
+      TotalCMapName = "NECN/TotalC-{timestep}.tif",
+      TotalCMapFrequency = 5L
+    ),
     SpeciesParameters = file.path(scen_dir, "NECN_Spp_Table.csv"),
     FireReductionParameters = fire_params,
     HarvestReductionParameters = harvest_params
@@ -673,7 +704,8 @@ build_necn_all_extension <- function(scen_dir, allowed_classes) {
   scrpple_species <- tibble::tribble(
     ~SpeciesCode , ~AgeDBH , ~MaximumBarkThickness ,
     "abiebals"   ,     100 ,                    10 , "acerrubr" , 100 , 10 , "acersacc" , 100 , 10 ,
-    "betualle"   ,     100 ,                    10 , "fraxamer" , 100 , 10 , "piceglau" , 100 , 10 ,
+    "betualle"   ,     100 ,                    10 , "betupapy" , 100 , 10 ,
+    "fraxamer"   ,     100 ,                    10 , "piceglau" , 100 , 10 ,
     "pinubank"   ,     100 ,                    10 , "pinuresi" , 100 , 10 , "pinustro" , 100 , 10 ,
     "poputrem"   ,     100 ,                    10 , "querelli" , 100 , 10 , "querrubr" , 100 , 10 ,
     "thujocci"   ,     100 ,                    10 , "tiliamer" , 100 , 10
@@ -791,8 +823,18 @@ build_necn_all_extension <- function(scen_dir, allowed_classes) {
     MapName = c("test_135_wind_fix.tif", "test_180_wind_fix.tif", "test_225_wind_fix.tif")
   )
   hu_curve <- defaultHurricaneMortalityCurve()
-  hu_vulns <- lapply(c("abiebals", "pinubank"), function(sp) {
-    windSpeedVulnerability(species = sp, maxAge = 800, mortality = hu_curve)
+  ## one row per species: Hurricane stops at the first damaging storm if a cohort of a species
+  ## with none is on the landscape. A row applies to cohorts older than its age, so 20 lets
+  ## storms kill; an age above every longevity would kill nothing.
+  hu_spp_lines <- grep(
+    "^\\s*(LandisData|>>|$)",
+    readLines(file.path(scen_dir, "species.txt"), warn = FALSE),
+    value = TRUE,
+    invert = TRUE
+  )
+  hu_spp <- vapply(strsplit(trimws(hu_spp_lines), "\\s+"), `[[`, "", 1L)
+  hu_vulns <- lapply(hu_spp, function(sp) {
+    windSpeedVulnerability(species = sp, maxAge = 20, mortality = hu_curve)
   })
   ext_hu <- Hurricane$new(
     path = scen_dir,
@@ -812,7 +854,7 @@ build_necn_all_extension <- function(scen_dir, allowed_classes) {
     MinimumWindSpeedforDamage = 60,
     ExposureMaps = hu_exp,
     WindSpeedVulnerabilities = hu_vulns,
-    LogFile = "hurricane-log.csv",
+    LogFile = file.path(scen_dir, "hurricane/hurricane-log.csv"),
     WindReductionTableCSV = file.path(scen_dir, "EvennessWindReductions.csv")
   )
 
@@ -934,7 +976,8 @@ build_pnet_all_extension <- function(scen_dir, allowed_classes) {
   of_species <- tibble::tribble(
     ~SpeciesCode , ~AgeDBH , ~MaximumBarkThickness ,
     "abiebals"   ,     100 ,                    10 , "acerrubr" , 100 , 10 , "acersacc" , 100 , 10 ,
-    "betualle"   ,     100 ,                    10 , "fraxamer" , 100 , 10 , "piceglau" , 100 , 10 ,
+    "betualle"   ,     100 ,                    10 , "betupapy" , 100 , 10 ,
+    "fraxamer"   ,     100 ,                    10 , "piceglau" , 100 , 10 ,
     "pinubank"   ,     100 ,                    10 , "pinuresi" , 100 , 10 , "pinustro" , 100 , 10 ,
     "poputrem"   ,     100 ,                    10 , "querelli" , 100 , 10 , "querrubr" , 100 , 10 ,
     "thujocci"   ,     100 ,                    10 , "tiliamer" , 100 , 10
@@ -944,9 +987,8 @@ build_pnet_all_extension <- function(scen_dir, allowed_classes) {
   ## file directly rather than regenerating via prepSpeciesData().
   of_species_file <- file.path(scen_dir, "OriginalFire_Spp_Table.csv")
   ## Original Fire's parser reads exactly 7 positional columns:
-  ## Region, MapCode, Mean, Min, Max, IgnitionProb, k. The package's
-  ## insertFireRegionParametersTable() writes every column it's given, so
-  ## include only the seven the parser expects, in that exact order.
+  ## Region, MapCode, Mean, Min, Max, IgnitionProb, k, in that order; the
+  ## FireRegionParametersTable binding refuses any other number.
   of_frp <- data.frame(
     FireRegionName = "fire1",
     MapCode = 1L,
@@ -1222,8 +1264,18 @@ build_pnet_all_extension <- function(scen_dir, allowed_classes) {
     MapName = c("ecoregion.img", "ecoregion.img", "ecoregion.img")
   )
   hu_curve <- defaultHurricaneMortalityCurve()
-  hu_vulns <- lapply(c("abiebals", "pinubank"), function(sp) {
-    windSpeedVulnerability(species = sp, maxAge = 800, mortality = hu_curve)
+  ## one row per species: Hurricane stops at the first damaging storm if a cohort of a species
+  ## with none is on the landscape. A row applies to cohorts older than its age, so 20 lets
+  ## storms kill; an age above every longevity would kill nothing.
+  hu_spp_lines <- grep(
+    "^\\s*(LandisData|>>|$)",
+    readLines(file.path(scen_dir, "species.txt"), warn = FALSE),
+    value = TRUE,
+    invert = TRUE
+  )
+  hu_spp <- vapply(strsplit(trimws(hu_spp_lines), "\\s+"), `[[`, "", 1L)
+  hu_vulns <- lapply(hu_spp, function(sp) {
+    windSpeedVulnerability(species = sp, maxAge = 20, mortality = hu_curve)
   })
   ext_hu <- Hurricane$new(
     path = scen_dir,
@@ -1243,7 +1295,7 @@ build_pnet_all_extension <- function(scen_dir, allowed_classes) {
     MinimumWindSpeedforDamage = 60,
     ExposureMaps = hu_exp,
     WindSpeedVulnerabilities = hu_vulns,
-    LogFile = "hurricane-log.csv",
+    LogFile = file.path(scen_dir, "hurricane/hurricane-log.csv"),
     WindReductionTableCSV = file.path(scen_dir, "EvennessWindReductions.csv")
   )
 
@@ -1325,6 +1377,17 @@ build_pnet_all_extension <- function(scen_dir, allowed_classes) {
     changes = list(landCoverChange(type = "NoChange"))
   )
   ## Upstream LandUsePlus inputs ship `landuse-{0,5,10,...,50}.tif` (Timestep=5).
+  ## They are 5x2 on this 17x17 landscape: Land Use Plus does not check the size
+  ## and reads land uses for cells the maps do not have, which
+  ## validate_landis_scenario() refuses. Write each map again on the ecoregion
+  ## grid, its 10 codes repeated in row order.
+  eco_grid <- terra::rast(file.path(scen_dir, "ecoregion.img"))
+  for (f in list.files(scen_dir, "^landuse-[0-9]+[.]tif$", full.names = TRUE)) {
+    v <- terra::values(terra::rast(f), mat = FALSE)
+    lu_map <- terra::rast(eco_grid)
+    terra::values(lu_map) <- rep_len(v, terra::ncell(lu_map))
+    terra::writeRaster(lu_map, f, overwrite = TRUE, datatype = landis_datatype(max(v)))
+  }
   ext_lup <- LandUsePlus$new(
     path = scen_dir,
     Timestep = 5L,
@@ -1703,7 +1766,8 @@ build_necn_scrpple <- function(scen_dir, allowed_classes) {
   scrpple_species <- tibble::tribble(
     ~SpeciesCode , ~AgeDBH , ~MaximumBarkThickness ,
     "abiebals"   ,     100 ,                    10 , "acerrubr" , 100 , 10 , "acersacc" , 100 , 10 ,
-    "betualle"   ,     100 ,                    10 , "fraxamer" , 100 , 10 , "piceglau" , 100 , 10 ,
+    "betualle"   ,     100 ,                    10 , "betupapy" , 100 , 10 ,
+    "fraxamer"   ,     100 ,                    10 , "piceglau" , 100 , 10 ,
     "pinubank"   ,     100 ,                    10 , "pinuresi" , 100 , 10 , "pinustro" , 100 , 10 ,
     "poputrem"   ,     100 ,                    10 , "querelli" , 100 , 10 , "querrubr" , 100 , 10 ,
     "thujocci"   ,     100 ,                    10 , "tiliamer" , 100 , 10

@@ -52,7 +52,7 @@ harvestPrescription(
 \item{FireHazardTable}{\code{data.frame} with columns \code{FuelType}, \code{FuelTypeRank}.
 Required when \code{StandRanking = "FireHazard"}.}
 
-\item{TimeSinceLastFire, TimeSinceLastWind}{Integer. Years. Exactly one is
+\item{TimeSinceLastFire, TimeSinceLastWind}{Integer. Years. At least one is
 required when \code{StandRanking = "TimeSinceDisturbance"}.}
 
 \item{MinimumAge, MaximumAge}{(Optional) Integer years.}
@@ -121,7 +121,7 @@ the repeat entry.}
 harvest.}
 
 \item{TimesToRepeat}{(Optional) Integer. Caps the number of multiple-repeat
-iterations.}
+iterations; 2 or more. Leave it out for no limit.}
 }
 \value{
 A list of class \code{"HarvestPrescription"}.

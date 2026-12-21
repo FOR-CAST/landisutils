@@ -98,7 +98,7 @@
 #'
 #' Returns a short hexadecimal hash (`xxhash64`) of the serialized object, used
 #' to namespace climate caches so that distinct study areas don't collide.
-#' Two study-area objects that are equal under [identical()] return the same
+#' Two study-area objects that are equal under [base::identical()] return the same
 #' hash; otherwise the hashes differ.
 #'
 #' @param studyArea any R object — typically an `sf` polygons object.

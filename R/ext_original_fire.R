@@ -25,7 +25,8 @@ OriginalFire <- R6Class(
     #' @param DynamicFireRegionTable `data.frame`.
     #' @param FuelCurveTable `data.frame`. Required before `write()`;
     #'   see [defaultFuelCurveTable()].
-    #' @param WindCurveTable `data.frame`.
+    #' @param WindCurveTable `data.frame`, or `NULL` to write -1 for every
+    #'   severity of every fire region, so wind never sets the fire severity.
     #' @param FireDamageTable `data.frame`.
     #' @param MapNames Character. File pattern for writing outputs to disk.
     #' @param LogFile Character. Relative file path.
@@ -83,6 +84,45 @@ OriginalFire <- R6Class(
         !is.null(self$SummaryLogFile)
       )
 
+      ## the curves name fire regions (InputParameterParser.cs:379-396); a region without a fuel
+      ## curve keeps severities of 0, so CalcSeverity gives 5 to every fire there (FireRegion.cs:201,
+      ## FireEvent.cs:369-378). Without a wind curve, each region gets -1 throughout, so wind never
+      ## sets the severity, rather than the zeros it would keep (FireEvent.cs:380-398).
+      frp <- self$FireRegionParametersTable
+      wind <- self$WindCurveTable %||%
+        data.frame(
+          FireRegionName = frp$FireRegionName,
+          S5 = -1,
+          S4 = -1,
+          S3 = -1,
+          S2 = -1,
+          S1 = -1
+        )[seq_len(nrow(frp)), , drop = FALSE]
+      probs <- .landisProblems()
+      for (tbl in c("FuelCurveTable", "WindCurveTable")) {
+        nm <- (if (tbl == "FuelCurveTable") self$FuelCurveTable else wind)$FireRegionName
+        probs$add(
+          !nm %in% frp$FireRegionName,
+          paste(
+            tbl,
+            "names not in FireRegionParametersTable (Original Fire stops with",
+            "\"is not an ecoregion name\")"
+          ),
+          nm
+        )
+      }
+      probs$stop_if_any("OriginalFire")
+      ## a NULL FuelCurveTable stops in insertFuelCurveTable() below
+      bare <- frp$IgnitionProb > 0 & !frp$FireRegionName %in% self$FuelCurveTable$FireRegionName
+      if (!is.null(self$FuelCurveTable) && any(bare)) {
+        warning(
+          "fire regions with an IgnitionProb above 0 but no FuelCurveTable row, so every fire ",
+          "there is severity 5: ",
+          paste(frp$FireRegionName[bare], collapse = ", "),
+          call. = FALSE
+        )
+      }
+
       writeLines(
         c(
           insertLandisData(private$.LandisData),
@@ -92,7 +132,7 @@ OriginalFire <- R6Class(
           insertFile("InitialFireRegionsMap", self$InitialFireRegionsMap),
           insertDynamicTable("DynamicFireRegionTable", self$DynamicFireRegionTable),
           insertFuelCurveTable(self$FuelCurveTable),
-          insertWindCurveTable(self$WindCurveTable),
+          insertWindCurveTable(wind),
           insertFireDamageTable(self$FireDamageTable),
           insertFile("MapNames", self$MapNames),
           insertFile("LogFile", self$LogFile),
@@ -103,6 +143,7 @@ OriginalFire <- R6Class(
 
       self$add_file(self$InitialFireRegionsMap)
       self$add_file(self$Species_CSV_File)
+      self$add_file(self$DynamicFireRegionTable$FileName)
 
       return(invisible(self))
     }
@@ -136,6 +177,9 @@ OriginalFire <- R6Class(
       if (missing(value)) {
         return(private$.FireRegionParametersTable)
       } else {
+        if (!is.null(value)) {
+          value <- .checkFireRegionParameters(value)
+        }
         private$.FireRegionParametersTable <- value
       }
     },
@@ -154,7 +198,11 @@ OriginalFire <- R6Class(
       if (missing(value)) {
         return(private$.DynamicFireRegionTable)
       } else {
-        private$.DynamicFireRegionTable <- value
+        private$.DynamicFireRegionTable <- .dynamicFileTable(
+          value,
+          self$path,
+          "DynamicFireRegionTable"
+        )
       }
     },
 
@@ -163,6 +211,9 @@ OriginalFire <- R6Class(
       if (missing(value)) {
         return(private$.FuelCurveTable)
       } else {
+        if (!is.null(value)) {
+          value <- .checkFireCurve(value, "FuelCurveTable", paste0("S", 1:5), ordered = TRUE)
+        }
         private$.FuelCurveTable <- value
       }
     },
@@ -172,6 +223,9 @@ OriginalFire <- R6Class(
       if (missing(value)) {
         return(private$.WindCurveTable)
       } else {
+        if (!is.null(value)) {
+          value <- .checkFireCurve(value, "WindCurveTable", paste0("S", 5:1), ordered = FALSE)
+        }
         private$.WindCurveTable <- value
       }
     },
@@ -181,6 +235,11 @@ OriginalFire <- R6Class(
       if (missing(value)) {
         return(private$.FireDamageTable)
       } else {
+        ## Original Fire starts the previous difference at -4, so -4 itself stops it
+        ## (InputParameterParser.cs:284-348)
+        if (!is.null(value)) {
+          value <- .checkFireDamageTable(value, lowest = -3)
+        }
         private$.FireDamageTable <- value
       }
     },
@@ -190,6 +249,11 @@ OriginalFire <- R6Class(
       if (missing(value)) {
         return(private$.MapNames)
       } else {
+        stopifnot(
+          "MapNames must contain the literal `{timestep}` placeholder." = is.character(value) &&
+            length(value) == 1L &&
+            grepl("{timestep}", value, fixed = TRUE)
+        )
         private$.MapNames <- value
       }
     },
@@ -231,7 +295,18 @@ OriginalFire <- R6Class(
 #'
 #' @export
 prepFireRegionParametersTable <- function(sf) {
-  sf::st_drop_geometry(sf) |>
+  df <- sf::st_drop_geometry(sf)
+  rate <- df$empiricalBurnRate
+  probs <- .landisProblems()
+  probs$add(
+    !(!is.na(rate) & rate > 0),
+    "empiricalBurnRate must be above 0, since k is 1 / empiricalBurnRate",
+    paste0("FRT_", df$FRT),
+    as.character(rate)
+  )
+  probs$stop_if_any("prepFireRegionParametersTable()")
+
+  df |>
     dplyr::mutate(
       FireRegionName = glue::glue("FRT_{FRT}"), ## TODO: use 1st col, not hardcoded 'FRT'
       MapCode = PolyID,
@@ -253,7 +328,8 @@ prepFireRegionParametersTable <- function(sf) {
         IgnitionProb = 0,
         k = 0
       )
-    )
+    ) |>
+    .checkFireRegionParameters()
 }
 
 #' Specify Fire Region Parameters Table
@@ -272,9 +348,7 @@ insertFireRegionParametersTable <- function(df) {
     glue::glue(">> Region  Map    Mean  Min   Max   Ignition  Fire"),
     glue::glue(">> Name    Code   Size  Size  Size  Prob      k"),
     glue::glue(">> -----------------------------------------------"),
-    apply(df, 1, function(x) {
-      glue::glue_collapse(x, sep = "    ")
-    }),
+    .landisTableLines(df, ints = names(df)[c(2L, 7L)], subject = "FireRegionParametersTable"),
     glue::glue("") ## add blank line after each item group
   )
 }
@@ -351,9 +425,7 @@ insertFuelCurveTable <- function(df) {
     glue::glue("FuelCurveTable"),
     glue::glue(">> Fireregion    S1  S2  S3  S4  S5"),
     glue::glue(">> --------------------------------"),
-    apply(df, 1, function(x) {
-      glue::glue_collapse(x, sep = "    ")
-    }),
+    .landisTableLines(df, ints = names(df)[-1L], subject = "FuelCurveTable"),
     glue::glue("") ## add blank line after each item group
   )
 }
@@ -372,11 +444,96 @@ insertWindCurveTable <- function(df) {
     glue::glue("WindCurveTable"),
     glue::glue(">> Ecoregion    S5  S4  S3  S2  S1"),
     glue::glue(">> -------------------------------"),
-    if (!is.null(df)) {
-      apply(df, 1, function(x) {
-        glue::glue_collapse(x, sep = "  ")
-      })
-    },
+    .landisTableLines(df, ints = names(df)[-1L], sep = "  ", subject = "WindCurveTable"),
     glue::glue("") ## add blank line after each item group
   )
+}
+
+## The FireRegionParametersTable as Original Fire reads it, by position (InputParameterParser.cs:
+## 75-139; FireRegion.cs:55-170): a one-word name and a MapCode (a ushort), each used once; sizes of
+## 0 or more; an ignition probability from 0 to 1; and k, the fire spread age, a whole number of 0
+## or more (an int, so `Inf` stops it). Returns `df` with the names prepFireRegionParametersTable()
+## gives.
+.checkFireRegionParameters <- function(df) {
+  cols <- c("FireRegionName", "MapCode", "MeanSize", "MinSize", "MaxSize", "IgnitionProb", "k")
+  if (!is.data.frame(df) || ncol(df) != length(cols)) {
+    stop(
+      "FireRegionParametersTable must have 7 columns: ",
+      paste(cols, collapse = ", "),
+      call. = FALSE
+    )
+  }
+  names(df) <- cols
+  df$FireRegionName <- as.character(df$FireRegionName)
+  nm <- df$FireRegionName
+  id <- ifelse(is.na(nm) | !nzchar(nm), paste("row", seq_len(nrow(df))), nm)
+  probs <- .landisProblems()
+  range <- function(col, lo = -Inf, hi = Inf, whole = FALSE) {
+    v <- suppressWarnings(as.numeric(as.character(df[[col]])))
+    ok <- is.finite(v) & v >= lo & v <= hi & (!whole | v == round(v))
+    what <- paste0(" must be ", if (whole) "a whole number" else "a number", .rangeText(lo, hi))
+    probs$add(!ok, paste0(col, what), id, as.character(df[[col]]))
+    ifelse(ok, v, NA)
+  }
+  probs$add(
+    is.na(nm) | !grepl("^[^[:space:]]+$", nm),
+    "FireRegionName must be one word",
+    paste0("'", nm, "'")
+  )
+  probs$add(!is.na(nm) & duplicated(nm), "FireRegionName listed twice", nm)
+  code <- range("MapCode", 0, 65535, whole = TRUE)
+  probs$add(!is.na(code) & duplicated(code), "MapCode listed twice", code)
+  for (col in c("MeanSize", "MinSize", "MaxSize")) {
+    range(col, 0)
+  }
+  range("IgnitionProb", 0, 1)
+  range("k", 0, whole = TRUE)
+  probs$stop_if_any("FireRegionParametersTable")
+  df
+}
+
+## FuelCurveTable and WindCurveTable rows as Original Fire reads them, by position
+## (InputParameterParser.cs:194-279): a fire-region name, each once, then five whole numbers of -1
+## or more (FuelCurve.cs:78-165, WindCurve.cs:78-165). In the fuel curve each of S2 to S5 is -1 or
+## greater than the column before it. The wind curve's setters compare with severities the parser
+## has not read yet, so its order is not enforced. Returns `df` with the names in `cols`.
+.checkFireCurve <- function(df, table, cols, ordered) {
+  cols <- c("FireRegionName", cols)
+  if (!is.data.frame(df) || ncol(df) != length(cols)) {
+    stop(table, " must have 6 columns: ", paste(cols, collapse = ", "), call. = FALSE)
+  }
+  names(df) <- cols
+  df$FireRegionName <- as.character(df$FireRegionName)
+  nm <- df$FireRegionName
+  id <- ifelse(is.na(nm) | !nzchar(nm), paste("row", seq_len(nrow(df))), nm)
+  probs <- .landisProblems()
+  probs$add(
+    is.na(nm) | !grepl("^[^[:space:]]+$", nm),
+    "FireRegionName must be one word",
+    paste0("'", nm, "'")
+  )
+  probs$add(!is.na(nm) & duplicated(nm), "FireRegionName listed twice", nm)
+  v <- lapply(cols[-1L], function(col) {
+    x <- suppressWarnings(as.numeric(as.character(df[[col]])))
+    ok <- !is.na(x) & x >= -1 & x == round(x)
+    probs$add(
+      !ok,
+      paste0(col, " must be a whole number", .rangeText(-1)),
+      id,
+      as.character(df[[col]])
+    )
+    ifelse(ok, x, NA)
+  })
+  if (ordered) {
+    for (i in 2:5) {
+      probs$add(
+        v[[i]] > -1 & v[[i]] <= v[[i - 1L]],
+        sprintf("%s must be -1 or greater than %s", cols[[i + 1L]], cols[[i]]),
+        id,
+        paste(v[[i]], "after", v[[i - 1L]])
+      )
+    }
+  }
+  probs$stop_if_any(table)
+  df
 }

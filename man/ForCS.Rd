@@ -166,10 +166,12 @@ file paths: the initial-communities text/CSV and the initial-communities
 raster.}
       \item{\code{DisturbanceMatrixFile}}{Character. Relative file path.}
       \item{\code{SnagFile}}{(Optional) Character. Relative file path. May be \code{NULL}.}
-      \item{\code{SpinupMortalityFraction}}{(Optional) Numeric in \verb{[0, 1)}. Extra fraction of each
+      \item{\code{SpinupMortalityFraction}}{(Optional) Numeric in \verb{[0, 0.5]}. Extra fraction of each
 cohort's biomass removed as age-related mortality in every spin-up year (ForCS
 \code{CohortBiomass.ComputeAgeMortality}); lowers spun-up biomass while the DOM spin-up still
-receives its inputs. \code{NULL} (default) omits the line, which ForCS reads as 0.}
+receives its inputs. \code{NULL} (default) omits the line, which ForCS reads as 0. A value
+above 0 warns: ForCS adds it after capping age mortality at the cohort's biomass, so a
+spin-up cohort near its longevity stops the run.}
       \item{\code{OutputTables}}{\code{data.frame} corresponding to \code{ForCSOutput} (one row,
 four columns: Biomass, DOM_Pools, Fluxes, Summary intervals).}
       \item{\code{ForCSMapControl}}{\code{data.frame} (one row, seven columns: \code{BiomassC},
@@ -180,7 +182,10 @@ Biomass Spin-up Flag, Tolerance \%, Max Iterations).}
       \item{\code{SpinUpReturnIntervals}}{(Optional) \code{data.frame} with columns \code{Ecoregion} (character),
 \code{ReturnInterval} (integer >= 1, years), \code{CycleDisturbance} and \code{LastDisturbance}
 (each \code{"fire 1"} to \code{"fire 5"}, or a single-word disturbance type). The spin-up of a
-listed ecoregion cycles a stand of the return interval's age. \code{NULL} (default) omits it.}
+listed ecoregion cycles a stand of the return interval's age. \code{NULL} (default) omits it.
+Only ForCS builds with the return-interval spin-up (its \verb{integration/4.2.x} branches) read
+this or \code{SpinUpLastDisturbanceMap}; the released ForCS stops at them, so \code{write()} refuses
+both unless \code{options(landisutils.forcs_return_interval_spinup = TRUE)}.}
       \item{\code{SpinUpLastDisturbanceMap}}{(Optional) Character. Relative path to a GeoTIFF of
 last-disturbance codes that override the ecoregion's \code{LastDisturbance} cell by cell.
 Needs \code{SpinUpReturnIntervals} and \code{SpinUpLastDisturbanceCodes}.}
@@ -192,12 +197,20 @@ integer >= 1) and \code{LastDisturbance} (as above), meaning of each code in the
 \code{LeafLong}, \code{MortalShape}, \code{MerchMinAge}, \code{MerchCurveA}, \code{MerchCurveB},
 \code{PropNonMerchToFastAG}, \code{GrowthShape}, \code{ShadeTolerance}, \code{FireTolerance}.}
       \item{\code{DOMPools}}{\code{data.frame}.}
-      \item{\code{EcoSppDOMParameters}}{\code{data.frame}.}
+      \item{\code{EcoSppDOMParameters}}{\code{data.frame} with columns \code{Ecoregion}, \code{Species}, \code{DOMPool},
+\code{DecayRate}, \code{AmountT0}, \code{Q10}: one row per ecoregion, species and DOM pool. This and the
+next three tables are written to CSV files, which ForCS reads by column name: columns with
+all of these names (ignoring case) are matched by name, otherwise taken in this order.}
       \item{\code{ForCSProportions}}{\code{data.frame}.}
-      \item{\code{ANPPTimeSeries}}{\code{data.frame}.}
-      \item{\code{MaxBiomassTimeSeries}}{\code{data.frame}.}
-      \item{\code{EstablishProbabilities}}{\code{data.frame}.}
-      \item{\code{RootDynamics}}{\code{data.frame}.}
+      \item{\code{ANPPTimeSeries}}{\code{data.frame} with columns \code{Year}, \code{Ecoregion}, \code{Species}, \code{ANPP},
+\code{ANPP-Std}, with a Year 0 row for each ecoregion and species.}
+      \item{\code{MaxBiomassTimeSeries}}{\code{data.frame} with columns \code{Year}, \code{Ecoregion}, \code{Species},
+\code{MaxBiomass}, with a Year 0 row for each ecoregion and species.}
+      \item{\code{EstablishProbabilities}}{\code{data.frame} with columns \code{Year}, \code{Ecoregion}, \code{Species},
+\code{Probability}, with a Year 0 row for each ecoregion and species.}
+      \item{\code{RootDynamics}}{\code{data.frame} with columns \code{Ecoregion}, \code{Species}, \code{MinABio}, \code{Ratio},
+\code{PropFine}, \code{FineTurnover}, \code{CoarseTurnover}, in this order: up to 5 rows per ecoregion
+and species, the first with \code{MinABio} 0, then rising.}
     }
     \if{html}{\out{</div>}}
   }

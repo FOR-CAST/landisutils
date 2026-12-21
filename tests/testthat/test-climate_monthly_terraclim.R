@@ -85,10 +85,15 @@ test_that("get_clim_monthly_terraclim reuses its cached partition", {
 
 ## ---- assemble_climate_library_file_monthly_terraclim() ----------------------------------------
 
-## January and February 2001 for ecoregions "A" and "B", written the way
+## January and February 2001 (or the given months) for ecoregions "A" and "B", written the way
 ## get_clim_monthly_terraclim() writes them.
-write_terraclim_dataset <- function(dir, vars = c("ppt", "tmax", "aet")) {
-  rows <- expand.grid(EcoID = c("A", "B"), Month = 1:2, Variable = vars, stringsAsFactors = FALSE)
+write_terraclim_dataset <- function(dir, vars = c("ppt", "tmax", "aet"), months = 1:2) {
+  rows <- expand.grid(
+    EcoID = c("A", "B"),
+    Month = months,
+    Variable = vars,
+    stringsAsFactors = FALSE
+  )
   rows$Year <- 2001L
   rows$Value <- 10 * match(rows$EcoID, c("A", "B")) + rows$Month
   arrow::write_dataset(dplyr::group_by(rows, Variable, Year), dir, format = "csv")
@@ -118,12 +123,15 @@ test_that("assemble_climate_library_file_monthly_terraclim puts Year, Month and 
   skip_if_not_installed("arrow")
 
   tmp <- withr::local_tempdir()
-  ds <- write_terraclim_dataset(file.path(tmp, "ds"))
-  out <- assemble_climate_library_file_monthly_terraclim(ds, vars = "ppt")
+  vars <- c("ppt", "tmax", "tmin")
+  ds <- write_terraclim_dataset(file.path(tmp, "ds"), vars = vars, months = 1:12)
+  out <- assemble_climate_library_file_monthly_terraclim(ds, vars = vars)
   expect_named(out, c("Year", "Month", "Variable", "A", "B"))
 
   csv <- writeClimateData(out, file.path(tmp, "climate.csv"))
-  expect_identical(readLines(csv, n = 2), c("Year,Month,Variable,A,B", "2001,1,precip,1.1,2.1"))
+  lines <- readLines(csv)
+  expect_identical(lines[1], "Year,Month,Variable,A,B")
+  expect_contains(lines, "2001,1,precip,1.1,2.1")
 })
 
 test_that("assemble_climate_library_file_monthly_terraclim errors on an empty selection", {

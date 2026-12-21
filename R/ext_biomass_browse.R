@@ -672,6 +672,7 @@ BiomassBrowse <- R6Class(
 #' @keywords internal
 insertBrowseSpeciesTable <- function(df) {
   stopifnot(is.data.frame(df), all(.browseSpeciesTableCols %in% colnames(df)))
+  df <- as.data.frame(df) ## data.table's `[` does not select columns by a variable
 
   rows <- apply(df[, .browseSpeciesTableCols, drop = FALSE], 1, function(x) {
     sprintf(

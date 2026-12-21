@@ -118,7 +118,7 @@ growth_structure_cell_curves <- function(curves, biomass = c("cell", "cohort")) 
       ## is a display label and must not be parsed for this.
       species_set = paste(sort(unique(.data$species)), collapse = "+"),
       ## The oldest cohort the cell starts with, which is what dominates its
-      ## carbon. Measured on the Gitanyow structure sweep, starting age explains
+      ## carbon. Measured on one landscape's structure sweep, starting age explains
       ## 92 to 99 percent of the spread within a composition, against 0.2 to 3.3
       ## percent for the swept parameters. It therefore has to survive to the
       ## summary: pooling over it produces a band roughly ten times the

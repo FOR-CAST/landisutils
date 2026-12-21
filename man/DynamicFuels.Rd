@@ -32,13 +32,16 @@ Other Dynamic Fuels helpers:
   \describe{
     \item{\code{SpeciesFuelCoefficients}}{\code{data.frame}.}
 
-    \item{\code{HardwoodMaximum}}{Integer.}
+    \item{\code{HardwoodMaximum}}{Integer, from 0 to 100.}
 
-    \item{\code{DeadFirMaxAge}}{Integer. The duration of influence for the BDA extension's dead conifer index.}
+    \item{\code{DeadFirMaxAge}}{Integer, from 0 to 100. The duration of influence for the BDA
+extension's dead conifer index.}
 
     \item{\code{FuelTypes}}{\code{data.frame}. See \code{\link[=prepFuelTypesTable]{prepFuelTypesTable()}}.}
 
-    \item{\code{EcoregionTable}}{\code{data.frame}.}
+    \item{\code{EcoregionTable}}{\code{data.frame} of a fuel type and its ecoregion names,
+separated by spaces, one row per fuel type; the columns are read by
+position and named \code{FuelType} and \code{Ecoregion}.}
 
     \item{\code{DisturbanceConversionTable}}{\code{data.frame}.}
 
@@ -94,8 +97,9 @@ must contain the literal \code{{timestep}} placeholder.}
       \item{\code{path}}{Character. Directory path.}
       \item{\code{Timestep}}{Integer.}
       \item{\code{SpeciesFuelCoefficients}}{\code{data.frame}. \code{NULL} (the default) writes no coefficients.}
-      \item{\code{HardwoodMaximum}}{Integer.}
-      \item{\code{DeadFirMaxAge}}{Integer. The duration of influence for the BDA extension's dead conifer index.}
+      \item{\code{HardwoodMaximum}}{Integer, from 0 to 100.}
+      \item{\code{DeadFirMaxAge}}{Integer, from 0 to 100. The duration of influence for the BDA
+extension's dead conifer index.}
       \item{\code{FuelTypes}}{\code{data.frame}. See \code{\link[=prepFuelTypesTable]{prepFuelTypesTable()}}. \code{NULL} (the default) writes an
 empty table.}
       \item{\code{EcoregionTable}}{\code{data.frame}.}

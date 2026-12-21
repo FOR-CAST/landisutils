@@ -18,7 +18,7 @@ read_biomass_c_snapshots_for_scenario(
 \value{
 A tibble with columns
 \verb{scenario, replicate, Time, row, column, ecoregion, species, biomass}
-(matching \code{\link[=read_biomass_c_snapshots]{read_biomass_c_snapshots()}}'s output), or \code{NULL}.
+(the columns of \code{\link[=read_biomass_c_snapshots]{read_biomass_c_snapshots()}}'s output), or \code{NULL}.
 }
 \description{
 Convenience wrapper that opens \verb{<scenario_dir>/<subdir>} as an Arrow dataset

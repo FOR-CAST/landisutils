@@ -42,3 +42,97 @@ testthat::test_that(".need() reports only the packages actually missing", {
   testthat::expect_match(err, "'notARealPackage' and 'alsoNotReal'", fixed = TRUE)
   testthat::expect_match(err, "packages.", fixed = TRUE)
 })
+
+testthat::test_that(".landisProblems() reports every problem at once and cuts long lists at 10", {
+  probs <- landisutils:::.landisProblems()
+  testthat::expect_null(probs$stop_if_any("test data"))
+  probs$add(rep(TRUE, 12), "bad code", 1:12)
+  probs$add(c(TRUE, NA, FALSE), "bad name", c("a", "b", "c"), c("x", "y", "z"))
+  testthat::expect_error(
+    probs$stop_if_any("test data"),
+    paste0(
+      "test data that LANDIS-II would reject:\n",
+      "  bad code: 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, ... (12 in all)\n",
+      "  bad name: a (x)"
+    ),
+    fixed = TRUE
+  )
+})
+
+testthat::test_that(".checkValue() names the range a value must fall in", {
+  chk <- landisutils:::.checkValue
+  testthat::expect_identical(chk(5, "x", 0, 10), 5)
+  testthat::expect_null(chk(NULL, "x", 0, 10))
+  testthat::expect_error(
+    chk(11, "x", 0, 10),
+    "x must be a number from 0 to 10; got 11",
+    fixed = TRUE
+  )
+  testthat::expect_error(
+    chk(-1, "x", lo = 0),
+    "x must be a number of 0 or more; got -1",
+    fixed = TRUE
+  )
+  testthat::expect_error(
+    chk(2, "x", hi = 1),
+    "x must be a number of 1 or less; got 2",
+    fixed = TRUE
+  )
+  testthat::expect_error(
+    chk(1.5, "x", whole = TRUE),
+    "x must be a whole number; got 1.5",
+    fixed = TRUE
+  )
+  ## LANDIS-II reads numbers with .NET's double.Parse and int.Parse (Library-Utilities 1293ebe,
+  ## src/input/InputValues.cs:22-36), which do not read the "Inf" R writes
+  testthat::expect_error(
+    chk(Inf, "x", lo = 0),
+    "x must be a finite number of 0 or more; got Inf",
+    fixed = TRUE
+  )
+  testthat::expect_error(chk(-Inf, "x"), "x must be a finite number; got -Inf", fixed = TRUE)
+  testthat::expect_error(
+    chk(Inf, "x", whole = TRUE),
+    "x must be a finite whole number; got Inf",
+    fixed = TRUE
+  )
+})
+
+## The Landis.Utilities string reader (Library-Utilities 1293ebe, src/String.cs:50-96) reads a
+## value that starts with a quote up to the next same quote, taking only \" and \' as escapes; any
+## other value is one word, quotes and all.
+testthat::test_that("insertValue() quotes strings with whitespace and escapes their quotes", {
+  testthat::expect_identical(as.character(insertValue("X", "a b")), c('X    "a b"', ""))
+  testthat::expect_identical(
+    as.character(insertValue("X", 'run "a b"', blank_line = FALSE)),
+    'X    "run \\"a b\\""'
+  )
+  testthat::expect_identical(as.character(insertValue("X", 'a"b', blank_line = FALSE)), 'X    a"b')
+})
+
+testthat::test_that("insertValue() quotes a string that starts with a quote, and an empty string", {
+  testthat::expect_identical(
+    as.character(insertValue("X", "'x", blank_line = FALSE)),
+    "X    \"'x\""
+  )
+  testthat::expect_identical(
+    as.character(insertValue("X", '"x', blank_line = FALSE)),
+    'X    "\\"x"'
+  )
+  testthat::expect_identical(as.character(insertValue("X", "", blank_line = FALSE)), 'X    ""')
+})
+
+testthat::test_that("insertValue() refuses strings LANDIS-II cannot read back", {
+  testthat::expect_error(insertValue("X", "a<<b"), "X: `<<` starts a comment", fixed = TRUE)
+  testthat::expect_error(insertValue("X", "a b\\"), "X: a backslash before", fixed = TRUE)
+  testthat::expect_error(insertValue("X", "a \\'b"), "X: a backslash before", fixed = TRUE)
+  ## a word needs no quotes, so its backslashes are read as written
+  testthat::expect_identical(as.character(insertValue("X", "a\\", blank_line = FALSE)), "X    a\\")
+})
+
+testthat::test_that(".checkTemplate() takes one template", {
+  chk <- landisutils:::.checkTemplate
+  testthat::expect_null(chk(NULL, "X"))
+  testthat::expect_error(chk(1, "X"), "X must be one file-name template", fixed = TRUE)
+  testthat::expect_error(chk(c("a", "b"), "X"), "X must be one file-name template", fixed = TRUE)
+})
