@@ -3960,6 +3960,38 @@ test_that(".scenario_template_digest() ignores GDAL .aux.xml sidecars", {
   expect_false(identical(.scenario_template_digest(d), before))
 })
 
+test_that(".scenario_template_digest() ignores the landisutils version stamp", {
+  ## A template rebuilt under another landisutils version differs only in the stamp that opens
+  ## each file landisutils writes, and LANDIS-II reads that line as a comment, so the losses cached
+  ## against the old build still hold. landis_rep_is_current() accepts replicates on the same rule.
+  write_stamped <- function(path, version, body) {
+    local_mocked_bindings(landisutilsVersion = function() package_version(version))
+    writeLines(c(insertLandisData("Scenario"), body), path)
+  }
+  d <- withr::local_tempdir()
+  write_stamped(file.path(d, "scenario.txt"), "0.0.189", "Duration 30")
+  write_stamped(file.path(d, "dynamic-fire.txt"), "0.0.189", "Mu 1.797")
+  writeLines("raster bytes", file.path(d, "ecoregions.tif"))
+  before <- .scenario_template_digest(d)
+
+  write_stamped(file.path(d, "scenario.txt"), "0.0.212.9001", "Duration 30")
+  expect_identical(.scenario_template_digest(d), before)
+
+  ## what follows the stamp still counts
+  write_stamped(file.path(d, "dynamic-fire.txt"), "0.0.212.9001", "Mu 1.436")
+  expect_false(identical(.scenario_template_digest(d), before))
+
+  ## and so does the stamp's presence. A file that opens with the stamp less its version is not
+  ## stamped (.landisutils_stamp() needs a version), and is exactly what a stamped file would
+  ## digest as if the version were cut out of its bytes.
+  write_stamped(file.path(d, "dynamic-fire.txt"), "0.0.189", "Mu 1.797")
+  stamped <- readLines(file.path(d, "scenario.txt"))
+  unversioned <- sub("[0-9.]+[)]$", ")", stamped[[1]])
+  writeLines(c(unversioned, stamped[-1]), file.path(d, "scenario.txt"))
+  expect_true(is.na(.landisutils_stamp(file.path(d, "scenario.txt"))))
+  expect_false(identical(.scenario_template_digest(d), before))
+})
+
 test_that(".scenario_template_digest() warns instead of silently returning NULL", {
   ## A fixed literal path, not a tempfile: the path appears in the warning and therefore in the
   ## snapshot, so it has to be stable across runs and machines.

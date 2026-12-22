@@ -123,7 +123,8 @@ files.
 Resume and the memoization cache are both scoped to a \emph{loss-config
 fingerprint} -- a hash of the weights, per-trial sim settings (\code{n_reps},
 \code{sim_years}, \code{base_seed}, \code{simulator}, \code{method}, Docker \code{image}), the
-observed targets and the scenario template's files -- in addition to the
+observed targets and the scenario template's files, less the landisutils
+version each generated file is stamped with -- in addition to the
 population fingerprint (par names, bounds, \code{NP}). Change any loss-affecting
 input and a checkpoint/cache left in
 the same \code{out_dir} is silently ignored rather than resumed or folded in, so
