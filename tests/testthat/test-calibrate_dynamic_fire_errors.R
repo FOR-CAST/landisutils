@@ -1090,7 +1090,8 @@ test_that("the checkpointed search stops once the best value stalls for steptol 
       control_args = control_args,
       eval_cache = new.env(parent = emptyenv()),
       eval_fp = "fp",
-      out_dir = out_dir
+      out_dir = out_dir,
+      trace_dir = out_dir
     )
   )
   ## the first block is cut to end at generation steptol + 1, the first the test can judge
@@ -1138,7 +1139,8 @@ test_that("resuming a checkpoint that already reached itermax returns it without
       control_args = list(NP = 10L, trace = FALSE),
       eval_cache = new.env(parent = emptyenv()),
       eval_fp = "fp",
-      out_dir = out_dir
+      out_dir = out_dir,
+      trace_dir = out_dir
     )
   )
   expect_identical(calls, 0L)
@@ -1165,6 +1167,43 @@ test_that("the eval cache folds only fingerprinted rows of its own config", {
   cache <- .load_eval_cache(out_dir, "a", "fp")
   expect_identical(ls(cache), .par_key(0.25))
   expect_identical(cache[[.par_key(0.25)]], 2)
+})
+
+test_that("resume = \"never\" keeps an earlier run's losses out after the first block too", {
+  skip_if_not_installed("DEoptim")
+  ## A trace an earlier run left under out_dir, with this run's fingerprint: the losses of an
+  ## earlier version's loss code look like this, because the fingerprint does not see the code.
+  search <- function(resume) {
+    out_dir <- withr::local_tempdir(.local_envir = parent.frame())
+    old <- fs::dir_create(fs::path(out_dir, "trial_trace_20260101_000000"))
+    writeLines(
+      c("par_a,total,eval_fp", sprintf("%s,-99,fp", .fmt_par(0.25))),
+      fs::path(old, "worker_hostA_1.csv")
+    )
+    trace_dir <- fs::dir_create(fs::path(out_dir, "trial_trace_20261222_000000"))
+    cache <- new.env(parent = emptyenv())
+    suppressMessages(.run_deoptim_checkpointed(
+      objfn = function(p) 1,
+      cfg = list(
+        checkpoint_every = 1L,
+        itermax = 2L,
+        resume = resume,
+        lower = c(a = 0),
+        upper = c(a = 1),
+        NP = 10L
+      ),
+      par_names = "a",
+      control_args = list(NP = 10L, strategy = 3L, trace = FALSE),
+      eval_cache = cache,
+      eval_fp = "fp",
+      out_dir = out_dir,
+      trace_dir = trace_dir
+    ))
+    cache
+  }
+  expect_null(search("never")[[.par_key(0.25)]])
+  ## without "never" the scan between blocks reads all of out_dir, as it should
+  expect_identical(search("auto")[[.par_key(0.25)]], -99)
 })
 
 test_that("merging trial traces that cannot be read writes nothing", {

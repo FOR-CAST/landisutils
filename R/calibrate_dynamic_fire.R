@@ -5226,7 +5226,8 @@ calibrate_dynamic_fire <- function(observed_targets_path, scenario_template, cfg
       control_args = control_args,
       eval_cache = eval_cache,
       eval_fp = eval_fp,
-      out_dir = out_dir
+      out_dir = out_dir,
+      trace_dir = trial_trace_dir
     )
   } else {
     ## Unchanged monolithic path: a single DEoptim call over the whole schedule.
@@ -5629,6 +5630,9 @@ calibrate_dynamic_fire <- function(observed_targets_path, scenario_template, cfg
 ## checkpoint). Early-stopping (reltol/steptol) is enforced here across blocks
 ## -- each block runs its full K generations. Returns a DEoptim-shaped result
 ## whose member$bestvalit / optim$bestmem / optim$bestval span the entire run.
+## `trace_dir` is this run's own trial-trace directory, the only one read between
+## blocks under "never". It has no default: one of `out_dir` would read every
+## earlier run's traces there.
 .run_deoptim_checkpointed <- function(
   objfn,
   cfg,
@@ -5636,7 +5640,8 @@ calibrate_dynamic_fire <- function(observed_targets_path, scenario_template, cfg
   control_args,
   eval_cache,
   eval_fp,
-  out_dir
+  out_dir,
+  trace_dir
 ) {
   K <- as.integer(cfg$checkpoint_every)
   itermax_total <- as.integer(cfg$itermax %||% 100L)
@@ -5770,8 +5775,15 @@ calibrate_dynamic_fire <- function(observed_targets_path, scenario_template, cfg
     )
     ## strategy #2: fold this block's evaluations (written to the trial-trace CSVs
     ## by the FORK children) into the parent cache so next block's initialpop
-    ## re-evaluations are cache hits.
-    .augment_eval_cache(eval_cache, out_dir, par_names, eval_fp)
+    ## re-evaluations are cache hits. Under "never", only this run's own traces:
+    ## .load_eval_cache() left out the rest of out_dir, and reading it here would
+    ## bring earlier runs' losses back in from the second block on.
+    .augment_eval_cache(
+      eval_cache,
+      if (identical(resume_mode, "never")) trace_dir else out_dir,
+      par_names,
+      eval_fp
+    )
     message(glue::glue(
       "calibrate_dynamic_fire: checkpoint at generation {gens_done}/{itermax_total} ",
       "(best_val={signif(best_val, 4)}, cache_size={length(ls(eval_cache))})"
