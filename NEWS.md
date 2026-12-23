@@ -1,5 +1,10 @@
 # landisutils (development version)
 
+## Running LANDIS-II
+
+* `tar_landis()` with `method = "docker"` no longer starts a second run of a replicate that is still running on another host. Adoption relies on the container name, which is the same on every host for a replicate staged on local scratch, but Docker sees only its own host's containers: a branch dispatched again to another host after its worker died started the replicate from its first timestep there, beside the run in progress, and both wrote to the same shared staging directory. `landis_run_docker()` now records its host in `stream_to` (or in the run directory, without it) while the container runs, and `landis_rep_is_current()`, the check `tar_landis()` makes before staging, errors with class `landis_rep_owned_elsewhere` when that record names another host. The record does not expire, since no other host can tell a container still running without its worker from one that has exited: a record left by a run that has ended keeps the replicate off other hosts until the run is finished by hand on its host (`log/input_hash.json` written with `landis_input_hash()`, then `landis_archive_rep()`), or the record is deleted, as the error says. Runs started by an earlier version have no record and are not protected, and `method = "local"` writes none. The `tar_landis()` command is unchanged from 0.0.212. New `landis_rep_owner()` and `landis_check_rep_owner()` read and check the record; `landis_archive_rep()` never publishes it; `landis_rep_is_current(check_owner = FALSE)` skips the check.
+* `landis_run_docker()` adopts a container already running under its replicate's name without first calling `docker run`. That call failed on the name, but it had already truncated the running container's `log/docker_stdout.log` and `docker_stderr.log` and rewritten `docker_image.log`. The post-completion watchdog for an adopted run reads completion from `Landis-log.txt` instead of `docker_stdout.log`, which that truncation emptied, so the watchdog could not stop an adopted container that hung after completing.
+
 # landisutils 0.0.212
 
 ## Running LANDIS-II

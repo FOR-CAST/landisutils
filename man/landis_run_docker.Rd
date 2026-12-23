@@ -78,7 +78,9 @@ Dynamic Fire scenarios with many output extensions log this completion
 marker but then spin in the .NET runtime shutdown path indefinitely
 (outputs are already on disk, so the sim itself completed cleanly). On
 timeout the container is stopped and exit codes 137/143 are remapped to
-\code{0}. Set to \code{Inf} to disable the watchdog. Default \code{300} (5 min).}
+\code{0}. Set to \code{Inf} to disable the watchdog. Default \code{300} (5 min). For an
+adopted run, the grace period starts when \code{Landis-log.txt} records
+completion instead.}
 
 \item{startup_jitter}{Numeric seconds or \code{NULL}. Upper bound on a random
 start delay applied \strong{before} the function touches Docker, to stagger
@@ -143,7 +145,15 @@ the second call cannot start a parallel container and instead \emph{adopts} the
 running one: it waits for that container to finish (applying the same
 post-completion watchdog) and returns its result. A duplicate dispatch thus
 becomes a harmless wait rather than two \code{dotnet} processes truncating each
-other's outputs.
+other's outputs. A container already running under the name is adopted
+without starting \verb{docker run} at all, so the logs its own client writes are
+left as they are; the watchdog then reads completion from \code{Landis-log.txt}.
+
+Docker names are local to a host, so this works only for a second dispatch
+on the host that holds the run. For a dispatch to another host, the run
+records its host while it is in progress (\code{\link[=landis_rep_owner]{landis_rep_owner()}}), in
+\code{stream_to} when that is set and in \code{scenario_dir} otherwise;
+\code{\link[=tar_landis]{tar_landis()}} checks that record before staging the replicate.
 }
 \seealso{
 \code{\link[=landis_find_docker]{landis_find_docker()}}, \code{\link[=landis_find]{landis_find()}}, \code{\link[=landis_run]{landis_run()}}, \code{\link[=landis_run_local]{landis_run_local()}}, \code{\link[=tar_landis]{tar_landis()}}

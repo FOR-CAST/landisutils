@@ -100,7 +100,9 @@ inputs (per-input-file MD5 + \code{base_seed} + \code{rep_index} + \code{scenari
 see \code{\link[=landis_input_hash]{landis_input_hash()}}), or differs from them only in ways
 \code{\link[=landis_rep_is_current]{landis_rep_is_current()}} accepts (an older form of the hash, or the
 landisutils version stamp in the inputs). When \code{TRUE}, the skip check is
-bypassed and LANDIS-II is invoked unconditionally.}
+bypassed and LANDIS-II is invoked unconditionally, except that a
+replicate with a run recorded on another host is still refused
+(\code{\link[=landis_check_rep_owner]{landis_check_rep_owner()}}).}
 
 \item{cpu_limit, mem_limit, mem_margin}{Passed to \code{\link[=landis_run_docker]{landis_run_docker()}} when
 \code{method = "docker"}. See that function's documentation for semantics;

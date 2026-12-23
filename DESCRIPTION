@@ -1,6 +1,6 @@
 Package: landisutils
 Title: Utilities for Running LANDIS-II Simulations
-Version: 0.0.212.9000
+Version: 0.0.212.9001
 Authors@R: 
     person(c("Alex", "M"), "Chubaty", , "achubaty@for-cast.ca", role = c("aut", "cre"),
            comment = c(ORCID = "0000-0001-7146-8135"))
@@ -140,6 +140,7 @@ Collate:
     'landis.R'
     'landis_datatype.R'
     'landis_input_hash.R'
+    'landis_rep_owner.R'
     'landis_results.R'
     'landis_stream.R'
     'landis_version.R'

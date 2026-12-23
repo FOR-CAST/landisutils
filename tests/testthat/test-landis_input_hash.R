@@ -158,6 +158,38 @@ testthat::test_that("an incomplete run, a missing or corrupt sidecar, or force i
   testthat::expect_false(landis_rep_is_current(x$rep_dir, x$deps, 12345L, 1L, "scenario.txt"))
 })
 
+testthat::test_that("a replicate running on another host errors instead of being not current", {
+  x <- local_rep()
+  hash <- landis_input_hash(x$deps, 12345L, 1L, "scenario.txt")
+  testthat::local_mocked_bindings(.host_name = function() "host-a")
+  .write_rep_owner(paste0(x$rep_dir, ".partial"), "landis-run-0123456789abcdef", "/scratch/rep01")
+
+  ## On the host that holds the run, it is simply not current: that host adopts the run.
+  testthat::expect_false(landis_rep_is_current(x$rep_dir, x$deps, 12345L, 1L, "scenario.txt"))
+  testthat::local_mocked_bindings(.host_name = function() "host-b")
+  testthat::expect_error(
+    landis_rep_is_current(x$rep_dir, x$deps, 12345L, 1L, "scenario.txt"),
+    class = "landis_rep_owned_elsewhere"
+  )
+  ## `force` does not skip the check; `check_owner = FALSE` does.
+  write_saved_hash(x$rep_dir, hash)
+  testthat::expect_error(
+    landis_rep_is_current(x$rep_dir, x$deps, 12345L, 1L, "scenario.txt", force = TRUE),
+    class = "landis_rep_owned_elsewhere"
+  )
+  testthat::expect_false(landis_rep_is_current(
+    x$rep_dir,
+    x$deps,
+    12345L,
+    1L,
+    "scenario.txt",
+    force = TRUE,
+    check_owner = FALSE
+  ))
+  ## A current replicate is current whatever record is left beside it.
+  testthat::expect_true(landis_rep_is_current(x$rep_dir, x$deps, 12345L, 1L, "scenario.txt"))
+})
+
 write_stamped <- function(version, body, path) {
   writeLines(
     c(

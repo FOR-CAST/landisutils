@@ -425,6 +425,21 @@ read_landis_resource_logs <- function(run_dir) {
   length(out) > 0L && any(nzchar(trimws(out)))
 }
 
+## Has the container with exactly this name gone? TRUE only when `docker ps`
+## answers and does not list it: unlike .docker_container_running(), a daemon
+## that does not answer (as under a startup storm) is not read as "gone".
+.docker_container_gone <- function(name) {
+  res <- tryCatch(
+    processx::run(
+      "docker",
+      c("ps", "-q", "--filter", sprintf("name=^%s$", name)),
+      error_on_status = FALSE
+    ),
+    error = function(e) NULL
+  )
+  !is.null(res) && identical(res$status, 0L) && !any(nzchar(trimws(res$stdout)))
+}
+
 ## Has this replicate's LANDIS-II run completed? Mirrors tar_landis()'s skip
 ## check: Landis-log.txt exists and records the completion marker.
 .landis_run_complete <- function(scenario_dir) {
@@ -436,23 +451,21 @@ read_landis_resource_logs <- function(run_dir) {
 ## worker that was declared crashed): wait for it to exit, applying the same
 ## post-completion watchdog as landis_run_docker() so that an orphan whose
 ## owning worker is no longer polling cannot hang at 100% CPU in the .NET
-## shutdown path forever. `stdout_log` is the shared per-rep docker_stdout.log
-## that the owning run is writing to.
-.adopt_and_wait <- function(name, stdout_log, post_completion_timeout_sec) {
-  completion_marker <- "Model run is complete."
+## shutdown path forever. Completion is read from the replicate's Landis-log.txt,
+## which LANDIS-II writes itself, not from docker_stdout.log: that log is written
+## by the owner's `docker run` client, which need not outlive its worker, and a
+## later `docker run` against the name truncates it.
+.adopt_and_wait <- function(name, scenario_dir, post_completion_timeout_sec) {
   completion_seen <- FALSE
   completion_seen_at <- NA_real_
   stopped_for_timeout <- FALSE
   while (.docker_container_running(name)) {
-    if (!completion_seen && fs::file_exists(stdout_log)) {
-      tail_lines <- tryCatch(
-        utils::tail(readLines(stdout_log, warn = FALSE), n = 50L),
-        error = function(e) character(0)
-      )
-      if (any(grepl(completion_marker, tail_lines, fixed = TRUE))) {
-        completion_seen <- TRUE
-        completion_seen_at <- proc.time()[["elapsed"]]
-      }
+    if (
+      !completion_seen &&
+        isTRUE(tryCatch(.landis_run_complete(scenario_dir), error = function(e) FALSE))
+    ) {
+      completion_seen <- TRUE
+      completion_seen_at <- proc.time()[["elapsed"]]
     }
     if (
       !stopped_for_timeout &&
@@ -605,7 +618,15 @@ landis_run_local <- function(scenario_dir, scenario_file = "scenario.txt", conso
 #' running one: it waits for that container to finish (applying the same
 #' post-completion watchdog) and returns its result. A duplicate dispatch thus
 #' becomes a harmless wait rather than two `dotnet` processes truncating each
-#' other's outputs.
+#' other's outputs. A container already running under the name is adopted
+#' without starting `docker run` at all, so the logs its own client writes are
+#' left as they are; the watchdog then reads completion from `Landis-log.txt`.
+#'
+#' Docker names are local to a host, so this works only for a second dispatch
+#' on the host that holds the run. For a dispatch to another host, the run
+#' records its host while it is in progress ([landis_rep_owner()]), in
+#' `stream_to` when that is set and in `scenario_dir` otherwise;
+#' [tar_landis()] checks that record before staging the replicate.
 #'
 #' @param scenario_dir Character. Path to the scenario directory (resolved to
 #'   absolute before mounting).
@@ -652,7 +673,9 @@ landis_run_local <- function(scenario_dir, scenario_file = "scenario.txt", conso
 #'   marker but then spin in the .NET runtime shutdown path indefinitely
 #'   (outputs are already on disk, so the sim itself completed cleanly). On
 #'   timeout the container is stopped and exit codes 137/143 are remapped to
-#'   `0`. Set to `Inf` to disable the watchdog. Default `300` (5 min).
+#'   `0`. Set to `Inf` to disable the watchdog. Default `300` (5 min). For an
+#'   adopted run, the grace period starts when `Landis-log.txt` records
+#'   completion instead.
 #' @param stream_to Character or `NULL`. When set, completed output maps are
 #'   moved here while the simulation runs, so local scratch holds only the
 #'   working set instead of the whole replicate. Nothing is discarded -- files
@@ -728,6 +751,45 @@ landis_run_docker <- function(
 
   log_dir <- fs::dir_create(fs::path(scenario_dir, "log"))
 
+  ## Container name is derived deterministically from the (already real-path'd)
+  ## scenario directory, so every worker handed this same replicate maps to the
+  ## SAME name. Docker enforces name uniqueness, which makes the name the
+  ## cross-worker mutex: a duplicate dispatch cannot start a second container
+  ## against this rep dir and O_TRUNC its outputs. Different reps hash to
+  ## different names and still run fully in parallel. A duplicate instead adopts
+  ## the already-running container (see the run loop below). docker stats and the
+  ## watchdog identify this rep's container by the same name.
+  container_name <- paste0(
+    "landis-run-",
+    substr(digest::digest(as.character(scenario_dir)), 1L, 16L)
+  )
+
+  ## Docker names are local to a host, so the name is no mutex across hosts. The
+  ## owner record (landis_rep_owner()) is: written where every host can see it,
+  ## the shared destination when the run streams to one and the run directory
+  ## otherwise, and checked by tar_landis() before it stages a replicate. It is
+  ## written now, before the startup jitter and pull, to keep short the time in
+  ## which another host passes that check. It is removed when this call returns
+  ## or errors and docker reports no container of the name; a worker killed while its
+  ## container runs leaves it in place, which is what it is for.
+  owner_dir <- stream_to %||% scenario_dir
+  tryCatch(.write_rep_owner(owner_dir, container_name, scenario_dir), error = function(e) {
+    warning(
+      "could not record this run's owner in ",
+      owner_dir,
+      " (",
+      conditionMessage(e),
+      "); a dispatch of this replicate to another host will not be refused.",
+      call. = FALSE
+    )
+  })
+  on.exit(
+    if (.docker_container_gone(container_name)) {
+      .clear_rep_owner(owner_dir, container_name)
+    },
+    add = TRUE
+  )
+
   ## Stagger container startup: when many replicates launch at once under crew,
   ## the simultaneous `docker run` storm overwhelms the daemon (it stops
   ## answering `docker stats`, returning exit 1) and the simultaneous reads of
@@ -763,16 +825,6 @@ landis_run_docker <- function(
     }
   }
 
-  ## Capture the immutable image digest into a sidecar. Image tags are mutable;
-  ## the digest is the canonical identifier of the bytes that ran. RepoDigests
-  ## carries `<repo>@sha256:<64hex>` for any image with a known registry origin;
-  ## locally-built images fall back to the content-addressable Id (`sha256:...`).
-  digest_line <- .image_digest_line(image)
-  if (is.na(digest_line)) {
-    digest_line <- sprintf("# %s (digest unavailable: not present in local image cache?)", image)
-  }
-  writeLines(digest_line, fs::path(log_dir, "docker_image.log"))
-
   ## --user uid:gid is a POSIX-only concept; omit on Windows (Docker Desktop runs
   ## Linux containers via WSL2 and does not need the flag for file ownership).
   user_args <- if (.Platform$OS.type != "windows") {
@@ -783,19 +835,6 @@ landis_run_docker <- function(
   } else {
     character(0) # nocov
   }
-
-  ## Container name is derived deterministically from the (already real-path'd)
-  ## scenario directory, so every worker handed this same replicate maps to the
-  ## SAME name. Docker enforces name uniqueness, which makes the name the
-  ## cross-worker mutex: a duplicate dispatch cannot start a second container
-  ## against this rep dir and O_TRUNC its outputs. Different reps hash to
-  ## different names and still run fully in parallel. A duplicate instead adopts
-  ## the already-running container (see the run loop below). docker stats and the
-  ## watchdog identify this rep's container by the same name.
-  container_name <- paste0(
-    "landis-run-",
-    substr(digest::digest(as.character(scenario_dir)), 1L, 16L)
-  )
 
   ## Resolve resource caps (mem_limit on every run, raised from a prior attempt's peak).
   effective_mem_bytes <- .resolve_mem_limit(scenario_dir, mem_limit, mem_margin, prior_rep_dir)
@@ -862,13 +901,61 @@ landis_run_docker <- function(
   ## is no longer polling cannot hang forever), and once it is gone accept its
   ## result if the rep completed, otherwise clear any leftover container and
   ## retry as the owner. `adopt_max` bounds pathological ping-pong.
+  ##
+  ## A container already running under the name is adopted before any `docker
+  ## run`: that attempt's stdout=/stderr= would truncate the logs the running
+  ## container's own client is writing, and the owner's docker_image.log is
+  ## written before it. Only the (rare) race in which the container starts
+  ## between that check and `docker run` still rewrites all three.
   completion_marker <- "Model run is complete."
   rc <- NA_integer_
   peak_mem_bytes <- 0
   adopted <- FALSE
   adopt_attempts <- 0L
   adopt_max <- 10L
-  repeat {
+  ## Wait for the container running under this replicate's name to exit, and
+  ## say whether the replicate completed; if not, clear the name so the next
+  ## attempt can run as the owner.
+  adopt_running <- function() {
+    message(glue::glue(
+      "  [{Sys.time()}] container '{container_name}' already running for this replicate; ",
+      "adopting the in-progress run (no parallel container started)."
+    ))
+    if (.docker_container_running(container_name)) {
+      .adopt_and_wait(container_name, scenario_dir, post_completion_timeout_sec)
+    }
+    if (.landis_run_complete(scenario_dir)) {
+      return(TRUE)
+    }
+    ## The adopted run vanished without completing (its owner died mid-run), or a
+    ## stopped container is squatting on the name. Clear it and retry as owner.
+    tryCatch(
+      system2("docker", c("rm", "-f", container_name), stdout = FALSE, stderr = FALSE),
+      error = function(e) NULL
+    )
+    message(glue::glue(
+      "  [{Sys.time()}] adopted run for '{container_name}' did not complete; retrying as owner."
+    ))
+    FALSE
+  }
+  if (.docker_container_running(container_name)) {
+    adopt_attempts <- 1L
+    adopted <- adopt_running()
+  }
+  if (!adopted) {
+    ## Capture the immutable image digest into a sidecar. Image tags are mutable;
+    ## the digest is the canonical identifier of the bytes that ran. RepoDigests
+    ## carries `<repo>@sha256:<64hex>` for any image with a known registry origin;
+    ## locally-built images fall back to the content-addressable Id (`sha256:...`).
+    ## Written by the owner, so an adopting worker leaves the running owner's
+    ## (except in the race described above).
+    digest_line <- .image_digest_line(image)
+    if (is.na(digest_line)) {
+      digest_line <- sprintf("# %s (digest unavailable: not present in local image cache?)", image)
+    }
+    writeLines(digest_line, fs::path(log_dir, "docker_image.log"))
+  }
+  while (!adopted) {
     peak_mem_bytes <- 0
     docker_proc <- processx::process$new(
       command = "docker",
@@ -1005,27 +1092,10 @@ landis_run_docker <- function(
         call. = FALSE
       )
     }
-    message(glue::glue(
-      "  [{Sys.time()}] container '{container_name}' already running for this replicate; ",
-      "adopting the in-progress run (no parallel container started)."
-    ))
-    if (.docker_container_running(container_name)) {
-      .adopt_and_wait(container_name, stdout_log, post_completion_timeout_sec)
-    }
-    if (.landis_run_complete(scenario_dir)) {
-      adopted <- TRUE
-      rc <- 0L
-      break
-    }
-    ## The adopted run vanished without completing (its owner died mid-run), or a
-    ## stopped container is squatting on the name. Clear it and retry as owner.
-    tryCatch(
-      system2("docker", c("rm", "-f", container_name), stdout = FALSE, stderr = FALSE),
-      error = function(e) NULL
-    )
-    message(glue::glue(
-      "  [{Sys.time()}] adopted run for '{container_name}' did not complete; retrying as owner."
-    ))
+    adopted <- adopt_running()
+  }
+  if (adopted) {
+    rc <- 0L
   }
 
   elapsed_sec <- (proc.time() - t_start)[["elapsed"]]
@@ -1202,6 +1272,10 @@ landis_archive_rep <- function(run_dir, final_dir, max_tries = 5L, backoff_sec =
       )
     }
   }
+  ## A run's owner record (landis_rep_owner()) marks the replicate as still in progress, so it is
+  ## never published: it is left behind in the staging directory only when the run's worker
+  ## stopped before its container did.
+  unlink(.rep_owner_file(staging))
   ## atomic publish: a verified, complete copy replaces any existing final_dir
   if (fs::dir_exists(final_dir)) {
     fs::dir_delete(final_dir)
@@ -1308,7 +1382,9 @@ landis_archive_rep <- function(run_dir, final_dir, max_tries = 5L, backoff_sec =
 #'   see [landis_input_hash()]), or differs from them only in ways
 #'   [landis_rep_is_current()] accepts (an older form of the hash, or the
 #'   landisutils version stamp in the inputs). When `TRUE`, the skip check is
-#'   bypassed and LANDIS-II is invoked unconditionally.
+#'   bypassed and LANDIS-II is invoked unconditionally, except that a
+#'   replicate with a run recorded on another host is still refused
+#'   ([landis_check_rep_owner()]).
 #' @param cpu_limit,mem_limit,mem_margin Passed to [landis_run_docker()] when
 #'   `method = "docker"`. See that function's documentation for semantics;
 #'   defaults are `2`, `NULL` (no memory cap), and `1.5` respectively. Each
