@@ -21,6 +21,8 @@
 ##   FAKE_RUN_SEC           seconds a completing run (docker or dotnet) stays alive after logging.
 ##   FAKE_START_SEC         seconds a completing docker run waits before logging (default 0).
 ##   FAKE_DOTNET_RC         exit status of a `dotnet <console> <scenario>` run (default 0).
+##   FAKE_DOCKER_PS         `docker ps`, one entry per call: 1 reports the container running, 0
+##                          not, err fails as an unreachable daemon does. Overrides `ps_running`.
 ## `docker ps` reports the container running for as many calls as `ps_running` says.
 
 .fake_docker_digest <- paste0(
@@ -135,6 +137,15 @@
     "    echo \"$FAKE_DOCKER_DIGEST\"",
     "    exit 0 ;;",
     "  ps)",
+    "    if [ -n \"$FAKE_DOCKER_PS\" ]; then",
+    "      v=$(nth \"$FAKE_DOCKER_PS\" \"$(bump ps)\")",
+    "      if [ \"$v\" = err ]; then",
+    "        echo \"Cannot connect to the Docker daemon\" >&2",
+    "        exit 1",
+    "      fi",
+    "      [ \"$v\" = 1 ] && echo \"0123456789ab\"",
+    "      exit 0",
+    "    fi",
     "    n=$(cat \"$state/ps_running\")",
     "    if [ \"$n\" -gt 0 ]; then",
     "      echo \"$((n - 1))\" > \"$state/ps_running\"",

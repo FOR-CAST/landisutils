@@ -147,11 +147,17 @@ test_that("landis_run_docker() stops a run that hangs after completing, and coun
   expect_match(fake_calls(bin), "^stop -t 30 landis-run-[0-9a-f]{16}$", all = FALSE)
 })
 
-test_that("landis_run_docker() adopts a running container that holds its name", {
-  ## Another worker owns the replicate: `docker run` reports the name in use, the container is
-  ## running, and the replicate's log shows the run completed by the time it exits.
-  bin <- local_fake_bin("docker", FAKE_DOCKER_MODE = "conflict", ps_running = 1L)
+test_that("landis_run_docker() adopts a running container without starting `docker run`", {
+  ## A container of this replicate's name is running, started by a worker that has since died:
+  ## its client wrote the console logs until then, and the replicate's own log shows the run
+  ## completed by the time the container exits.
+  bin <- local_fake_bin("docker", FAKE_DOCKER_MODE = "complete", ps_running = 1L)
   d <- .docker_scenario()
+  logs <- file.path(d, "log", c("docker_stdout.log", "docker_stderr.log", "docker_image.log"))
+  dir.create(file.path(d, "log"))
+  writeLines("owner console", logs[[1L]])
+  writeLines("owner stderr", logs[[2L]])
+  writeLines("owner image", logs[[3L]])
   writeLines("Model run is complete.", file.path(d, "Landis-log.txt"))
 
   res <- capture_run_messages(landis_run_docker(d, image = "fake/landis:adopt"))
@@ -159,9 +165,120 @@ test_that("landis_run_docker() adopts a running container that holds its name", 
   expect_identical(res$value$exit_code, 0L)
   expect_match(res$messages, "adopting the in-progress run", all = FALSE)
   expect_match(res$messages, "adopted from a concurrent worker", all = FALSE)
+  ## No `docker run`, which would have truncated the owner's logs, and its logs are as it left them.
+  expect_length(grep("^run --rm --name ", fake_calls(bin)), 0L)
+  expect_identical(
+    vapply(logs, function(f) readLines(f), character(1), USE.NAMES = FALSE),
+    c("owner console", "owner stderr", "owner image")
+  )
   ## Only the owner writes the resource log.
   expect_false(file.exists(file.path(d, "log", "docker_resources.log")))
+})
+
+test_that("landis_run_docker() adopts a container that starts just before its own `docker run`", {
+  ## Not running when checked, so it tries `docker run`, which finds the name in use; the container
+  ## is then running, and its run completes.
+  bin <- local_fake_bin("docker", FAKE_DOCKER_MODE = "conflict", FAKE_DOCKER_PS = "0,1,0")
+  d <- .docker_scenario()
+  writeLines("Model run is complete.", file.path(d, "Landis-log.txt"))
+
+  res <- capture_run_messages(landis_run_docker(d, image = "fake/landis:adopt-race"))
+
+  expect_identical(res$value$exit_code, 0L)
+  expect_match(res$messages, "adopted from a concurrent worker", all = FALSE)
   expect_length(grep("^run --rm --name ", fake_calls(bin)), 1L)
+  expect_false(file.exists(file.path(d, "log", "docker_resources.log")))
+})
+
+test_that("landis_run_docker() records its host in `stream_to` while it runs, then clears it", {
+  local_fake_bin(
+    "docker",
+    FAKE_DOCKER_MODE = "complete",
+    FAKE_START_SEC = "0.5",
+    FAKE_RUN_SEC = "3"
+  )
+  d <- .docker_scenario()
+  final <- file.path(withr::local_tempdir(), "rep01")
+  ## What another host would see of this replicate while the container runs, read on each poll.
+  seen <- list()
+  local_mocked_bindings(.docker_mem_sample = function(container_name, ...) {
+    seen[[length(seen) + 1L]] <<- landis_rep_owner(final)
+    NA_real_
+  })
+  local_mocked_bindings(.host_name = function() "host-a")
+
+  suppressMessages(landis_run_docker(
+    d,
+    image = "fake/landis:owner",
+    stream_to = paste0(final, ".partial")
+  ))
+
+  expect_gte(length(seen), 1L)
+  rec <- seen[[1L]]
+  expect_identical(rec$host, "host-a")
+  expect_match(rec$container, "^landis-run-[0-9a-f]{16}$")
+  expect_identical(rec$run_dir, d)
+  expect_identical(rec$file, file.path(paste0(final, ".partial"), ".landis_run_owner.json"))
+  ## The container has exited, so the replicate has no run in progress.
+  expect_null(landis_rep_owner(final))
+  expect_no_error(landis_check_rep_owner(final, host = "host-b"))
+})
+
+test_that("landis_run_docker() without `stream_to` records its host in the run directory", {
+  local_fake_bin("docker", FAKE_DOCKER_MODE = "conflict", FAKE_DOCKER_PS = "0,1,0")
+  d <- .docker_scenario()
+  writeLines("Model run is complete.", file.path(d, "Landis-log.txt"))
+  ## Read while the adopted container runs, after this worker's `docker run` found the name taken.
+  seen <- NULL
+  local_mocked_bindings(.adopt_and_wait = function(name, scenario_dir, ...) {
+    seen <<- landis_rep_owner(scenario_dir)
+    FALSE
+  })
+
+  suppressMessages(landis_run_docker(d, image = "fake/landis:owner-in-place"))
+
+  expect_identical(seen$host, .host_name())
+  expect_identical(seen$file, file.path(d, ".landis_run_owner.json"))
+  expect_null(landis_rep_owner(d))
+})
+
+test_that("landis_run_docker() clears its owner record when it errors with no container running", {
+  ## It fails after recording itself and before any container starts.
+  local_fake_bin("docker")
+  d <- .docker_scenario()
+  local_mocked_bindings(.image_digest_line = function(...) stop("inspect failed"))
+
+  expect_error(
+    suppressMessages(landis_run_docker(d, image = "fake/landis:owner-error")),
+    "inspect failed"
+  )
+  expect_null(landis_rep_owner(d))
+})
+
+test_that("landis_run_docker() keeps its owner record when it stops while the container runs", {
+  ## The worker is interrupted while it waits on a container that keeps running without it.
+  local_fake_bin("docker", FAKE_DOCKER_PS = "1")
+  d <- .docker_scenario()
+  local_mocked_bindings(.adopt_and_wait = function(...) stop("worker interrupted"))
+
+  expect_error(
+    suppressMessages(landis_run_docker(d, image = "fake/landis:owner-kept")),
+    "worker interrupted"
+  )
+  expect_identical(landis_rep_owner(d)$host, .host_name())
+})
+
+test_that("landis_run_docker() keeps its owner record when docker cannot say the container has gone", {
+  ## It fails before any container starts, and by then the daemon does not answer.
+  local_fake_bin("docker", FAKE_DOCKER_PS = "0,err")
+  d <- .docker_scenario()
+  local_mocked_bindings(.image_digest_line = function(...) stop("inspect failed"))
+
+  expect_error(
+    suppressMessages(landis_run_docker(d, image = "fake/landis:owner-no-daemon")),
+    "inspect failed"
+  )
+  expect_identical(landis_rep_owner(d)$host, .host_name())
 })
 
 test_that("landis_run_docker() clears a stale name and retries as the owner", {
@@ -238,20 +355,24 @@ test_that("landis_run_docker() refuses an image that is not the target LANDIS-II
 ## ---- .adopt_and_wait ---------------------------------------------------------------------------
 
 test_that(".adopt_and_wait() stops an adopted container once the grace period has passed", {
+  ## An orphan: its owner's client died early, so the console log stops short of the completion
+  ## line, which only the replicate's own log has.
   bin <- local_fake_bin("docker", ps_running = 2L)
-  stdout_log <- file.path(withr::local_tempdir(), "docker_stdout.log")
-  writeLines("Model run is complete.", stdout_log)
+  d <- withr::local_tempdir()
+  dir.create(file.path(d, "log"))
+  writeLines("Current time: 5", file.path(d, "log", "docker_stdout.log"))
+  writeLines(c("Current time: 10", "Model run is complete."), file.path(d, "Landis-log.txt"))
 
-  expect_true(.adopt_and_wait("landis-run-adopted", stdout_log, post_completion_timeout_sec = 0.5))
+  expect_true(.adopt_and_wait("landis-run-adopted", d, post_completion_timeout_sec = 0.5))
   expect_true("stop -t 30 landis-run-adopted" %in% fake_calls(bin))
 })
 
 test_that(".adopt_and_wait() only waits when the run has not logged completion", {
   bin <- local_fake_bin("docker", ps_running = 1L)
-  stdout_log <- file.path(withr::local_tempdir(), "docker_stdout.log")
-  writeLines("Current time: 5", stdout_log)
+  d <- withr::local_tempdir()
+  writeLines("Current time: 5", file.path(d, "Landis-log.txt"))
 
-  expect_false(.adopt_and_wait("landis-run-waiting", stdout_log, post_completion_timeout_sec = 0))
+  expect_false(.adopt_and_wait("landis-run-waiting", d, post_completion_timeout_sec = 0))
   expect_false(any(grepl("^stop ", fake_calls(bin))))
   ## It polled until `docker ps` no longer listed the container.
   expect_length(grep("^ps -q --filter name=\\^landis-run-waiting\\$$", fake_calls(bin)), 2L)

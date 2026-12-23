@@ -513,6 +513,61 @@ testthat::test_that("the tar_landis() command archives a failed run, then re-rai
   testthat::expect_true(fs::dir_exists(file.path(scratch, "scenA", "studyA", "rep02")))
 })
 
+testthat::test_that("the tar_landis() command refuses a replicate running on another host", {
+  testthat::skip_if_not_installed("targets")
+  testthat::skip_if(
+    .Platform$OS.type == "windows" || !nzchar(Sys.which("rsync")),
+    "rsync not available"
+  )
+  s <- .tar_landis_scenario()
+  scratch <- as.character(fs::dir_create(fs::path(s$root, "scratch")))
+  withr::local_envvar(LANDIS_SCRATCH = scratch)
+  rec <- new.env()
+  testthat::local_mocked_bindings(landis_run_docker = .fake_landis_run(rec))
+  tgt <- tar_landis(
+    name = run_out,
+    scenario_dir = scen_dir,
+    rep_index = rep_idx,
+    deps = list(scen_file),
+    method = "docker"
+  )
+  ## host-a ran the replicate on its scratch, streaming a map to the shared staging directory, and
+  ## its worker died; the branch is dispatched again, to host-b.
+  final_rep <- file.path(s$sd, "rep01")
+  staging <- paste0(final_rep, ".partial")
+  testthat::local_mocked_bindings(.host_name = function() "host-a")
+  .write_rep_owner(staging, "landis-run-0123456789abcdef", file.path(scratch, "scenA/studyA/rep01"))
+  dir.create(file.path(staging, "fire"))
+  writeLines("map from host-a", file.path(staging, "fire", "severity-10.tif"))
+  testthat::local_mocked_bindings(.host_name = function() "host-b")
+
+  testthat::expect_error(
+    .eval_command(tgt, scen_dir = s$sd, rep_idx = 1L, scen_file = s$scenario),
+    class = "landis_rep_owned_elsewhere"
+  )
+  ## Before anything was staged or run, and with host-a's run left as it was.
+  testthat::expect_length(rec$calls, 0L)
+  testthat::expect_false(fs::dir_exists(file.path(scratch, "scenA")))
+  testthat::expect_false(fs::dir_exists(final_rep))
+  testthat::expect_identical(
+    readLines(file.path(staging, "fire", "severity-10.tif")),
+    "map from host-a"
+  )
+  testthat::expect_identical(landis_rep_owner(final_rep)$host, "host-a")
+
+  ## Dispatched to host-a, it goes ahead (here the stand-in run completes), and the record is not
+  ## published with the replicate.
+  testthat::local_mocked_bindings(.host_name = function() "host-a")
+  .eval_command(tgt, scen_dir = s$sd, rep_idx = 1L, scen_file = s$scenario)
+  testthat::expect_length(rec$calls, 1L)
+  testthat::expect_identical(
+    readLines(file.path(final_rep, "fire", "severity-10.tif")),
+    "map from host-a"
+  )
+  testthat::expect_false(file.exists(file.path(final_rep, ".landis_run_owner.json")))
+  testthat::expect_null(landis_rep_owner(final_rep))
+})
+
 testthat::test_that("the tar_landis() command runs in place when there is no scratch root", {
   testthat::skip_if_not_installed("targets")
   s <- .tar_landis_scenario()

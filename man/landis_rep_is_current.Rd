@@ -10,7 +10,8 @@ landis_rep_is_current(
   base_seed,
   rep_index,
   scenario_file,
-  force = FALSE
+  force = FALSE,
+  check_owner = TRUE
 )
 }
 \arguments{
@@ -24,7 +25,10 @@ landis_rep_is_current(
 
 \item{scenario_file}{Character(1). The scenario file name.}
 
-\item{force}{Logical(1). \code{TRUE} never counts a replicate as current.}
+\item{force}{Logical(1). \code{TRUE} never counts a replicate as current. It does not skip the
+owner check.}
+
+\item{check_owner}{Logical(1). \code{FALSE} skips the owner check.}
 }
 \value{
 Logical(1).
@@ -54,4 +58,9 @@ still makes the replicate stale. Only the byte-order hash is rebuilt this way, n
 forms above, so a replicate whose recorded hash is one of those is re-simulated when its inputs'
 stamps change. A landisutils upgrade therefore no longer re-simulates a replicate on its
 own; where a fix to the run itself should, pass \code{force = TRUE}.
+
+A replicate that is not current is also checked against its owner record
+(\code{\link[=landis_check_rep_owner]{landis_check_rep_owner()}}): when a run of it is in progress on another host, this errors
+rather than return \code{FALSE}, so that \code{\link[=tar_landis]{tar_landis()}} does not start the replicate again on this
+host from its first timestep.
 }

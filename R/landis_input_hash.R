@@ -80,9 +80,16 @@ landis_input_hash <- function(dep_files, base_seed, rep_index, scenario_file, co
 #' stamps change. A landisutils upgrade therefore no longer re-simulates a replicate on its
 #' own; where a fix to the run itself should, pass `force = TRUE`.
 #'
+#' A replicate that is not current is also checked against its owner record
+#' ([landis_check_rep_owner()]): when a run of it is in progress on another host, this errors
+#' rather than return `FALSE`, so that [tar_landis()] does not start the replicate again on this
+#' host from its first timestep.
+#'
 #' @param rep_dir Character(1). The replicate directory.
 #' @inheritParams landis_input_hash
-#' @param force Logical(1). `TRUE` never counts a replicate as current.
+#' @param force Logical(1). `TRUE` never counts a replicate as current. It does not skip the
+#'   owner check.
+#' @param check_owner Logical(1). `FALSE` skips the owner check.
 #'
 #' @return Logical(1).
 #' @export
@@ -92,8 +99,17 @@ landis_rep_is_current <- function(
   base_seed,
   rep_index,
   scenario_file,
-  force = FALSE
+  force = FALSE,
+  check_owner = TRUE
 ) {
+  current <- .rep_is_current(rep_dir, dep_files, base_seed, rep_index, scenario_file, force)
+  if (!current && isTRUE(check_owner)) {
+    landis_check_rep_owner(rep_dir)
+  }
+  current
+}
+
+.rep_is_current <- function(rep_dir, dep_files, base_seed, rep_index, scenario_file, force) {
   if (isTRUE(force)) {
     return(FALSE)
   }
