@@ -3407,6 +3407,76 @@ test_that("eval cache round-trips a trial-trace row at full precision (fingerpri
   expect_length(ls(fresh), 0L)
 })
 
+test_that("searches never share a trace directory and never overwrite a trace CSV", {
+  par_names <- calibration_par_names()
+  out_dir <- withr::local_tempdir()
+  t0 <- as.POSIXct("2026-12-22 10:15:00", tz = "UTC")
+  stamp <- "20261222_101500"
+
+  ## The trace directory carries the host and process id, so a search started in the same
+  ## second on another host or by another process gets a directory of its own ...
+  d1 <- landisutils:::.new_trial_trace_dir(out_dir, t0)
+  expect_true(fs::dir_exists(d1))
+  expect_identical(
+    fs::path_file(d1),
+    sprintf("trial_trace_%s_%s_%d", stamp, landisutils:::.host_tag(), Sys.getpid())
+  )
+  local_mocked_bindings(.host_tag = function() "otherhost")
+  d_other <- landisutils:::.new_trial_trace_dir(out_dir, t0)
+  expect_identical(
+    fs::path_file(d_other),
+    sprintf("trial_trace_%s_otherhost_%d", stamp, Sys.getpid())
+  )
+  ## ... and a directory already there is never reused, since the merge reads every worker
+  ## file in it. A file in the way is skipped too (a dangling link: below); a directory that
+  ## cannot be made stops.
+  expect_identical(landisutils:::.new_trial_trace_dir(out_dir, t0), fs::path(paste0(d_other, "_2")))
+  fs::file_create(paste0(d_other, "_3"))
+  expect_identical(landisutils:::.new_trial_trace_dir(out_dir, t0), fs::path(paste0(d_other, "_4")))
+  expect_error(
+    landisutils:::.new_trial_trace_dir(fs::path(out_dir, "missing"), t0),
+    "Cannot create"
+  )
+
+  ## The merged CSV keeps the name the cache scan matches, takes a suffix when the name is
+  ## taken, and the suffixed file is still read back into the cache.
+  pv <- stats::setNames(rep(1, length(par_names)), par_names)
+  comps <- c(count = 1, size = 1, size_tail = 0, area_fuel = 0, severity = 0)
+  landisutils:::.write_trial_trace_row(d1, pv, par_names, 7, comps, comps, eval_fp = "fp")
+  c1 <- landisutils:::.merge_trial_trace(d1, out_dir, "fp", t0)
+  expect_identical(fs::path_file(c1), sprintf("trial_trace_%s.csv", stamp))
+  expect_false(fs::dir_exists(d1))
+  d2 <- landisutils:::.new_trial_trace_dir(out_dir, t0)
+  landisutils:::.write_trial_trace_row(d2, pv * 2, par_names, 9, comps, comps, eval_fp = "fp")
+  c2 <- landisutils:::.merge_trial_trace(d2, out_dir, "fp", t0)
+  expect_identical(fs::path_file(c2), sprintf("trial_trace_%s_2.csv", stamp))
+  expect_identical(nrow(utils::read.csv(c1)), 1L)
+  cache <- landisutils:::.load_eval_cache(out_dir, par_names, "fp")
+  expect_equal(cache[[landisutils:::.par_key(pv * 2)]], 9)
+
+  ## The DEoptim trace and an archived stale checkpoint take the same suffix.
+  fs::file_create(fs::path(out_dir, sprintf("deoptim_trace_%s.csv", stamp)))
+  expect_identical(
+    fs::path_file(landisutils:::.search_file_path(out_dir, "deoptim_trace", time = t0)),
+    sprintf("deoptim_trace_%s_2.csv", stamp)
+  )
+  fs::file_create(fs::path(out_dir, sprintf("checkpoint_stale_%s.rds", stamp)))
+  expect_identical(
+    fs::path_file(landisutils:::.search_file_path(
+      out_dir,
+      "checkpoint_stale",
+      ext = "rds",
+      time = t0
+    )),
+    sprintf("checkpoint_stale_%s_2.rds", stamp)
+  )
+
+  ## A dangling link in the way of the trace directory is skipped like a file.
+  skip_on_os("windows")
+  fs::link_create(fs::path(out_dir, "gone"), paste0(d_other, "_5"))
+  expect_identical(landisutils:::.new_trial_trace_dir(out_dir, t0), fs::path(paste0(d_other, "_6")))
+})
+
 test_that(".eval_fingerprint changes iff a loss-affecting input changes", {
   par_names <- calibration_par_names()
   obs <- list(primary = list(lambda_obs = 8.23, fire_sizes_ha = c(1, 2, 3)))

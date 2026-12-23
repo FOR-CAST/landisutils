@@ -952,6 +952,8 @@ test_that("calibrate_dynamic_fire() runs parallel LANDIS-II trials on a warm poo
 test_that("a search resumed at itermax evaluates nothing and records no trial trace", {
   skip_if_not_installed("DEoptim")
   out_dir <- withr::local_tempdir()
+  ## the launch that wrote the checkpoint left its trace directory empty
+  fs::dir_create(fs::path(out_dir, "trial_trace_20261101_000000_hostA_1"))
   saveRDS(
     list(
       pop = matrix(1, 10L, 1L),
@@ -960,15 +962,19 @@ test_that("a search resumed at itermax evaluates nothing and records no trial tr
       gens_done = 2L,
       bestval_history = c(2, 1),
       best_mem = 1.25,
-      best_val = 1
+      best_val = 1,
+      trace_dirs = "trial_trace_20261101_000000_hostA_1"
     ),
     fs::path(out_dir, "checkpoint.rds")
   )
   local_mocked_bindings(sim_mock = function(...) stop("trial ran", call. = FALSE))
-  res <- suppressMessages(.one_par_search(
-    list(checkpoint_every = 1L, resume = "force"),
-    out_dir = out_dir
-  )$run())
+  expect_warning(
+    res <- suppressMessages(.one_par_search(
+      list(checkpoint_every = 1L, resume = "force"),
+      out_dir = out_dir
+    )$run()),
+    "took the checkpoint of a finished search run under another configuration"
+  )
   expect_identical(res$trial_trace_path, NA_character_)
   expect_identical(res$best_params, c(SeverityCalibrationFactor = 1.25))
   expect_identical(res$objective, 1)
@@ -1099,8 +1105,9 @@ test_that("the checkpointed search stops once the best value stalls for steptol 
   expect_match(msgs, "early stop at generation 3", all = FALSE)
   expect_length(res$member$bestvalit, 3L)
   expect_identical(res$optim$bestval, 1)
-  ## a clean finish removes the checkpoint but keeps the anytime best
-  expect_false(fs::file_exists(fs::path(out_dir, "checkpoint.rds")))
+  ## the checkpoint stays for calibrate_dynamic_fire() to delete once it has written the
+  ## traces, and so does the anytime best
+  expect_true(fs::file_exists(fs::path(out_dir, "checkpoint.rds")))
   expect_identical(readRDS(fs::path(out_dir, "best_params_so_far.rds"))$gens_done, 3L)
 })
 
@@ -1114,7 +1121,8 @@ test_that("resuming a checkpoint that already reached itermax returns it without
       gens_done = 4L,
       bestval_history = c(3, 2, 2, 1),
       best_mem = 0.25,
-      best_val = 1
+      best_val = 1,
+      trace_dirs = "trial_trace_20261101_000000_hostA_1"
     ),
     fs::path(out_dir, "checkpoint.rds")
   )
@@ -1128,20 +1136,23 @@ test_that("resuming a checkpoint that already reached itermax returns it without
     NP = 10L
   )
   calls <- 0L
-  msgs <- capture_messages(
-    res <- .run_deoptim_checkpointed(
-      objfn = function(p) {
-        calls <<- calls + 1L
-        0
-      },
-      cfg = cfg,
-      par_names = "a",
-      control_args = list(NP = 10L, trace = FALSE),
-      eval_cache = new.env(parent = emptyenv()),
-      eval_fp = "fp",
-      out_dir = out_dir,
-      trace_dir = out_dir
-    )
+  expect_warning(
+    msgs <- capture_messages(
+      res <- .run_deoptim_checkpointed(
+        objfn = function(p) {
+          calls <<- calls + 1L
+          0
+        },
+        cfg = cfg,
+        par_names = "a",
+        control_args = list(NP = 10L, trace = FALSE),
+        eval_cache = new.env(parent = emptyenv()),
+        eval_fp = "fp",
+        out_dir = out_dir,
+        trace_dir = out_dir
+      )
+    ),
+    "no generation ran under this one"
   )
   expect_identical(calls, 0L)
   expect_match(msgs, "RESUMING from generation 4", all = FALSE)
@@ -1149,7 +1160,229 @@ test_that("resuming a checkpoint that already reached itermax returns it without
   expect_identical(res$member$bestvalit, c(3, 2, 2, 1))
   expect_identical(res$optim$bestmem, 0.25)
   expect_identical(res$optim$bestval, 1)
+  expect_true(fs::file_exists(fs::path(out_dir, "checkpoint.rds")))
+})
+
+test_that("a checkpoint that cannot be read stops the search, unless it is begun anew", {
+  skip_if_not_installed("DEoptim")
+  out_dir <- withr::local_tempdir()
+  ckpt <- fs::path(out_dir, "checkpoint.rds")
+  search <- function(resume) {
+    .run_deoptim_checkpointed(
+      objfn = function(p) 1,
+      cfg = list(
+        checkpoint_every = 1L,
+        itermax = 1L,
+        resume = resume,
+        lower = c(a = 0),
+        upper = c(a = 1),
+        NP = 10L
+      ),
+      par_names = "a",
+      control_args = list(NP = 10L, strategy = 3L, trace = FALSE),
+      eval_cache = new.env(parent = emptyenv()),
+      eval_fp = "fp",
+      out_dir = out_dir,
+      trace_dir = out_dir
+    )
+  }
+  ## a file that is not an RDS, worth reading again, and one that holds something other than a
+  ## checkpoint, which is not
+  cases <- list(
+    list(
+      write = function() writeLines("not a checkpoint", ckpt),
+      says = "could not read the checkpoint .*checkpoint[.]rds .*Launch again to retry"
+    ),
+    list(
+      write = function() saveRDS(1, ckpt),
+      says = "checkpoint[.]rds holds no checkpoint[.] To start"
+    )
+  )
+  for (case in cases) {
+    case$write()
+    before <- unname(tools::md5sum(ckpt))
+    for (resume in c("auto", "force")) {
+      err <- expect_error(suppressMessages(search(resume)), case$says)
+      expect_match(conditionMessage(err), "move the file out of out_dir")
+      expect_identical(unname(tools::md5sum(ckpt)), before)
+    }
+  }
+  expect_no_match(conditionMessage(err), "Launch again")
+  expect_length(fs::dir_ls(out_dir, regexp = "checkpoint_stale"), 0L)
+  ## "never" archives it, and the search starts fresh
+  msgs <- capture_messages(search("never"))
+  expect_match(msgs, "could not read the checkpoint [(]it holds no checkpoint[)]", all = FALSE)
+  expect_match(msgs, "archived to checkpoint_stale_[0-9_]+[.]rds and starting fresh", all = FALSE)
+  stale <- fs::dir_ls(out_dir, regexp = "checkpoint_stale_[0-9_]+[.]rds$")
+  expect_length(stale, 1L)
+  expect_identical(readRDS(stale), 1)
+  expect_identical(readRDS(ckpt)$gens_done, 1L)
+})
+
+test_that("resume = \"force\" takes a first-block checkpoint only of the same loss configuration", {
+  skip_if_not_installed("DEoptim")
+  ## a launch stopped in its first block, under "never", with other bounds; its loss
+  ## configuration is this one's or another
+  force <- function(eval_fingerprint) {
+    out_dir <- withr::local_tempdir(.local_envir = parent.frame())
+    saveRDS(
+      list(
+        pop = NULL,
+        fingerprint = "other bounds",
+        eval_fingerprint = eval_fingerprint,
+        gens_done = 0L,
+        bestval_history = numeric(0),
+        best_mem = NULL,
+        best_val = Inf,
+        par_names = "a",
+        trace_dirs = "trial_trace_20261101_000000_hostA_1",
+        trace_dirs_incomplete = FALSE,
+        clean_slate = TRUE
+      ),
+      fs::path(out_dir, "checkpoint.rds")
+    )
+    own <- fs::dir_create(fs::path(out_dir, "trial_trace_20261223_000000_hostA_2"))
+    msgs <- capture_messages(
+      res <- .run_deoptim_checkpointed(
+        objfn = function(p) 1,
+        cfg = list(
+          checkpoint_every = 1L,
+          itermax = 1L,
+          resume = "force",
+          lower = c(a = 0),
+          upper = c(a = 1),
+          NP = 10L
+        ),
+        par_names = "a",
+        control_args = list(NP = 10L, strategy = 3L, trace = FALSE),
+        eval_cache = new.env(parent = emptyenv()),
+        eval_fp = "fp",
+        out_dir = out_dir,
+        trace_dir = own
+      )
+    )
+    list(
+      msgs = msgs,
+      trace_dirs = attr(res, "trace_dirs"),
+      st = readRDS(fs::path(out_dir, "checkpoint.rds")),
+      stale = fs::dir_ls(out_dir, regexp = "checkpoint_stale_[0-9_]+[.]rds$")
+    )
+  }
+  ## another loss configuration: nothing to take, so it is archived
+  other <- force("another config")
+  expect_match(
+    other$msgs,
+    "has nothing to take from it; archived to checkpoint_stale_",
+    all = FALSE
+  )
+  expect_false(any(grepl("RESUMING", other$msgs)))
+  expect_identical(other$trace_dirs, "trial_trace_20261223_000000_hostA_2")
+  expect_false(other$st$clean_slate)
+  expect_identical(other$st$gens_done, 1L)
+  expect_length(other$stale, 1L)
+  ## the same one: its trials are this search's, so its directory stays in the lineage
+  same <- force("fp")
+  expect_match(same$msgs, "RESUMING a search stopped in its first block", all = FALSE)
+  expect_identical(
+    same$trace_dirs,
+    c("trial_trace_20261101_000000_hostA_1", "trial_trace_20261223_000000_hostA_2")
+  )
+  expect_true(same$st$clean_slate)
+  expect_length(same$stale, 0L)
+})
+
+test_that("a checkpoint that cannot be read stops calibrate_dynamic_fire() before it sets up", {
+  skip_if_not_installed("DEoptim")
+  out_dir <- withr::local_tempdir()
+  writeLines("not a checkpoint", fs::path(out_dir, "checkpoint.rds"))
+  search <- .one_par_search(list(checkpoint_every = 1L), out_dir = out_dir)
+  expect_error(suppressMessages(search$run()), "could not read the checkpoint")
+  expect_length(fs::dir_ls(out_dir, regexp = "trial_trace_"), 0L)
+})
+
+test_that("a search whose trace write fails keeps its checkpoint, and the next call only writes", {
+  skip_if_not_installed("DEoptim")
+  ## a search that runs to itermax, and one that stops early at generation 2
+  for (cfg in list(
+    list(checkpoint_every = 1L),
+    list(checkpoint_every = 1L, itermax = 5L, steptol = 1L, reltol = 1e6)
+  )) {
+    out_dir <- withr::local_tempdir()
+    search <- .one_par_search(cfg, out_dir = out_dir)
+    local({
+      local_mocked_bindings(.merge_trial_trace = function(...) stop("disk full", call. = FALSE))
+      expect_error(suppressMessages(search$run()), "disk full")
+    })
+    expect_true(fs::file_exists(fs::path(out_dir, "checkpoint.rds")))
+    gens <- readRDS(fs::path(out_dir, "checkpoint.rds"))$gens_done
+    expect_identical(gens, 2L)
+    trials <- sum(vapply(
+      fs::dir_ls(out_dir, recurse = TRUE, regexp = "worker_[^/]*[.]csv$"),
+      function(f) nrow(utils::read.csv(f)),
+      integer(1)
+    ))
+    expect_gt(trials, 0L)
+    ran <- 0L
+    local({
+      local_mocked_bindings(sim_mock = function(...) {
+        ran <<- ran + 1L
+        stop("trial ran", call. = FALSE)
+      })
+      res <- suppressMessages(search$run())
+      expect_identical(nrow(utils::read.csv(res$trial_trace_path)), trials)
+      expect_length(res$deoptim$member$bestvalit, gens)
+      expect_identical(
+        res$objective,
+        readRDS(fs::path(out_dir, "best_params_so_far.rds"))$objective
+      )
+    })
+    expect_identical(ran, 0L)
+    expect_false(fs::file_exists(fs::path(out_dir, "checkpoint.rds")))
+  }
+})
+
+test_that("a checkpoint that cannot be deleted keeps the trace directories for the next call", {
+  skip_if_not_installed("DEoptim")
+  out_dir <- withr::local_tempdir()
+  ck <- fs::file_create(fs::path(out_dir, "checkpoint.rds"))
+  local({
+    local_mocked_bindings(
+      file_delete = function(...) stop("stale file handle", call. = FALSE),
+      .package = "fs"
+    )
+    expect_warning(
+      expect_false(.drop_checkpoint(out_dir)),
+      "could not delete .*checkpoint[.]rds [(]stale file handle[)]"
+    )
+  })
+  expect_true(.drop_checkpoint(out_dir))
+  expect_false(fs::file_exists(ck))
+  expect_true(.drop_checkpoint(out_dir))
+
+  workers <- function() fs::dir_ls(out_dir, recurse = TRUE, regexp = "worker_[^/]*[.]csv$")
+  search <- .one_par_search(list(checkpoint_every = 1L), out_dir = out_dir)
+  first <- local({
+    local_mocked_bindings(.drop_checkpoint = function(out_dir) FALSE)
+    suppressMessages(search$run())
+  })
+  expect_true(fs::file_exists(fs::path(out_dir, "checkpoint.rds")))
+  expect_gt(length(workers()), 0L)
+  ## the next call resumes the finished search, merges the same trials again and tidies
+  ran <- 0L
+  second <- local({
+    local_mocked_bindings(sim_mock = function(...) {
+      ran <<- ran + 1L
+      stop("trial ran", call. = FALSE)
+    })
+    suppressMessages(search$run())
+  })
+  expect_identical(ran, 0L)
+  expect_identical(
+    utils::read.csv(second$trial_trace_path),
+    utils::read.csv(first$trial_trace_path)
+  )
   expect_false(fs::file_exists(fs::path(out_dir, "checkpoint.rds")))
+  expect_length(workers(), 0L)
 })
 
 test_that("the eval cache folds only fingerprinted rows of its own config", {
@@ -1206,10 +1439,367 @@ test_that("resume = \"never\" keeps an earlier run's losses out after the first 
   expect_identical(search("auto")[[.par_key(0.25)]], -99)
 })
 
-test_that("merging trial traces that cannot be read writes nothing", {
-  dir <- withr::local_tempdir()
-  empty <- fs::file_create(fs::path(dir, "worker_hostA_1.csv"))
-  out <- fs::path(dir, "trial_trace.csv")
-  expect_null(.merge_trial_trace(empty, out))
-  expect_false(fs::file_exists(out))
+test_that("a trial trace that cannot be read is left in place and named", {
+  out_dir <- withr::local_tempdir()
+  dir <- fs::dir_create(fs::path(out_dir, "trial_trace_20261222_101500_hostA_1"))
+  ## a garbled row, with more fields than the header
+  bad <- fs::path(dir, "worker_hostA_1.csv")
+  writeLines(c("par_SeverityCalibrationFactor,total,eval_fp", "0.5,1,fp,x,y"), bad)
+  expect_warning(
+    expect_null(.merge_trial_trace(dir, out_dir, "fp")),
+    "could not read 1 trial-trace file.*left in place: .*worker_hostA_1[.]csv$"
+  )
+  expect_length(fs::dir_ls(out_dir, regexp = "trial_trace_.*[.]csv$"), 0L)
+  expect_identical(as.character(fs::dir_ls(dir)), as.character(bad))
+  ## the cache scan skips it without a word
+  expect_silent(cache <- .load_eval_cache(out_dir, "SeverityCalibrationFactor", "fp"))
+  expect_length(ls(cache), 0L)
+  ## a lineage directory moved out of `out_dir` by hand is named
+  expect_warning(
+    expect_null(.merge_trial_trace(fs::path(out_dir, "moved"), out_dir, "fp")),
+    "1 trial-trace director[(]ies[)] of the launches this search continues are no longer.*moved"
+  )
+})
+
+test_that("a merged trace that cannot be written leaves no file behind", {
+  out_dir <- withr::local_tempdir()
+  dir <- fs::dir_create(fs::path(out_dir, "trial_trace_20261222_101500_hostA_1"))
+  .write_trial_trace_row(
+    dir,
+    c(a = 0.5),
+    "a",
+    total = 1,
+    components = c(count = 1),
+    weights = c(count = 1),
+    eval_fp = "fp"
+  )
+  local({
+    local_mocked_bindings(
+      file_move = function(...) stop("disk full", call. = FALSE),
+      .package = "fs"
+    )
+    expect_error(.merge_trial_trace(dir, out_dir, "fp"), "disk full")
+  })
+  ## no merged trace and no temporary file; the worker file is untouched
+  expect_identical(as.character(fs::dir_ls(out_dir, all = TRUE)), as.character(dir))
+  expect_length(fs::dir_ls(dir), 1L)
+})
+
+test_that("a worker file's last row cut short is left out and kept, and the rest is merged", {
+  out_dir <- withr::local_tempdir()
+  dir <- fs::dir_create(fs::path(out_dir, "trial_trace_20261222_101500_hostA_1"))
+  for (v in c(0.5, 0.7)) {
+    .write_trial_trace_row(
+      dir,
+      c(a = v),
+      "a",
+      total = 1,
+      components = c(count = 1),
+      weights = c(count = 1),
+      eval_fp = "fp"
+    )
+  }
+  ## a launch stopped while writing its third row, after the fingerprint
+  worker <- fs::dir_ls(dir)
+  cat("2026-12-22T10:15:00.000-0800,1,0.9,1,fp,0.", file = worker, append = TRUE)
+  ## workers stopped after writing the header, while writing it, and before it
+  empty <- fs::dir_create(fs::path(out_dir, "trial_trace_20261222_101600_hostA_2"))
+  writeLines("wall_clock_iso,pid,par_a,total,eval_fp", fs::path(empty, "worker_hostA_2.csv"))
+  cat("wall_clock_iso,pid,par", file = fs::path(empty, "worker_hostA_3.csv"))
+  fs::file_create(fs::path(empty, "worker_hostA_4.csv"))
+  expect_silent(cache <- .load_eval_cache(out_dir, "a", "fp"))
+  expect_setequal(ls(cache), vapply(c(0.5, 0.7), .par_key, character(1)))
+  ## the two cut lines are named, and no file is unreadable
+  warns <- capture_warnings(merged <- .merge_trial_trace(c(dir, empty), out_dir, "fp"))
+  expect_length(warns, 1L)
+  expect_match(
+    warns,
+    "the last line of 2 trial-trace file[(]s[)] was cut short.*left in place: .*worker_hostA_3"
+  )
+  expect_identical(utils::read.csv(merged)$par_a, c(0.5, 0.7))
+  ## the files with a cut line stay, with their directories; the others are deleted
+  expect_identical(as.character(fs::dir_ls(dir)), as.character(worker))
+  expect_identical(as.character(fs::path_file(fs::dir_ls(empty))), "worker_hostA_3.csv")
+  expect_true(any(grepl("0.9,1,fp,0.", readLines(worker, warn = FALSE), fixed = TRUE)))
+})
+
+test_that("the cache recognises a fingerprint that looks like a number", {
+  out_dir <- withr::local_tempdir()
+  dir <- fs::dir_create(fs::path(out_dir, "trial_trace_20261222_101500_hostA_1"))
+  fps <- c(lead = "0123456789012345", e = "1234567890e12345")
+  for (k in seq_along(fps)) {
+    .write_trial_trace_row(
+      dir,
+      c(a = k / 4),
+      "a",
+      total = k,
+      components = c(count = 1),
+      weights = c(count = 1),
+      eval_fp = fps[[k]]
+    )
+  }
+  ## a file written before the fingerprint, which has no `eval_fp` column to read as text
+  utils::write.csv(
+    data.frame(par_a = 0.75, total = 3),
+    fs::path(dir, "worker_99.csv"),
+    row.names = FALSE
+  )
+  for (k in seq_along(fps)) {
+    expect_silent(cache <- .load_eval_cache(out_dir, "a", fps[[k]]))
+    expect_identical(cache[[.par_key(k / 4)]], as.numeric(k))
+  }
+})
+
+test_that("a search resumed from a checkpoint merges the trials of the launches it continues", {
+  skip_if_not_installed("DEoptim")
+  first <- suppressMessages(.one_par_search()$run())
+  fp <- unique(utils::read.csv(first$trial_trace_path, colClasses = "character")$eval_fp)
+  expect_length(fp, 1L)
+  ## An interrupted launch of the same search: its checkpoint after generation 1, and its trace
+  ## directory with one trial at a value the searches here do not draw. A second unfinished
+  ## directory on the same fingerprint is not in the checkpoint's lineage.
+  interrupted <- function(out_dir, lineage = TRUE) {
+    saveRDS(
+      list(
+        pop = matrix(seq(0.6, 1.9, length.out = 10L), 10L, 1L),
+        fingerprint = digest::digest(
+          list("SeverityCalibrationFactor", 0.5, 2, 10L),
+          algo = "xxhash64"
+        ),
+        eval_fingerprint = fp,
+        gens_done = 1L,
+        bestval_history = 1,
+        best_mem = 1,
+        best_val = 1,
+        par_names = "SeverityCalibrationFactor",
+        trace_dirs = if (lineage) "trial_trace_20261101_000000_hostA_1"
+      ),
+      fs::path(out_dir, "checkpoint.rds")
+    )
+    for (d in c("trial_trace_20261101_000000_hostA_1", "trial_trace_20261031_000000_hostB_2")) {
+      .write_trial_trace_row(
+        fs::dir_create(fs::path(out_dir, d)),
+        c(SeverityCalibrationFactor = if (grepl("hostA", d)) 0.123 else 0.456),
+        "SeverityCalibrationFactor",
+        total = 5,
+        components = c(count = 1, size = 1),
+        weights = c(count = 1, size = 1),
+        eval_fp = fp
+      )
+    }
+    fs::path(
+      out_dir,
+      c("trial_trace_20261101_000000_hostA_1", "trial_trace_20261031_000000_hostB_2")
+    )
+  }
+  trace_pars <- function(res) utils::read.csv(res$trial_trace_path)$par_SeverityCalibrationFactor
+
+  out_dir <- withr::local_tempdir()
+  left <- interrupted(out_dir)
+  resumed <- suppressMessages(.one_par_search(list(checkpoint_every = 1L), out_dir = out_dir)$run())
+  expect_true(0.123 %in% trace_pars(resumed))
+  expect_false(0.456 %in% trace_pars(resumed))
+  expect_false(fs::dir_exists(left[[1]]))
+  expect_true(fs::dir_exists(left[[2]]))
+
+  ## a checkpoint an earlier version wrote lists no trace directories: the trace holds the
+  ## trials from the first launch that resumes it on, and every launch after it says so too
+  out_dir <- withr::local_tempdir()
+  left <- interrupted(out_dir, lineage = FALSE)
+  run <- .one_par_search(list(checkpoint_every = 1L), out_dir = out_dir)$run
+  local({
+    ## a launch that fails at the end, so the checkpoint is kept for the next
+    local_mocked_bindings(.merge_trial_trace = function(...) stop("disk full", call. = FALSE))
+    expect_warning(
+      expect_error(suppressMessages(run()), "disk full"),
+      "first written by an earlier landisutils"
+    )
+  })
+  expect_true(readRDS(fs::path(out_dir, "checkpoint.rds"))$trace_dirs_incomplete)
+  expect_warning(old <- suppressMessages(run()), "first written by an earlier landisutils")
+  expect_false(any(c(0.123, 0.456) %in% trace_pars(old)))
+  expect_true(all(fs::dir_exists(left)))
+
+  ## resume = "never" continues nothing and archives the checkpoint it finds, and a search
+  ## without checkpoints resumes nothing and leaves it alone
+  for (cfg in list(list(checkpoint_every = 1L, resume = "never"), list())) {
+    out_dir <- withr::local_tempdir()
+    left <- interrupted(out_dir)
+    res <- suppressMessages(.one_par_search(cfg, out_dir = out_dir)$run())
+    expect_false(any(c(0.123, 0.456) %in% trace_pars(res)))
+    expect_true(all(fs::dir_exists(left)))
+    expect_length(
+      fs::dir_ls(out_dir, regexp = "checkpoint_stale_[0-9_]+[.]rds$"),
+      if (length(cfg) > 0L) 1L else 0L
+    )
+  }
+})
+
+test_that("a search stopped in its first block is continued by the next launch", {
+  skip_if_not_installed("DEoptim")
+  out_dir <- withr::local_tempdir()
+  search <- .one_par_search(list(checkpoint_every = 1L), out_dir = out_dir)
+  real_mock <- sim_mock
+  local({
+    n <- 0L
+    local_mocked_bindings(sim_mock = function(...) {
+      n <<- n + 1L
+      if (n > 5L) {
+        stop("simulated interruption", call. = FALSE)
+      }
+      real_mock(...)
+    })
+    expect_error(suppressMessages(search$run()), "simulated interruption")
+  })
+  ck <- readRDS(fs::path(out_dir, "checkpoint.rds"))
+  expect_identical(ck$gens_done, 0L)
+  first_dir <- fs::path(out_dir, ck$trace_dirs)
+  first <- utils::read.csv(fs::dir_ls(first_dir, glob = "*.csv"))$par_SeverityCalibrationFactor
+  expect_length(first, 5L)
+  msgs <- capture_messages(res <- search$run())
+  expect_match(msgs, "RESUMING a search stopped in its first block", all = FALSE)
+  expect_true(all(first %in% utils::read.csv(res$trial_trace_path)$par_SeverityCalibrationFactor))
+  expect_false(fs::dir_exists(first_dir))
+})
+
+test_that("a search begun with resume = \"never\" keeps its clean slate when it is resumed", {
+  skip_if_not_installed("DEoptim")
+  search <- function(clean_slate) {
+    out_dir <- withr::local_tempdir(.local_envir = parent.frame())
+    ## an earlier run's trace under this fingerprint, and the resumed search's own
+    old <- fs::dir_create(fs::path(out_dir, "trial_trace_20260101_000000_hostA_1"))
+    writeLines(
+      c("par_a,total,eval_fp", sprintf("%s,-99,fp", .fmt_par(0.25))),
+      fs::path(old, "worker_hostA_1.csv")
+    )
+    mine <- fs::dir_create(fs::path(out_dir, "trial_trace_20261222_000000_hostA_2"))
+    writeLines(
+      c("par_a,total,eval_fp", sprintf("%s,7,fp", .fmt_par(0.5))),
+      fs::path(mine, "worker_hostA_2.csv")
+    )
+    cfg <- list(checkpoint_every = 1L, itermax = 2L, lower = c(a = 0), upper = c(a = 1), NP = 10L)
+    saveRDS(
+      list(
+        pop = matrix(seq(0.05, 0.95, length.out = 10L), 10L, 1L),
+        fingerprint = digest::digest(
+          list("a", as.numeric(cfg$lower), as.numeric(cfg$upper), as.integer(cfg$NP)),
+          algo = "xxhash64"
+        ),
+        eval_fingerprint = "fp",
+        gens_done = 1L,
+        bestval_history = 1,
+        best_mem = 0.5,
+        best_val = 1,
+        par_names = "a",
+        ## the first launch's directory was moved away by hand
+        trace_dirs = c("trial_trace_20261221_000000_hostA_9", as.character(fs::path_file(mine))),
+        trace_dirs_incomplete = FALSE,
+        clean_slate = clean_slate
+      ),
+      fs::path(out_dir, "checkpoint.rds")
+    )
+    ## what calibrate_dynamic_fire() loads under resume = "auto": all of out_dir
+    cache <- .load_eval_cache(out_dir, "a", "fp")
+    suppressMessages(.run_deoptim_checkpointed(
+      objfn = function(p) 1,
+      cfg = cfg,
+      par_names = "a",
+      control_args = list(NP = 10L, strategy = 3L, trace = FALSE),
+      eval_cache = cache,
+      eval_fp = "fp",
+      out_dir = out_dir,
+      trace_dir = fs::dir_create(fs::path(out_dir, "trial_trace_20261223_000000_hostA_3"))
+    ))
+    cache
+  }
+  ## the cache scans skip the missing directory without a word (the merge at the end names it)
+  expect_no_warning(clean <- search(TRUE))
+  expect_null(clean[[.par_key(0.25)]])
+  expect_identical(clean[[.par_key(0.5)]], 7)
+  expect_identical(search(FALSE)[[.par_key(0.25)]], -99)
+  expect_identical(search(FALSE)[[.par_key(0.5)]], 7)
+})
+
+test_that("merging takes rows on the search's fingerprint only, in time order", {
+  out_dir <- withr::local_tempdir()
+  put <- function(dir, file, ...) {
+    fs::dir_create(fs::path(out_dir, dir))
+    utils::write.csv(data.frame(...), fs::path(out_dir, dir, file), row.names = FALSE)
+    fs::path(out_dir, dir)
+  }
+  ## an earlier launch of this search across the autumn clock change: 01:50 CDT is 06:50 UTC,
+  ## 01:10 CST is 07:10 UTC, so sorting the stamps as text would put the second row first
+  ## A fingerprint of digits with a leading zero, which read.csv() would take for a number that
+  ## no longer matches, and a parameter value that needs all 17 digits (.fmt_par()), which
+  ## write.csv() would round to 15.
+  fp <- "0123456789012345"
+  exact <- sprintf("%.17g", 0.1 + 0.2)
+  early <- put(
+    "trial_trace_20261031_220000_hostA_11",
+    "worker_hostA_11.csv",
+    wall_clock_iso = c("2026-11-01T01:50:00.000-0500", "2026-11-01T01:10:00.000-0600"),
+    par_a = c(exact, "2"),
+    total = c(1, 2),
+    eval_fp = fp
+  )
+  ## this launch, with a loss component the earlier one did not have
+  own <- put(
+    "trial_trace_20261101_090000_hostA_12",
+    "worker_hostA_12.csv",
+    wall_clock_iso = "2026-11-01T09:00:00.000-0600",
+    par_a = 3,
+    total = 3,
+    eval_fp = fp,
+    comp_new = 0.5
+  )
+  ## another configuration's unfinished launch, and one written before the fingerprint
+  other <- put(
+    "trial_trace_20261020_100000_hostB_13",
+    "worker_hostB_13.csv",
+    wall_clock_iso = "2026-10-20T10:00:00.000-0500",
+    par_a = 9,
+    total = 9,
+    eval_fp = "other"
+  )
+  legacy <- put(
+    "trial_trace_20260811_110021",
+    "worker_99.csv",
+    wall_clock_iso = "2026-08-11T11:00:21.000-0500",
+    par_a = 8,
+    total = 8
+  )
+
+  expect_warning(
+    path <- .merge_trial_trace(c(early, own, other, legacy), out_dir, fp),
+    "2 trial-trace file[(]s[)] of the launches this search continues hold rows under another"
+  )
+  merged <- utils::read.csv(path)
+  expect_identical(merged$par_a, c(0.1 + 0.2, 2, 3))
+  expect_equal(merged$comp_new, c(NA, NA, 0.5))
+  ## what was merged is gone; the other configuration's and the legacy files are untouched
+  expect_false(fs::dir_exists(early))
+  expect_false(fs::dir_exists(own))
+  expect_true(fs::file_exists(fs::path(other, "worker_hostB_13.csv")))
+  expect_true(fs::file_exists(fs::path(legacy, "worker_99.csv")))
+})
+
+test_that("a failure tidying the trace directories warns and keeps the merged trace", {
+  out_dir <- withr::local_tempdir()
+  dir <- fs::dir_create(fs::path(out_dir, "trial_trace_20261222_101500_hostA_1"))
+  utils::write.csv(
+    data.frame(
+      wall_clock_iso = "2026-12-22T10:15:00.000-0600",
+      par_a = 1,
+      total = 1,
+      eval_fp = "fp"
+    ),
+    fs::path(dir, "worker_hostA_1.csv"),
+    row.names = FALSE
+  )
+  local_mocked_bindings(file_delete = function(...) stop("stale file handle"), .package = "fs")
+  expect_warning(
+    path <- .merge_trial_trace(dir, out_dir, "fp"),
+    "could not tidy the trial-trace directories: stale file handle"
+  )
+  expect_identical(utils::read.csv(path)$par_a, 1L)
 })

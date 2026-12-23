@@ -4745,8 +4745,15 @@ sim_mock <- function(
 #' population, best-so-far parameters, and best-value history are written
 #' atomically to `out_dir` (`checkpoint.rds` and `best_params_so_far.rds`) and
 #' the next block reseeds `DEoptim.control(initialpop=)` from the saved
-#' population. If the run is interrupted (crash, node reboot, kill), the next
+#' population. A checkpoint is also written when the search starts, before its
+#' first block. If the run is interrupted (crash, node reboot, kill), the next
 #' call resumes from the last checkpoint instead of restarting from generation 1.
+#' A search stopped in its first block draws a new initial population when it
+#' is continued, and its merged trial trace holds the trials of both launches.
+#' The checkpoint is deleted once the search's traces are written, so a later
+#' call with the same configuration starts a new search; if writing them fails,
+#' the next call with `resume = "auto"` resumes the finished search and writes
+#' them without simulating.
 #' Resume is a warm restart: it restores the population and best-so-far, not
 #' DEoptim's internal RNG stream or generation counter, so it is not bit-for-bit
 #' identical to an uninterrupted run (acceptable for calibration). Previously
@@ -4782,7 +4789,8 @@ sim_mock <- function(
 #' losses live in the trial-trace and `worker_*.csv` files, which
 #' `.augment_eval_cache()` folds in separately and RECURSIVELY from `out_dir`.
 #' After any release that changes a loss component, start the next calibration
-#' with `resume = "never"`, which skips that step entirely.
+#' with `resume = "never"`, which skips that step for the whole search: a later
+#' call that resumes it reads only the search's own trial traces.
 #'
 #' The honest framing is that the fingerprint is a cheap guard against obviously
 #' mismatched reuse, not a correctness guarantee in either direction. It has been
@@ -4835,9 +4843,20 @@ sim_mock <- function(
 #'     \item{resume}{`"auto"` (default), `"never"`, or `"force"`. Only used when
 #'       `checkpoint_every` is set. `"auto"` resumes from `out_dir/checkpoint.rds`
 #'       iff BOTH its population fingerprint (par names + bounds + NP) AND its
-#'       loss-config fingerprint (weights + sim settings + observed + image)
-#'       match; `"force"` resumes regardless of either; `"never"` ignores any
-#'       checkpoint and starts from an empty memoization cache (a clean slate).}
+#'       loss-config fingerprint (weights + sim settings + observed + image +
+#'       scenario template) match; `"force"` resumes regardless of either, except
+#'       a checkpoint written under another loss configuration before its first
+#'       generation, which holds nothing to take and is archived; it warns when
+#'       the checkpoint's search had finished under another configuration, so
+#'       that no generation runs under the new one. A checkpoint that cannot be
+#'       read stops `"auto"` and `"force"` with an error, before the workers are
+#'       set up, so the next call tries the read again; to start a new search
+#'       instead and keep the cache, move the file out of `out_dir`. `"never"`
+#'       archives any checkpoint as
+#'       `checkpoint_stale_<time>.rds` and starts from an empty memoization cache
+#'       (a clean slate). A search begun with `"never"` keeps its clean slate when
+#'       a later call resumes it: its checkpoint records it, and its cache then
+#'       reads only the trial traces of the search's own launches.}
 #'     \item{trial_timeout_sec}{Optional numeric. Wall-clock ceiling on ONE
 #'       simulator execution (see [sim_landis()]). `retries` only rescues a
 #'       simulator that exits; one that wedges never returns, and the whole
@@ -4850,17 +4869,31 @@ sim_mock <- function(
 #'       process with no limit, as before 0.0.162. Excluded from both
 #'       fingerprints for the same reason as `trial_timeout_sec`.}
 #'   }
-#' @param out_dir Character. Where to write the DEoptim trace + scratch
-#'   sub-directory. Created if missing.
+#' @param out_dir Character. Where to write the DEoptim trace, the merged trial
+#'   trace, the checkpoints and a scratch sub-directory. Created if missing.
+#'   Successive searches may reuse it (see Details), but only one search may run
+#'   in it at a time: searches running at once in one `out_dir` overwrite each
+#'   other's `checkpoint.rds` and `best_params_so_far.rds`; one started under
+#'   the same configuration, or with `"force"`, takes over the other's
+#'   checkpoint and deletes its trial traces while it is still writing them;
+#'   and one started under another configuration with `"auto"`, or with
+#'   `"never"`, archives the other's checkpoint.
 #'
 #' @returns List with `best_params` (named numeric), `objective` (scalar),
 #'   `deoptim` (full DEoptim return; its `member$bestvalit` holds the best value
 #'   after each generation, not DEoptim's own best entering each generation),
 #'   `trace_path` (CSV of that history, columns `generation` and `best_value`),
 #'   `trial_trace_path` (per-trial loss-decomposition CSV path, with
-#'   one row per `objfn` evaluation; columns: `wall_clock_iso`, `pid`,
-#'   `par_<name>...`, `total`, `comp_<name>...`, `w_<name>...`,
-#'   `weighted_<name>...`. Useful for plotting how DEoptim trades off the
+#'   one row per simulated trial; columns: `wall_clock_iso`, `pid`,
+#'   `par_<name>...`, `total`, `eval_fp`, `comp_<name>...`, `w_<name>...`,
+#'   `weighted_<name>...`. A loss the cache answered adds no row. A search
+#'   resumed from a checkpoint (see Details) also holds the trials of the
+#'   launches the checkpoint continues, those run under the same fingerprint,
+#'   so its trace covers its generations before the restart. It also holds the
+#'   trials of a block an interruption cut short, which the resumed population
+#'   does not descend from, so its rows are not generations: `trace_path` has
+#'   the search's best value by generation. `NA` when there is no row. Useful
+#'   for plotting how DEoptim trades off the
 #'   four loss components over iterations.), `cfg` (echo), `pool_image` /
 #'   `pool_digest` (provenance; NA when no pool was started).
 #'
@@ -4946,6 +4979,12 @@ calibrate_dynamic_fire <- function(observed_targets_path, scenario_template, cfg
       cfg$checkpoint_every >= 1L
     )
     cfg$resume <- match.arg(cfg$resume %||% "auto", c("auto", "never", "force"))
+    ## A checkpoint that cannot be read stops "auto" and "force" (.read_checkpoint()): here,
+    ## before the warm pool, the cluster and a trace directory are set up for nothing.
+    ckpt <- .checkpoint_path(out_dir)
+    if (!identical(cfg$resume, "never") && fs::file_exists(ckpt)) {
+      .read_checkpoint(ckpt, cfg$resume)
+    }
   }
 
   ## .preflight_calibrate() has refused any other name
@@ -5067,15 +5106,12 @@ calibrate_dynamic_fire <- function(observed_targets_path, scenario_template, cfg
   }
 
   ## Per-trial loss-component CSV. Each worker (FORK child + main) appends to
-  ## its own file keyed by PID so concurrent writes don't collide; the files
-  ## are concatenated into `trial_trace.csv` after DEoptim returns. The trace
-  ## captures (par_vec, total, components) for every objfn evaluation, which
-  ## downstream visualisations can use to plot per-component loss evolution
-  ## (not just the per-iter best total that DEoptim already records).
-  trial_trace_dir <- fs::dir_create(fs::path(
-    out_dir,
-    sprintf("trial_trace_%s", format(Sys.time(), "%Y%m%d_%H%M%S"))
-  ))
+  ## its own file keyed by host and PID so concurrent writes don't collide; the
+  ## files are concatenated into `trial_trace_<time>.csv` after DEoptim returns. The trace
+  ## captures (par_vec, total, components) for every simulated trial (a loss the cache answers
+  ## writes no row), which downstream visualisations can use to plot per-component loss
+  ## evolution (not just the per-iter best total that DEoptim already records).
+  trial_trace_dir <- .new_trial_trace_dir(out_dir)
 
   ## Loss-config fingerprint: hashes everything BESIDES the parameter vector that
   ## determines objfn's return value (weights, per-trial sim settings, observed
@@ -5242,10 +5278,7 @@ calibrate_dynamic_fire <- function(observed_targets_path, scenario_template, cfg
   }
 
   best_params <- stats::setNames(as.numeric(res$optim$bestmem), par_names)
-  trace_path <- fs::path(
-    out_dir,
-    sprintf("deoptim_trace_%s.csv", format(Sys.time(), "%Y%m%d_%H%M%S"))
-  )
+  trace_path <- .search_file_path(out_dir, "deoptim_trace")
   utils::write.csv(
     ## `generation`, not DEoptim's `iter`: the values are the best AFTER each generation (see
     ## .deoptim_best_by_generation()), and the new name tells a reader this trace from the
@@ -5255,20 +5288,24 @@ calibrate_dynamic_fire <- function(observed_targets_path, scenario_template, cfg
     row.names = FALSE
   )
 
-  ## Merge per-worker trial traces into a single CSV. Workers may have produced
-  ## zero rows (mock simulator, FORK initialisation) which we tolerate.
-  trial_trace_path <- fs::path(
-    out_dir,
-    sprintf("trial_trace_%s.csv", format(Sys.time(), "%Y%m%d_%H%M%S"))
-  )
-  worker_files <- fs::dir_ls(trial_trace_dir, glob = "*.csv")
-  if (length(worker_files) > 0L) {
-    .merge_trial_trace(files = worker_files, out_path = trial_trace_path)
-  } else {
-    trial_trace_path <- NA_character_
+  ## Merge the per-worker trial traces into a single CSV. Workers may have produced zero rows
+  ## (mock simulator, FORK initialisation), which we tolerate. A loss the cache answered writes
+  ## no row, so a search resumed from a checkpoint also merges the trace directories of the
+  ## launches the checkpoint continues (.run_deoptim_checkpointed() lists them), on this
+  ## search's fingerprint.
+  trace_dirs <- trial_trace_dir
+  earlier <- setdiff(attr(res, "trace_dirs"), as.character(fs::path_file(trial_trace_dir)))
+  if (length(earlier) > 0L) {
+    trace_dirs <- c(fs::path(out_dir, earlier), trial_trace_dir)
   }
-  ## Best-effort cleanup of the per-worker scratch dir.
-  tryCatch(fs::dir_delete(trial_trace_dir), error = function(e) invisible(NULL))
+  ## The checkpoint goes after the merged trace is written and before the worker files it holds
+  ## are deleted: if writing the traces fails, or the checkpoint cannot be deleted, the next call
+  ## with resume = "auto" resumes the finished search and writes them again without simulating.
+  ## Deleting it makes a later deliberate re-run (same fingerprint) start a new search.
+  trial_trace_path <- .merge_trial_trace(trace_dirs, out_dir, eval_fp, before_tidy = function() {
+    !use_checkpoint || .drop_checkpoint(out_dir)
+  }) %||%
+    NA_character_
 
   list(
     best_params = best_params,
@@ -5298,13 +5335,8 @@ calibrate_dynamic_fire <- function(observed_targets_path, scenario_template, cfg
   ## Key the sidecar by HOST + pid, not pid alone. `dir` is on shared storage (the caller passes the
   ## NFS out_dir), and PIDs are unique per host only -- once workers span nodes, two of them can hold
   ## the same pid and append interleaved rows to one file, corrupting both the trace and the
-  ## memoization cache built from it. The host segment is sanitised because it lands in a filename.
-  host <- tryCatch(as.character(Sys.info()[["nodename"]]), error = function(e) "")
-  if (!length(host) || is.na(host) || !nzchar(host)) {
-    host <- "localhost" # nocov: Sys.info() is not available on every platform
-  }
-  host <- gsub("[^A-Za-z0-9]+", "-", host)
-  f <- fs::path(dir, sprintf("worker_%s_%d.csv", host, pid))
+  ## memoization cache built from it. .host_tag() sanitises the host, which lands in a filename.
+  f <- fs::path(dir, sprintf("worker_%s_%d.csv", .host_tag(), pid))
   comp_names <- names(components)
   weight_vals <- as.numeric(weights[comp_names])
   weighted <- as.numeric(components) * weight_vals
@@ -5313,7 +5345,7 @@ calibrate_dynamic_fire <- function(observed_targets_path, scenario_template, cfg
   ## .fmt_par() so the memoization cache (.load_eval_cache() / .par_key()) keys a
   ## value identically whether it comes straight from DEoptim or is re-read from
   ## this CSV. `eval_fp` is the loss-config fingerprint (weights + sim settings +
-  ## observed targets + image); .augment_eval_cache() folds a row into the cache
+  ## observed targets + image + scenario template); .augment_eval_cache() folds a row into the cache
   ## only when it matches the current run's fingerprint, so a reused out_dir never
   ## seeds a stale (wrong-config) loss. The diagnostic component columns keep
   ## default formatting.
@@ -5338,25 +5370,244 @@ calibrate_dynamic_fire <- function(observed_targets_path, scenario_template, cfg
   invisible(NULL)
 }
 
-## Merge per-worker trial-trace CSVs into a single CSV, in wall-clock order
-## (approximate DEoptim evaluation order). Each file keeps its own header; we
-## use the first non-empty file's header as the reference.
-.merge_trial_trace <- function(files, out_path) {
-  dfs <- lapply(files, function(f) {
-    tryCatch(utils::read.csv(f, stringsAsFactors = FALSE), error = function(e) NULL)
-  })
-  dfs <- dfs[!vapply(dfs, is.null, logical(1))]
-  if (length(dfs) == 0L) {
-    return(invisible(NULL))
+## This host's name, sanitised for use in a file name.
+.host_tag <- function() {
+  host <- tryCatch(as.character(Sys.info()[["nodename"]]), error = function(e) "")
+  if (!length(host) || is.na(host) || !nzchar(host)) {
+    host <- "localhost" # nocov: Sys.info() is not available on every platform
   }
-  ref_cols <- colnames(dfs[[1]])
-  dfs <- lapply(dfs, function(d) d[, ref_cols, drop = FALSE])
-  merged <- do.call(rbind, dfs)
-  ## Sort by wall-clock if column present; otherwise leave as worker-ordered.
-  if ("wall_clock_iso" %in% colnames(merged)) {
-    merged <- merged[order(merged$wall_clock_iso), , drop = FALSE]
+  gsub("[^A-Za-z0-9]+", "-", host)
+}
+
+## Whether something is at `path`, a dangling link included: file.exists() and
+## fs::file_exists() follow a link, so they miss one whose target is gone.
+.path_taken <- function(path) {
+  fs::file_exists(path) || fs::link_exists(path)
+}
+
+## The first of `<stem>.<ext>`, `<stem>_2.<ext>`, `<stem>_3.<ext>`, ... that is not yet taken.
+## The extension is given, not parsed, so a dot in `stem` stays where it is. Call it just
+## before writing the file: two writers can still both find a name free between the call and
+## the write.
+.unused_path <- function(stem, ext) {
+  path <- fs::path(paste0(stem, ".", ext))
+  i <- 1L
+  while (.path_taken(path)) {
+    i <- i + 1L
+    path <- fs::path(paste0(stem, "_", i, ".", ext))
   }
-  utils::write.csv(merged, out_path, row.names = FALSE)
+  path
+}
+
+## The name of a file a search writes once into `out_dir`, `<prefix>_<time>.<ext>`, with a
+## numeric suffix when that name is taken. The suffix keeps the merged trial trace matching
+## the cache scan's `trial_trace_[0-9_]+.csv`.
+.search_file_path <- function(out_dir, prefix, ext = "csv", time = Sys.time()) {
+  .unused_path(fs::path(out_dir, paste0(prefix, "_", format(time, "%Y%m%d_%H%M%S"))), ext)
+}
+
+## Create this search's trace directory in `out_dir` and return its path. The merge and a
+## resume = "never" search read every worker file in it, so it must be the search's own: it is
+## named by the time, host and process id, and created with dir.create(), which fails on a
+## path that exists, so a directory already there takes the next numeric suffix instead of
+## being reused.
+.new_trial_trace_dir <- function(out_dir, time = Sys.time()) {
+  stem <- fs::path(
+    out_dir,
+    sprintf("trial_trace_%s_%s_%d", format(time, "%Y%m%d_%H%M%S"), .host_tag(), Sys.getpid())
+  )
+  path <- stem
+  i <- 1L
+  while (!dir.create(path, showWarnings = FALSE)) {
+    ## Nothing in the way, so the directory cannot be made at all (e.g. `out_dir` is missing).
+    if (!.path_taken(path)) {
+      stop("Cannot create the trial-trace directory ", path, call. = FALSE)
+    }
+    i <- i + 1L
+    path <- fs::path(paste0(stem, "_", i))
+  }
+  fs::path(path)
+}
+
+## `wall_clock_iso` stamps as times. They are local time with a UTC offset, so sorting them as
+## text puts rows written across a daylight-saving change, or on hosts in other time zones, out
+## of order.
+.parse_wall_clock <- function(x) {
+  as.POSIXct(as.character(x), format = "%Y-%m-%dT%H:%M:%OS%z", tz = "UTC")
+}
+
+## TRUE when the file's last byte is a newline, or the file is empty or missing.
+.ends_in_newline <- function(f) {
+  size <- file.size(f)
+  if (is.na(size) || size == 0) {
+    return(TRUE)
+  }
+  con <- file(f, "rb")
+  on.exit(close(con))
+  seek(con, size - 1)
+  identical(readBin(con, "raw", 1L), as.raw(10L))
+}
+
+## Read a trial trace with every column as text; NULL when it cannot be read. Rows are written
+## whole, each ending in a newline, so a file that does not end in one holds a last row cut short
+## when a launch was stopped while writing it: that row is left out, and attribute `cut` is TRUE.
+## An empty file, or one whose header was cut short, holds no row: a frame of no rows.
+.read_trial_trace <- function(f) {
+  tryCatch(
+    {
+      cut <- !.ends_in_newline(f)
+      lines <- readLines(f, warn = FALSE)
+      if (cut) {
+        lines <- lines[-length(lines)]
+      }
+      df <- if (length(lines) == 0L) {
+        data.frame()
+      } else {
+        utils::read.csv(text = lines, colClasses = "character")
+      }
+      attr(df, "cut") <- cut
+      df
+    },
+    error = function(e) NULL
+  )
+}
+
+## Merge a search's trial traces into one `trial_trace_<time>.csv` in `out_dir` and return its
+## path; NULL, and no file, when there is no row to merge. `dirs` are trace directories: this
+## launch's own and, for a search resumed from a checkpoint, those of the launches it continues;
+## one no longer there (moved by hand) is named in a warning. A worker file is merged whole or
+## not at all, since one launch writes it under one fingerprint: a file with any row not under
+## `eval_fp` (an earlier launch under another fingerprint, after a resume = "force" across a
+## config change) is left as it is and named in a warning. A last line cut short is left out,
+## and its file stays and is named in a warning (.read_trial_trace()). Columns missing from
+## some files are filled with NA. Every column is read and written as text, so `par_*` and
+## `total` keep the full precision .fmt_par() wrote them at, which the cache keys on, and a
+## fingerprint of digits alone is not read as a number. Rows are in wall-clock order
+## (approximate DEoptim evaluation order). The name is chosen after the files are read, just
+## before the write, so a search that ends in the same second as another sees its file. Then,
+## unless `before_tidy()` returns FALSE (the caller could not delete the checkpoint, so the next
+## call merges these directories again), a merged worker file without a cut line is deleted and
+## a directory left empty is removed. A file that cannot be read stays where it is, with its
+## directory, and is named in a warning: if the read failed only for a moment, a later cache
+## scan still reads it. The merged file is written by then, so a failure in that tidying warns
+## instead of losing the search's result.
+.merge_trial_trace <- function(
+  dirs,
+  out_dir,
+  eval_fp,
+  time = Sys.time(),
+  before_tidy = function() TRUE
+) {
+  gone <- dirs[!fs::dir_exists(dirs)]
+  if (length(gone) > 0L) {
+    warning(
+      "calibrate_dynamic_fire: ",
+      length(gone),
+      " trial-trace director(ies) of the launches this search continues are no longer in ",
+      "out_dir, so their trials are not in the merged trace: ",
+      paste(gone, collapse = ", "),
+      call. = FALSE
+    )
+  }
+  dirs <- dirs[fs::dir_exists(dirs)]
+  files <- as.character(unlist(lapply(dirs, function(d) {
+    fs::dir_ls(d, glob = "*.csv", fail = FALSE)
+  })))
+  dfs <- lapply(files, .read_trial_trace)
+  readable <- !vapply(dfs, is.null, logical(1))
+  ours <- vapply(
+    dfs,
+    function(d) {
+      !is.null(d) &&
+        (nrow(d) == 0L ||
+          ("eval_fp" %in% colnames(d) && all(!is.na(d$eval_fp) & d$eval_fp == eval_fp)))
+    },
+    logical(1)
+  )
+  parts <- dfs[ours]
+  parts <- parts[vapply(parts, nrow, integer(1)) > 0L]
+  out_path <- NULL
+  if (length(parts) > 0L) {
+    cols <- unique(unlist(lapply(parts, colnames)))
+    parts <- lapply(parts, function(d) {
+      d[setdiff(cols, colnames(d))] <- NA
+      d[cols]
+    })
+    merged <- do.call(rbind, parts)
+    if ("wall_clock_iso" %in% cols) {
+      when <- .parse_wall_clock(merged$wall_clock_iso)
+      merged <- merged[order(when, merged$wall_clock_iso), , drop = FALSE]
+    }
+    out_path <- .search_file_path(out_dir, "trial_trace", time = time)
+    ## Written under a temporary name and moved into place, so a write that fails leaves no
+    ## part of a trace under a name the cache scan reads. Unquoted, like the worker files
+    ## (.write_trial_trace_row()): no field holds a comma.
+    tmp <- paste0(out_path, ".tmp-", Sys.getpid())
+    written <- FALSE
+    on.exit(if (!written) unlink(tmp), add = TRUE)
+    utils::write.csv(merged, tmp, row.names = FALSE, quote = FALSE)
+    fs::file_move(tmp, out_path)
+    written <- TRUE
+  }
+
+  foreign <- files[readable & !ours]
+  if (length(foreign) > 0L) {
+    warning(
+      "calibrate_dynamic_fire: ",
+      length(foreign),
+      " trial-trace file(s) of the launches this search continues hold rows under another ",
+      "fingerprint, or none (a resume = \"force\" across a configuration change?), so they are ",
+      "left in place and their trials are not in the merged trace: ",
+      paste(foreign, collapse = ", "),
+      call. = FALSE
+    )
+  }
+  is_cut <- vapply(dfs, function(d) isTRUE(attr(d, "cut")), logical(1))
+  cut <- files[is_cut]
+  if (length(cut) > 0L) {
+    warning(
+      "calibrate_dynamic_fire: the last line of ",
+      length(cut),
+      " trial-trace file(s) was cut short (a launch stopped while writing it) and is not in ",
+      "the merged trace; the files are left in place: ",
+      paste(cut, collapse = ", "),
+      call. = FALSE
+    )
+  }
+  unread <- files[!readable]
+  ## When `before_tidy()` returns FALSE, the next call merges these directories again, so every
+  ## file stays where it is.
+  if (isTRUE(before_tidy())) {
+    tryCatch(
+      {
+        ## A file with a line cut short stays, with its directory: its complete rows are merged
+        ## and the cache reads them again harmlessly, and the cut line is kept to be looked at.
+        fs::file_delete(files[ours & !is_cut])
+        for (d in dirs) {
+          if (fs::dir_exists(d) && length(fs::dir_ls(d, all = TRUE)) == 0L) {
+            fs::dir_delete(d)
+          }
+        }
+      },
+      error = function(e) {
+        warning(
+          "calibrate_dynamic_fire: could not tidy the trial-trace directories: ",
+          conditionMessage(e),
+          call. = FALSE
+        )
+      }
+    )
+  }
+  if (length(unread) > 0L) {
+    warning(
+      "calibrate_dynamic_fire: could not read ",
+      length(unread),
+      " trial-trace file(s), so their trials are not in the merged trace; they are left in ",
+      "place: ",
+      paste(unread, collapse = ", "),
+      call. = FALSE
+    )
+  }
   invisible(out_path)
 }
 
@@ -5588,20 +5839,93 @@ calibrate_dynamic_fire <- function(observed_targets_path, scenario_template, cfg
   )
   par_cols <- paste0("par_", par_names)
   for (f in files) {
-    df <- tryCatch(utils::read.csv(f, stringsAsFactors = FALSE), error = function(e) NULL)
+    ## Read as text (.read_trial_trace()): a fingerprint that looks like a number (a leading
+    ## zero, a single "e", or digits past 2^53) would come back changed and never match. A last
+    ## row cut short is left out.
+    df <- .read_trial_trace(f)
     if (is.null(df) || nrow(df) == 0L || !all(c(par_cols, "total", "eval_fp") %in% colnames(df))) {
       next
     }
-    keep <- !is.na(df$eval_fp) & as.character(df$eval_fp) == eval_fp
+    keep <- !is.na(df$eval_fp) & df$eval_fp == eval_fp
     df <- df[keep, , drop = FALSE]
     for (i in seq_len(nrow(df))) {
-      key <- .par_key(as.numeric(df[i, par_cols]))
+      key <- .par_key(as.numeric(unlist(df[i, par_cols])))
       if (is.null(cache[[key]])) {
         cache[[key]] <- as.numeric(df[i, "total"])
       }
     }
   }
   invisible(cache)
+}
+
+## A search's checkpoint, written by .run_deoptim_checkpointed() and deleted by
+## calibrate_dynamic_fire() once the search's traces are written.
+.checkpoint_path <- function(out_dir) {
+  fs::path(out_dir, "checkpoint.rds")
+}
+
+## Read a search's checkpoint: list(st = the saved state, or NULL when the file cannot be read or
+## holds no checkpoint, error = why). Checkpoints are written whole (.atomic_saveRDS()), so a read
+## that fails may be passing (a network file system after a restart): unless `resume` is "never",
+## which archives the file, that stops, so the next launch tries the read again where starting
+## fresh would take the search back to generation 1.
+.read_checkpoint <- function(path, resume) {
+  read_error <- NULL
+  st <- tryCatch(readRDS(path), error = function(e) {
+    read_error <<- conditionMessage(e)
+    NULL
+  })
+  not_one <- is.null(read_error) && !is.list(st)
+  if (!is.list(st)) {
+    st <- NULL
+  }
+  if (is.null(st) && !identical(resume, "never")) {
+    stop(
+      "calibrate_dynamic_fire: ",
+      if (not_one) {
+        paste0(path, " holds no checkpoint. ")
+      } else {
+        paste0(
+          "could not read the checkpoint ",
+          path,
+          " (",
+          read_error,
+          "). Launch again to retry the read. "
+        )
+      },
+      "To start a new search instead, move the file out of out_dir; resume = \"never\" archives ",
+      "it, but also starts from an empty memoization cache.",
+      call. = FALSE
+    )
+  }
+  list(st = st, error = if (not_one) "it holds no checkpoint" else read_error)
+}
+
+## Delete a finished search's checkpoint; TRUE when it is gone. One that cannot be deleted is
+## named in a warning, and FALSE tells the caller to keep the trace directories for the next call.
+.drop_checkpoint <- function(out_dir) {
+  path <- .checkpoint_path(out_dir)
+  tryCatch(
+    {
+      if (fs::file_exists(path)) {
+        fs::file_delete(path)
+      }
+      TRUE
+    },
+    error = function(e) {
+      warning(
+        "calibrate_dynamic_fire: could not delete ",
+        path,
+        " (",
+        conditionMessage(e),
+        "), so the next call with this configuration and resume = \"auto\" resumes the finished ",
+        "search instead of starting a new one; the trial-trace directories are kept for it to ",
+        "merge again",
+        call. = FALSE
+      )
+      FALSE
+    }
+  )
 }
 
 ## DEoptim's own early-stop rule, applied across blocks: converged when the best
@@ -5624,15 +5948,17 @@ calibrate_dynamic_fire <- function(observed_targets_path, scenario_template, cfg
 ## last checkpoint instead of restarting from generation 1. Resume (in "auto"
 ## mode) requires BOTH the population fingerprint (par names + bounds + NP, which
 ## keeps the saved population geometrically valid) AND the loss-config `eval_fp`
-## (weights + sim settings + observed + image, which keeps the carried best_val /
-## history meaningful) to match; any mismatch archives the stale checkpoint and
-## starts fresh (cfg$resume = "force" overrides both; "never" ignores any
-## checkpoint). Early-stopping (reltol/steptol) is enforced here across blocks
+## (weights + sim settings + observed + image + scenario template, which keeps the carried
+## best_val / history meaningful) to match; any mismatch archives the stale checkpoint and
+## starts fresh (cfg$resume = "force" overrides both for a checkpoint that holds a generation;
+## "never" archives any checkpoint). A checkpoint that cannot be read stops "auto" and "force"
+## with an error. Early-stopping (reltol/steptol) is enforced here across blocks
 ## -- each block runs its full K generations. Returns a DEoptim-shaped result
-## whose member$bestvalit / optim$bestmem / optim$bestval span the entire run.
-## `trace_dir` is this run's own trial-trace directory, the only one read between
-## blocks under "never". It has no default: one of `out_dir` would read every
-## earlier run's traces there.
+## whose member$bestvalit / optim$bestmem / optim$bestval span the entire run, and
+## leaves the checkpoint for the caller to delete once it has written the traces.
+## `trace_dir` is this launch's own trial-trace directory. For a search begun under "never",
+## it and the directories of the search's earlier launches are the only ones read between
+## blocks. It has no default: one of `out_dir` would read every earlier run's traces there.
 .run_deoptim_checkpointed <- function(
   objfn,
   cfg,
@@ -5655,7 +5981,7 @@ calibrate_dynamic_fire <- function(observed_targets_path, scenario_template, cfg
     list(par_names, as.numeric(cfg$lower), as.numeric(cfg$upper), as.integer(cfg$NP %||% 60L)),
     algo = "xxhash64"
   )
-  ckpt_path <- fs::path(out_dir, "checkpoint.rds")
+  ckpt_path <- .checkpoint_path(out_dir)
 
   ## `.deoptim_converged()` needs a history LONGER than `steptol`, so a run whose whole budget is
   ## no longer than `steptol` can never satisfy it and will always run to `itermax` -- which looks
@@ -5673,41 +5999,153 @@ calibrate_dynamic_fire <- function(observed_targets_path, scenario_template, cfg
   best_hist <- numeric(0)
   best_mem <- NULL
   best_val <- Inf
+  ## The trace directories of this search's launches, by name in `out_dir`: this launch's,
+  ## after those of the launches a resumed checkpoint continues. The caller merges them into
+  ## the search's trial trace, since a loss the cache answers writes no trace row.
+  own <- as.character(fs::path_file(trace_dir))
+  lineage <- own
+  ## TRUE once the search has resumed a checkpoint an earlier landisutils wrote, which listed no
+  ## trace directories; carried in the checkpoint, so every later launch says so too.
+  lineage_incomplete <- FALSE
+  ## TRUE for a search begun with resume = "never": its cache holds only the trials of its own
+  ## launches, also when a later launch resumes it, since the checkpoint carries the flag.
+  clean_slate <- identical(resume_mode, "never")
+  resumed <- FALSE
+  ## TRUE when resume = "force" took a checkpoint written under another configuration.
+  forced_across <- FALSE
+  save_checkpoint <- function() {
+    .atomic_saveRDS(
+      list(
+        pop = pop,
+        fingerprint = fingerprint,
+        eval_fingerprint = eval_fp,
+        gens_done = gens_done,
+        bestval_history = best_hist,
+        best_mem = best_mem,
+        best_val = best_val,
+        par_names = par_names,
+        trace_dirs = lineage,
+        trace_dirs_incomplete = lineage_incomplete,
+        clean_slate = clean_slate,
+        saved_at = Sys.time()
+      ),
+      ckpt_path
+    )
+  }
 
-  if (resume_mode != "never" && fs::file_exists(ckpt_path)) {
-    st <- tryCatch(readRDS(ckpt_path), error = function(e) NULL)
-    resume_ok <- !is.null(st) &&
-      (resume_mode == "force" ||
-        (identical(st$fingerprint, fingerprint) && identical(st$eval_fingerprint, eval_fp)))
-    if (resume_ok) {
+  if (fs::file_exists(ckpt_path)) {
+    ## Stops unless resume = "never" when the file cannot be read (calibrate_dynamic_fire() has
+    ## checked this already, before setting up the workers).
+    ck <- .read_checkpoint(ckpt_path, resume_mode)
+    st <- ck$st
+    read_error <- ck$error
+    same <- !is.null(st) &&
+      identical(st$fingerprint, fingerprint) &&
+      identical(st$eval_fingerprint, eval_fp)
+    ## A checkpoint written before its first generation holds no population or history, so
+    ## "force" takes from one written under another loss configuration nothing it should: its
+    ## trace directories hold another loss's trials, and its clean slate is another search's.
+    resumed <- !is.null(st) &&
+      resume_mode != "never" &&
+      (same ||
+        (resume_mode == "force" &&
+          (isTRUE(st$gens_done > 0L) || identical(st$eval_fingerprint, eval_fp))))
+    if (resumed) {
+      forced_across <- !same
       pop <- st$pop
       gens_done <- as.integer(st$gens_done)
       best_hist <- as.numeric(st$bestval_history)
       best_mem <- st$best_mem
       best_val <- as.numeric(st$best_val)
-      message(glue::glue(
-        "calibrate_dynamic_fire: RESUMING from generation {gens_done} ",
-        "(population {nrow(pop)}x{ncol(pop)}, best_val={signif(best_val, 4)})"
-      ))
-    } else if (!is.null(st)) {
-      stale <- fs::path(
-        out_dir,
-        sprintf("checkpoint_stale_%s.rds", format(Sys.time(), "%Y%m%d_%H%M%S"))
+      clean_slate <- isTRUE(st$clean_slate)
+      lineage_incomplete <- is.null(st$trace_dirs) || isTRUE(st$trace_dirs_incomplete)
+      if (lineage_incomplete) {
+        warning(
+          "calibrate_dynamic_fire: the checkpoint was first written by an earlier landisutils, ",
+          "which did not list the trace directories of the launches it continued, so the merged ",
+          "trial trace will not hold the trials of those launches",
+          call. = FALSE
+        )
+      }
+      lineage <- unique(c(as.character(st$trace_dirs), lineage))
+      message(
+        if (gens_done == 0L) {
+          "calibrate_dynamic_fire: RESUMING a search stopped in its first block"
+        } else {
+          glue::glue(
+            "calibrate_dynamic_fire: RESUMING from generation {gens_done} ",
+            "(population {nrow(pop)}x{ncol(pop)}, best_val={signif(best_val, 4)})"
+          )
+        }
       )
+    } else {
+      ## Archived also when it cannot be read ("never" only), so the checkpoint written below
+      ## does not replace it unseen.
+      stale <- .search_file_path(out_dir, "checkpoint_stale", ext = "rds")
       fs::file_move(ckpt_path, stale)
       message(glue::glue(
-        "calibrate_dynamic_fire: checkpoint config fingerprint mismatch; ",
+        if (is.null(st)) {
+          paste0(
+            "calibrate_dynamic_fire: resume = \"never\"; ",
+            "could not read the checkpoint ({read_error}); "
+          )
+        } else if (resume_mode == "never") {
+          "calibrate_dynamic_fire: resume = \"never\"; "
+        } else if (resume_mode == "force") {
+          paste0(
+            "calibrate_dynamic_fire: the checkpoint was written under another loss ",
+            "configuration before its first generation, so resume = \"force\" has nothing to ",
+            "take from it; "
+          )
+        } else {
+          "calibrate_dynamic_fire: checkpoint config fingerprint mismatch; "
+        },
         "archived to {fs::path_file(stale)} and starting fresh"
       ))
     }
   }
+  ## Write the checkpoint now, before the first block: a launch stopped in that block is then
+  ## continued by the next, whose merged trace takes in this launch's trials, and a resumed
+  ## checkpoint records this launch. The checkpoint holds no population yet, so the next launch
+  ## draws its own; its cache answers only the points this launch also drew.
+  save_checkpoint()
 
+  ## The trace directories the cache reads between blocks: all of out_dir, or for a clean slate
+  ## those of the search's own launches. A clean-slate search resumed by a call that is not
+  ## "never" drops what the caller's scan of out_dir put in the cache.
+  scan_dirs <- function() {
+    if (!clean_slate) {
+      return(out_dir)
+    }
+    dirs <- c(fs::path(out_dir, setdiff(lineage, own)), trace_dir)
+    ## One moved away by hand is named by the merge at the end (.merge_trial_trace()).
+    dirs[fs::dir_exists(dirs)]
+  }
+  if (resumed && clean_slate) {
+    rm(list = ls(eval_cache, all.names = TRUE), envir = eval_cache)
+    for (d in scan_dirs()) {
+      .augment_eval_cache(eval_cache, d, par_names, eval_fp)
+    }
+  }
+
+  ## A resumed history may already meet the early-stopping test: the checkpoint of a search that
+  ## stopped early is kept when writing its traces failed (the caller deletes it only once they
+  ## are written), and `reltol` and `steptol` may differ from the launch that wrote it. Then no
+  ## block runs, and the caller only writes the traces.
+  converged <- .deoptim_converged(best_hist, reltol, steptol)
+  if (converged) {
+    message(glue::glue(
+      "calibrate_dynamic_fire: the checkpoint's history at generation {gens_done} already ",
+      "meets the early-stopping test (no > {reltol} relative improvement over {steptol} ",
+      "generations); no generation left to run"
+    ))
+  }
   res <- NULL
   repeat {
     k <- min(K, itermax_total - gens_done)
     ## Budget check FIRST: the shrink below has a `max(1L, ...)` floor, so applying it to an
     ## exhausted budget would resurrect a 1-generation block and run past `itermax` forever.
-    if (k <= 0L) {
+    if (k <= 0L || converged) {
       break
     }
     ## The convergence test below can only be applied at a block boundary, and it needs a history
@@ -5759,31 +6197,15 @@ calibrate_dynamic_fire <- function(observed_targets_path, scenario_template, cfg
     ## strategy #1: population checkpoint (fingerprint-guarded on resume). Both the
     ## population `fingerprint` (geometry) and the loss-config `eval_fingerprint`
     ## are stored so an "auto" resume can require both to match.
-    .atomic_saveRDS(
-      list(
-        pop = pop,
-        fingerprint = fingerprint,
-        eval_fingerprint = eval_fp,
-        gens_done = gens_done,
-        bestval_history = best_hist,
-        best_mem = best_mem,
-        best_val = best_val,
-        par_names = par_names,
-        saved_at = Sys.time()
-      ),
-      ckpt_path
-    )
+    save_checkpoint()
     ## strategy #2: fold this block's evaluations (written to the trial-trace CSVs
     ## by the FORK children) into the parent cache so next block's initialpop
-    ## re-evaluations are cache hits. Under "never", only this run's own traces:
+    ## re-evaluations are cache hits. For a clean slate, only the search's own traces:
     ## .load_eval_cache() left out the rest of out_dir, and reading it here would
     ## bring earlier runs' losses back in from the second block on.
-    .augment_eval_cache(
-      eval_cache,
-      if (identical(resume_mode, "never")) trace_dir else out_dir,
-      par_names,
-      eval_fp
-    )
+    for (d in scan_dirs()) {
+      .augment_eval_cache(eval_cache, d, par_names, eval_fp)
+    }
     message(glue::glue(
       "calibrate_dynamic_fire: checkpoint at generation {gens_done}/{itermax_total} ",
       "(best_val={signif(best_val, 4)}, cache_size={length(ls(eval_cache))})"
@@ -5797,21 +6219,28 @@ calibrate_dynamic_fire <- function(observed_targets_path, scenario_template, cfg
     }
   }
 
-  ## Synthesize a result when zero blocks ran (resumed a checkpoint already at
-  ## itermax), then overwrite the run-spanning fields so the caller's trace/return
-  ## code sees the whole (possibly resumed) run rather than just the last block.
-  if (is.null(res)) {
+  ## Synthesize a result when zero blocks ran (resumed a checkpoint that had reached
+  ## itermax or converged), then overwrite the run-spanning fields so the caller's
+  ## trace/return code sees the whole (possibly resumed) run rather than just the last block.
+  no_block <- is.null(res)
+  if (no_block) {
     res <- structure(list(optim = list(), member = list()), class = "DEoptim")
   }
   res$member$pop <- pop
   res$member$bestvalit <- best_hist
   res$optim$bestmem <- best_mem
   res$optim$bestval <- best_val
+  attr(res, "trace_dirs") <- lineage
+  if (forced_across && no_block) {
+    warning(
+      "calibrate_dynamic_fire: resume = \"force\" took the checkpoint of a finished search run ",
+      "under another configuration, so no generation ran under this one: the result is that ",
+      "search's",
+      call. = FALSE
+    )
+  }
 
-  ## Clean completion: drop the checkpoint so a later deliberate re-run (same
-  ## config fingerprint) starts fresh instead of silently resuming a finished run.
-  tryCatch(fs::file_delete(ckpt_path), error = function(e) invisible(NULL))
-
+  ## The checkpoint stays: the caller deletes it once the traces are written.
   res
 }
 

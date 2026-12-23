@@ -53,9 +53,20 @@ monolithic \code{DEoptim()} call.}
 \item{resume}{\code{"auto"} (default), \code{"never"}, or \code{"force"}. Only used when
 \code{checkpoint_every} is set. \code{"auto"} resumes from \code{out_dir/checkpoint.rds}
 iff BOTH its population fingerprint (par names + bounds + NP) AND its
-loss-config fingerprint (weights + sim settings + observed + image)
-match; \code{"force"} resumes regardless of either; \code{"never"} ignores any
-checkpoint and starts from an empty memoization cache (a clean slate).}
+loss-config fingerprint (weights + sim settings + observed + image +
+scenario template) match; \code{"force"} resumes regardless of either, except
+a checkpoint written under another loss configuration before its first
+generation, which holds nothing to take and is archived; it warns when
+the checkpoint's search had finished under another configuration, so
+that no generation runs under the new one. A checkpoint that cannot be
+read stops \code{"auto"} and \code{"force"} with an error, before the workers are
+set up, so the next call tries the read again; to start a new search
+instead and keep the cache, move the file out of \code{out_dir}. \code{"never"}
+archives any checkpoint as
+\verb{checkpoint_stale_<time>.rds} and starts from an empty memoization cache
+(a clean slate). A search begun with \code{"never"} keeps its clean slate when
+a later call resumes it: its checkpoint records it, and its cache then
+reads only the trial traces of the search's own launches.}
 \item{trial_timeout_sec}{Optional numeric. Wall-clock ceiling on ONE
 simulator execution (see \code{\link[=sim_landis]{sim_landis()}}). \code{retries} only rescues a
 simulator that exits; one that wedges never returns, and the whole
@@ -69,8 +80,15 @@ process with no limit, as before 0.0.162. Excluded from both
 fingerprints for the same reason as \code{trial_timeout_sec}.}
 }}
 
-\item{out_dir}{Character. Where to write the DEoptim trace + scratch
-sub-directory. Created if missing.}
+\item{out_dir}{Character. Where to write the DEoptim trace, the merged trial
+trace, the checkpoints and a scratch sub-directory. Created if missing.
+Successive searches may reuse it (see Details), but only one search may run
+in it at a time: searches running at once in one \code{out_dir} overwrite each
+other's \code{checkpoint.rds} and \code{best_params_so_far.rds}; one started under
+the same configuration, or with \code{"force"}, takes over the other's
+checkpoint and deletes its trial traces while it is still writing them;
+and one started under another configuration with \code{"auto"}, or with
+\code{"never"}, archives the other's checkpoint.}
 }
 \value{
 List with \code{best_params} (named numeric), \code{objective} (scalar),
@@ -78,9 +96,16 @@ List with \code{best_params} (named numeric), \code{objective} (scalar),
 after each generation, not DEoptim's own best entering each generation),
 \code{trace_path} (CSV of that history, columns \code{generation} and \code{best_value}),
 \code{trial_trace_path} (per-trial loss-decomposition CSV path, with
-one row per \code{objfn} evaluation; columns: \code{wall_clock_iso}, \code{pid},
-\verb{par_<name>...}, \code{total}, \verb{comp_<name>...}, \verb{w_<name>...},
-\verb{weighted_<name>...}. Useful for plotting how DEoptim trades off the
+one row per simulated trial; columns: \code{wall_clock_iso}, \code{pid},
+\verb{par_<name>...}, \code{total}, \code{eval_fp}, \verb{comp_<name>...}, \verb{w_<name>...},
+\verb{weighted_<name>...}. A loss the cache answered adds no row. A search
+resumed from a checkpoint (see Details) also holds the trials of the
+launches the checkpoint continues, those run under the same fingerprint,
+so its trace covers its generations before the restart. It also holds the
+trials of a block an interruption cut short, which the resumed population
+does not descend from, so its rows are not generations: \code{trace_path} has
+the search's best value by generation. \code{NA} when there is no row. Useful
+for plotting how DEoptim trades off the
 four loss components over iterations.), \code{cfg} (echo), \code{pool_image} /
 \code{pool_digest} (provenance; NA when no pool was started).
 }
@@ -108,8 +133,15 @@ is then executed in blocks of \code{K} generations; after each block the full
 population, best-so-far parameters, and best-value history are written
 atomically to \code{out_dir} (\code{checkpoint.rds} and \code{best_params_so_far.rds}) and
 the next block reseeds \code{DEoptim.control(initialpop=)} from the saved
-population. If the run is interrupted (crash, node reboot, kill), the next
+population. A checkpoint is also written when the search starts, before its
+first block. If the run is interrupted (crash, node reboot, kill), the next
 call resumes from the last checkpoint instead of restarting from generation 1.
+A search stopped in its first block draws a new initial population when it
+is continued, and its merged trial trace holds the trials of both launches.
+The checkpoint is deleted once the search's traces are written, so a later
+call with the same configuration starts a new search; if writing them fails,
+the next call with \code{resume = "auto"} resumes the finished search and writes
+them without simulating.
 Resume is a warm restart: it restores the population and best-so-far, not
 DEoptim's internal RNG stream or generation counter, so it is not bit-for-bit
 identical to an uninterrupted run (acceptable for calibration). Previously
@@ -145,7 +177,8 @@ Deleting \code{checkpoint.rds} is NOT sufficient to get a clean slate: the memoi
 losses live in the trial-trace and \code{worker_*.csv} files, which
 \code{.augment_eval_cache()} folds in separately and RECURSIVELY from \code{out_dir}.
 After any release that changes a loss component, start the next calibration
-with \code{resume = "never"}, which skips that step entirely.
+with \code{resume = "never"}, which skips that step for the whole search: a later
+call that resumes it reads only the search's own trial traces.
 
 The honest framing is that the fingerprint is a cheap guard against obviously
 mismatched reuse, not a correctness guarantee in either direction. It has been
